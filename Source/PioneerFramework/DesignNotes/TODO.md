@@ -1,4 +1,4 @@
-﻿# 先驱框架Lite（PioneerFramework Lite）TODO
+# 先驱框架Lite（PioneerFramework Lite）TODO
 
 > 创建日期：2026-08-10
 > 定位：PFL 粒度任务清单，从 [Lite规划-20260808.md](./Lite规划-20260808.md) 里程碑 M3-M5 拆解而来。
@@ -65,12 +65,12 @@
 | # | 优先级 | 任务 | 说明 | Phase | 状态 |
 |---|--------|------|------|-------|------|
 | F4-1 | P1 | **火箭分级钩子接口冻结** | 定义 `IRocketStageHooks`：`StageSeparate`/`StageRecover`/`StageReturnHome`；发射/推进/销毁关键节点回调空实现 | P1-8 | ⬜ 待办 |
-| F4-2 | P1 | **载荷承载/部署接口冻结** | 定义 `IPayloadCarrier`（承载列表/容量）+ `IPayloadDeployer`（`Deploy(payloadDef, targetOrbit)→SpaceEntity`）；调试返回占位实体 | P1-9 | ⬜ 待办 |
+| F4-2 | P1 | **载荷承载/部署接口冻结** | 定义 `IPayloadCarrier`（承载列表/容量）+ `IPayloadDeployer`（`Deploy(payloadDef, targetOrbit)→SpaceEntity`）；调试返回占位实体。**2026-11-29**：接口已冻结（`PhysicsEngine/Api/IPayloadCarrier.cs`、`IPayloadDeployer.cs`），但**零实现、零读取**（全仓 `PayloadCapacity` 仅声明处一次）；内容侧 11 款样本已在 NFexp 落地并实机通过 | P1-9 | 🔵 进行中 |
 | F4-3 | P1 | **轨道实体只读查询 API 最小实现** | `OrbitalEntityCatalog`：枚举/ByDefName/ByFaction/ByType；返回快照对象（位置/速度/健康/剩余 dV） | P2-7 | ⬜ 待办 |
 | F4-4 | P1 | **再入路径 API 最小实现** | `ReentryTrajectory.Calculate(entity, targetMapPos)` → 预计落点+时间；供 DMS:NF 弹道导弹/返回舱调用 | P2-8 | ⬜ 待办 |
 | F4-5 | P1 | **敌对轨道实体注册 + 事件钩子（最小实现）** | `HostileOrbitalRegistry.Register(...)` + `IOrbitalIncidentEvent.Fire(incidentDef)` → 生成敌对 `SpaceEntity` 并加入战斗目标池 | P2-9 | ⬜ 待办 |
 | F4-6 | P1 | **火箭分级/回收正式化实现** | `IRocketStageHooks` 回调时机 + 默认实现；对接 DMS:NF 各型号（CV-1/CV-3）分级/回收配置 | P3-6 | ⬜ 待办 |
-| F4-7 | P1 | **载荷部署正式化实现** | `IPayloadCarrier`/`IPayloadDeployer` 部署创建卫星/模块实体并入轨；对接 DMS:NF 11 款载荷（7 民用+4 军用） | P3-7 | ⬜ 待办 |
+| F4-7 | P1 | **载荷部署正式化实现** | `IPayloadCarrier`/`IPayloadDeployer` 部署创建卫星/模块实体并入轨；对接 DMS:NF 11 款载荷（7 民用+4 军用）。**2026-11-29**：11 款已在 `NFexp/1.7/Defs/Things_item/SpaceProject/DMSNF_SpaceItem.xml` 就位并实机验证通过（日志无 duplicate/config/texture 错误，11 件按原名刷出）；**五项缺口**（容量 / 过滤 / 装载入口 / 发射消费 / 部署）与建议方案见交接-20261129 §5 | P3-7 | ⬜ 待办 |
 
 ---
 
@@ -158,6 +158,7 @@
 
 | 日期 | 变更 |
 |------|------|
+| 2026-11-29 | ✅ **NFexp 贴图校验盲区 + 部署脚本加固（配合载荷内容首批迁移）**：①`tools/validate_config.py` §7 原先只扫 `VERSION_DIRS/Textures`，而 `main()` 早已把 `NFexp/1.7/Defs` 放进 `xml_roots` ⇒ **任何带贴图的 NFexp 内容都被误报 missing texture**（11 款载荷迁入时撞上）。改为按包分流（`package_texture_roots`）：PFL 的 def 只查 PFL 自己的 Textures（否则 PFL 可悄悄指向仅 NFexp 存在的图，只装 PFL 时白图而闸门放行）；NFexp 的 def 查 NFexp + **PFL/1.7**（**不含 1.6** —— NFexp 无 1.6 线，看见 1.6 的图会造出「闸门绿、运行时白图」）。顺带把闭包提成模块级函数（原实现不可测），FAIL 消息改由实际根列表生成。新增 `tools/tests/test_config_texture_roots.py`（8 例），变异测试（去掉 1.7 过滤）确认会红。②`tools/Deploy-NFexpToGame.ps1` 的 `-DeployDir` 改**必填 + 绝对路径**：旧默认指向 `C:\Program Files (x86)\Steam\...`，机器 Steam 在别处时会静默在 C 盘建幽灵目录**并打印成功**，游戏仍读旧副本 ⇒ 症状是「物品全不存在」而不是「部署失败」。本机已实际踩两次（C 盘幽灵目录；续行反引号被吞后在仓库根建了一个名为反引号的目录）。现在非绝对路径、父目录不存在都直接拒绝，脚本维持 ASCII-only。③内容侧：DMS:NF 11 款载荷 Def 与贴图迁入 NFexp 并实机通过（`Player.log`：`Adding duplicate` / `Config error` / `Could not load texture` 各 0 次，11 件按原名刷出，无随机改名后缀）。交接见 `交接-20261129-NFexp载荷迁移分支与部署对齐.md` |
 | 2026-09-14 | ⚠️→✅ **㉔ 探针抓到并修掉一个真竞争（本轮唯一的生产 bug，且是新引入的）**：第一版局部缓存写成 `Dictionary<int,(double tick, DVector3 v)>` —— 值类型元组 32 字节、字段逐个拷贝，**写入不原子**，而群组物理在 `Parallel.For` 里跑 ⇒ 读者会拿到"新 tick + 旧位置分量"的**撕裂值**。游戏内实测 3 次（月球，t=509.033/525.100/526.800，Δ=5.3/15.8/31.5 m），全部由 ㉔ 的影子比对报出（判定 PASS 是**在它们之前**打印的，而 `TotalMismatches` 是硬指标 —— 晚打印就会 FAIL）。**断定是撕裂的依据**：命中要求 tick 逐位相等，而该算式是 (bodyId,tick) 的纯函数 ⇒ "命中却值不同"只可能来自写入方式。**离线复现**：同负载压旧写法 = 656 万命中/1585 次撕裂，新写法 = 1.687 亿命中/0。**修法**：抽出纯类型 `Base/Orbital/BodySampleCache.cs` —— ①值体是不可变引用对象、槽位只做一次引用赋值（原子）②槽位是数组下标而非字典键（并发期零字典写入）。四处缓存（世界/局部 × 位置/速度）全换掉，位置与速度合成一份采样。同批修掉 `CelestialBodyDef.EnsureOrbitFrame` 的"先置标志后算值"竞争（PERF-3 遗留：并发首用会拿到 (0,0,0) 基向量）。新增纯测试 `BodySampleCacheTests`（3 例，直接压这个生产类型）。`tools/test-all.ps1` ALL GREEN 8/8（纯测试 98/98、集成 80/80、0 错误、警告 561 = 基线、已提交 DLL 随脚本重建）。**游戏内已确认（同日重跑，8/8 PASS）：㉔ 影子 182796 次比对、不一致 0**（修前同流程 3 次撕裂），命中/未命中 8.0:1 → **13.9:1**（值体合并成一份采样的结构签名）。顺带把 ㉖ 的"最慢一步"补上**第几步 + 真实 tick**（峰值 6.9/7.1 ms 与 10.8 ms 在两轮间不复现 ⇒ 需要定位而不是猜）。DLL → `40B2AD61…`。 |
 | 2026-09-14 | ✅ **性能挂账第 24/25 条落地**（都是"能看见"的能力，不是新判据）：㉔**局部系天体位置/速度加 `(bodyId,tick)` 缓存** —— A0 之后群组引力场每步、每父链天体都查一次 `GetBodyLocalPosition/Velocity`，而这对 API 此前**没有缓存**，同一 tick 内同一颗月球被每个群组各重算一遍（21 组 × 2 天体 × 60 步/秒 ≈ 2500 次三角/秒）；顺手把世界系递归里内联的**同一份相位算式**并进 `...Core`（算式副本 4 → 1，与 A1 同一条单一来源原则）。新探针 ㉔ 判据：未命中 ≈ 子天体数×步数（缓存前是 ×组数），影子在命中时用无缓存算式复算逐位比对（容差 0 → 不一致只可能是缓存陈旧）。㉖**每物理步墙钟探针** —— 此前日志里**全是计数**，"性能没变差"只能靠代码结构推断、给不出前后对比；现在一步一计时（平均/最慢 µs/步 + 引力场段 `CollectSystemSources+FieldAccelJerk` 单列占比，只在物理步调用点计时以免被战斗插值重建污染口径）。读数为观测项，**不进 PASS/FAIL**。`tools/test-all.ps1` ALL GREEN 8/8（纯测试 95/95、集成 80/80、已提交 DLL 随脚本重建 → `DEE19494…`）；游戏内读数待跑（㉔ 命中/未命中 + ㉖ 墙钟值）。 |
 | 2026-09-14 | ✅ **E9 删除孤儿 WeaponDef（用户裁定）**：`1.6/Defs/Combat/WeaponDefs.xml` 删去 `PF_Weapon_Cannon` 与 `PF_Weapon_Default`——前者是**唯一**声明 `affectedByGravity=true` 的武器却零引用（建筑 `PF_Building_Turret_Cannon` 实际挂的是 `PF_Weapon_ProjectileCannon`），留着会让 grep `affectedByGravity` 的人误以为有活的引力射弹在跑；后者零引用且其"部件未指定武器时的默认武器"描述已无对应代码。删前全库（.cs/.xml/.ps1/.py + 测试工程）确认除自身 defName 外零引用、且代码无指向它的兜底字符串。武器 Def **8 → 6**，`validate_config.py` 通过（78 defs）；`tools/test-all.ps1` ALL GREEN 8/8 |
