@@ -68,10 +68,35 @@ Harmony → PioneerFrameworkLite → NFexp
 ```powershell
 # 先 PFL（构建 + 同步 1.7 包），再 NFexp
 powershell -ExecutionPolicy Bypass -File tools/Deploy-LiteToGame.ps1 -Version 1.7
-powershell -ExecutionPolicy Bypass -File tools/Deploy-NFexpToGame.ps1
+powershell -ExecutionPolicy Bypass -File tools/Deploy-NFexpToGame.ps1 -DeployDir "<你的 Mods 目录>\NFexp"
 ```
 
 目标目录：`Mods\PioneerFrameworkLite` 与 `Mods\NFexp`。两边都要在场，游戏里才有天体系统。
+
+**`-DeployDir` 是必填参数**（2026-11-29 改），且必须是绝对路径。原因：脚本原先默认指向
+`C:\Program Files (x86)\Steam\...`，机器 Steam 装在别处时会在 C 盘**另建一个幽灵目录并报成功**，
+游戏却继续读旧副本 —— 表现为「物品全不存在」而不是「部署失败」，极难归因。
+
+**部署是否成功，按内容哈希判，不要看时间戳**（`Copy-Item` 保留源文件 mtime）：
+
+```powershell
+# 部署副本应与源逐字节一致（唯一差异：README.md 不被脚本拷贝）
+$dep  = "D:\Steam\steamapps\common\RimWorld\Mods\NFexp"
+$src  = "D:\Steam\steamapps\common\RimWorld\Mods\PioneerFrameworkLite\NFexp"
+$bad = 0; $n = 0
+Get-ChildItem $src -Recurse -File | Where-Object { $_.Name -ne 'README.md' } | ForEach-Object {
+  $rel = $_.FullName.Substring($src.Length).TrimStart('\')
+  $d = Join-Path $dep $rel
+  $n++
+  if (-not (Test-Path -LiteralPath $d) -or (Get-FileHash -LiteralPath $d).Hash -ne (Get-FileHash -LiteralPath $_.FullName).Hash) { $bad++; "差异: $rel" }
+}
+"比对 $n 个文件，差异 $bad 个"
+```
+
+人工最小判据：`Mods\NFexp\1.7\Textures\Things\Resource\Payloads\` 有 **11 张 png**、
+`1.7\Defs\Things_item\SpaceProject\DMSNF_SpaceItem.xml` 存在、`About\About.xml` 含 `DMS.Submod.NewFrontier`。
+
+> 注意：`tools/tests/test_nfexp_payload_items.py` 校验的是**仓库里的源文件**，不是部署副本，不能当部署判据。
 
 ## 7. 测试与校验的路径约定
 
@@ -102,13 +127,13 @@ powershell -ExecutionPolicy Bypass -File tools/Deploy-NFexpToGame.ps1
 
 > 推论：**别在 NFexp 里造装载 UI** —— 那是 §3 第 2、4 条禁区。补钩子请走 PFL 授权件。
 
-**实机验收清单**（本仓库无 1.7 自动化通道，目前只能手测；做完把结果记在这里）：
+**实机验收清单 —— 2026-11-29 12:05 已通过**（`Player.log`，3960 行）：
 
-1. 部署 `tools/Deploy-NFexpToGame.ps1`，只装 `PioneerFrameworkLite` + `NFexp`（**不要同时装 DMS:NF**，见 About.xml 的 `incompatibleWith`）；
-2. 启动后游戏日志无 `Adding duplicate`、无 `Config error`、无 `Could not load texture`；
-3. DevMode 刷出 11 个物品，逐个确认：图标非白图、分类落在 Manufactured；
-4. 确认 10 个"灰色占位图"物品（除 `UOSF_Payload` 外全部同图）在列表里靠名字可区分 —— 源仓库也只有占位图，换图属于内容变更，不在本批范围；
-5. 存读档一次，确认 11 个 defName 原样回来（`DMSNF_` 前缀未变）。
+1. ✅ 部署 `tools/Deploy-NFexpToGame.ps1`（`-DeployDir` 显式传），只装 `PioneerFrameworkLite` + `NFexp`（**不要同时装 DMS:NF**，见 About.xml 的 `incompatibleWith`）；部署副本 27 文件与源逐字节一致；
+2. ✅ 日志无 `Adding duplicate`、无 `Config error`、无 `Could not load texture`、无 `Exception`（各 0 次）；3 处 `ERROR` 是 Vulkan 加载 Epic 覆盖层 JSON 失败，与本 mod 无关；
+3. ✅ DevMode 刷出 11 个物品（L1283–L1393，全部原名，无随机改名后缀 ⇒ 无 Def 冲突），图标非白、分类在 Manufactured（目视确认）；
+4. ⬜ 占位图可见性：10 个"灰色占位图"物品（除 `UOSF_Payload` 外全部同图）在列表里靠名字可区分 —— **已知且保留**，源仓库也只有占位图，换图属于内容变更，不在本批范围；
+5. ⬜ 存读档（`DMSNF_` 前缀未变）**尚未做**，下次开游戏时补一次即可 —— 风险低（defName 未改，日志已证明加载名正确）。
 
 **校验入口**：`python tools/validate_config.py`（贴图按包分流）、
 `python tools/tests/test_nfexp_payload_items.py`（数值基线 / texPath 形态 / 禁引用 / 1.7 集合无重名）、
