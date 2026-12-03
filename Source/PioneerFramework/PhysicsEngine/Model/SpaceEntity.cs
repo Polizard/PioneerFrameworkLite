@@ -62,6 +62,24 @@ namespace PioneerFramework
         public DVector3 AabbHalfSize => BoundsSize * 0.5;
 
         /// <summary>
+        /// 实体**体坐标系**的局部包围盒（含 part 偏移；**不含**实体姿态——调用方的线段也必须先换到体坐标系）。
+        /// 2026-11-29：命中粗筛用这个，不要再用 `±AabbHalfSize`：`AabbHalfSize` 是"尺寸"，
+        /// 盒心恒在实体原点 ⇒ 零件整体偏在一侧（非对称布局/单件偏置）时会**整件漏掉**。
+        /// </summary>
+        public void GetLocalBounds(out DVector3 min, out DVector3 max)
+        {
+            if (localAabbValid)
+            {
+                min = localAabbMin;
+                max = localAabbMax;
+                return;
+            }
+            DVector3 h = BoundsSize * 0.5;
+            min = -h;
+            max = h;
+        }
+
+        /// <summary>
         /// 旋转后的世界轴对齐包围盒（相对 entity 原点，OBB→AABB 投影并集）。
         /// 世界系用途（船-船碰撞 / 半径 / 战斗格子占用）用它——旋转后 part 会超出未旋转盒。
         /// 注意：射弹命中检测在船体系用 AabbHalfSize（part 局部正盒），不要改成这个。
@@ -70,12 +88,22 @@ namespace PioneerFramework
         public void GetAabbSystem(out DVector3 min, out DVector3 max)
         {
             int tick = Current.Game?.tickManager?.TicksGame ?? -1;   // headless：Find.TickManager 会 NRE
+            // 2026-11-28：局部 AABB 在 part 变更时已算好；entity 无旋转、part 无自身旋转时，
+            // 世界 AABB（相对 entity）就是它，直接 O(1) 复用，不再每步遍历 256 件。
+            if (localAabbValid && !partsHaveRotation && IsIdentityRotation(rotation))
+            {
+                AabbFastHits++;
+                min = localAabbMin;
+                max = localAabbMax;
+                return;
+            }
             if (!aabbDirty && tick == cachedAabbTick)
             {
                 min = cachedAabbMin;
                 max = cachedAabbMax;
                 return;
             }
+            AabbSlowComputes++;
             if (Parts.Count == 0)
             {
                 DVector3 h = BoundsSize * 0.5;
@@ -102,6 +130,21 @@ namespace PioneerFramework
 
         private int cachedAabbTick = -1;        // GetAabbSystem 每 tick 懒缓存（旋转/部件未变时同 tick 复用）
         private bool aabbDirty = true;          // 显式失效：同 tick 内改 part/部件集时，tick 缓存不可靠（headless 恒 -1）
+        // 2026-11-28：局部 AABB（part 变更时算好；identity 旋转且无 part 自身旋转时可直接复用，不再每步遍历 256 件）。
+        private DVector3 localAabbMin, localAabbMax;
+        private bool localAabbValid;
+        private bool partsHaveRotation;
+        // 2026-11-28：宽相用保守 AABB（local 盒按 entity 旋转后的 8 角；含 part 自身旋转的扩张）。
+        private DVector3 broadphaseLocalMin, broadphaseLocalMax;
+        private bool broadphaseLocalValid;
+        // 只读诊断：快路径命中 / 实际走 part 循环（每 300 步窗口由 CombatManager 清零）。
+        internal static long AabbFastHits;
+        internal static long AabbSlowComputes;
+        internal static void ResetAabbCounters()
+        {
+            AabbFastHits = 0;
+            AabbSlowComputes = 0;
+        }
         private DVector3 cachedAabbMin, cachedAabbMax;
 
 
@@ -1152,8 +1195,9 @@ namespace PioneerFramework
             aabbDirty = true;
             cachedAabbTick = -1; // 部件参与 GetAabbSystem → 失效缓存
             InvalidateStats();
-            if (recalculateBounds && parts.Count > 0)
-                RecalculateBoundsFromParts();
+            RecalculateLocalAabb();
+            if (recalculateBounds)
+                ApplyBoundsSizeFromLocal();
         }
 
         /// <summary>
@@ -1298,8 +1342,9 @@ namespace PioneerFramework
             NotifyMapLinksChanged();           // 部件集变化可能带来挂图件的增删/移动
             SyncControlCorePresence();         // 控制核心在位/失控（O(件)，只在变更时）
             InvalidateStats();                 // partSetVersion++ 与群组信号失效都在这里
+            RecalculateLocalAabb();            // MovePart(false) 也必须更新局部几何
             if (recalculateBounds)
-                RecalculateBoundsFromParts();
+                ApplyBoundsSizeFromLocal();
         }
 
         private int IndexOfPart(int partId)
@@ -1323,9 +1368,67 @@ namespace PioneerFramework
         /// </summary>
         public void RecalculateBoundsFromParts()
         {
-            if (parts.Count == 0) return;
+            RecalculateLocalAabb();
+            ApplyBoundsSizeFromLocal();
+        }
+
+        /// <summary>
+        /// 只重算局部 min/max 与 part 旋转标志，不写 BoundsSize。
+        /// 2026-11-28：part 打烂仍保留（B5），伤害/摧毁不触发；只有集合/位置/旋转变更才调用。
+        /// </summary>
+        /// <summary>
+        /// 宽相 AABB（保守）：局部盒的 8 个角按 entity 旋转后求 min/max；O(8)，不做 256 件 part 循环。
+        /// 它**包含**紧 AABB，只用于网格覆盖/粗筛；紧 AABB/接触仍走 <see cref="GetAabbSystem"/>。
+        /// </summary>
+        public void GetBroadphaseAabb(out DVector3 min, out DVector3 max)
+        {
+            if (!broadphaseLocalValid)
+            {
+                GetAabbSystem(out min, out max);
+                return;
+            }
+            if (IsIdentityRotation(rotation))
+            {
+                min = broadphaseLocalMin;
+                max = broadphaseLocalMax;
+                return;
+            }
+
             double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
             double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = new DVector3(
+                    (i & 1) == 0 ? broadphaseLocalMin.x : broadphaseLocalMax.x,
+                    (i & 2) == 0 ? broadphaseLocalMin.y : broadphaseLocalMax.y,
+                    (i & 4) == 0 ? broadphaseLocalMin.z : broadphaseLocalMax.z);
+                DVector3 w = DVector3.Rotate(corner, rotation);
+                if (w.x < minX) minX = w.x;
+                if (w.y < minY) minY = w.y;
+                if (w.z < minZ) minZ = w.z;
+                if (w.x > maxX) maxX = w.x;
+                if (w.y > maxY) maxY = w.y;
+                if (w.z > maxZ) maxZ = w.z;
+            }
+            min = new DVector3(minX, minY, minZ);
+            max = new DVector3(maxX, maxY, maxZ);
+        }
+
+        private void RecalculateLocalAabb()
+        {
+            if (parts.Count == 0)
+            {
+                localAabbValid = false;
+                broadphaseLocalValid = false;
+                partsHaveRotation = false;
+                return;
+            }
+
+            double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+            double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+            double bMinX = double.MaxValue, bMinY = double.MaxValue, bMinZ = double.MaxValue;
+            double bMaxX = double.MinValue, bMaxY = double.MinValue, bMaxZ = double.MinValue;
+            bool hasPartRotation = false;
 
             foreach (var part in parts)
             {
@@ -1339,13 +1442,65 @@ namespace PioneerFramework
                 if (py + half.y > maxY) maxY = py + half.y;
                 if (pz - half.z < minZ) minZ = pz - half.z;
                 if (pz + half.z > maxZ) maxZ = pz + half.z;
+
+                if (IsIdentityRotation(part.rotationShip))
+                {
+                    if (px - half.x < bMinX) bMinX = px - half.x;
+                    if (px + half.x > bMaxX) bMaxX = px + half.x;
+                    if (py - half.y < bMinY) bMinY = py - half.y;
+                    if (py + half.y > bMaxY) bMaxY = py + half.y;
+                    if (pz - half.z < bMinZ) bMinZ = pz - half.z;
+                    if (pz + half.z > bMaxZ) bMaxZ = pz + half.z;
+                }
+                else
+                {
+                    hasPartRotation = true;
+                    PartGeometry.WorldAabb(part.positionShip, part.boundsSizeShip,
+                        DQuaternion.identity, part.rotationShip, out DVector3 pMin, out DVector3 pMax);
+                    if (pMin.x < bMinX) bMinX = pMin.x;
+                    if (pMin.y < bMinY) bMinY = pMin.y;
+                    if (pMin.z < bMinZ) bMinZ = pMin.z;
+                    if (pMax.x > bMaxX) bMaxX = pMax.x;
+                    if (pMax.y > bMaxY) bMaxY = pMax.y;
+                    if (pMax.z > bMaxZ) bMaxZ = pMax.z;
+                }
             }
 
+            partsHaveRotation = hasPartRotation;
             if (maxX > minX && maxY > minY && maxZ > minZ)
             {
-                BoundsSize = new DVector3(maxX - minX, maxY - minY, maxZ - minZ);
+                localAabbMin = new DVector3(minX, minY, minZ);
+                localAabbMax = new DVector3(maxX, maxY, maxZ);
+                localAabbValid = true;
+            }
+            else
+            {
+                localAabbValid = false;
+            }
+
+            if (bMaxX > bMinX && bMaxY > bMinY && bMaxZ > bMinZ)
+            {
+                broadphaseLocalMin = new DVector3(bMinX, bMinY, bMinZ);
+                broadphaseLocalMax = new DVector3(bMaxX, bMaxY, bMaxZ);
+                broadphaseLocalValid = true;
+            }
+            else
+            {
+                broadphaseLocalValid = false;
             }
         }
+
+        private void ApplyBoundsSizeFromLocal()
+        {
+            if (!localAabbValid) return;
+            BoundsSize = new DVector3(
+                localAabbMax.x - localAabbMin.x,
+                localAabbMax.y - localAabbMin.y,
+                localAabbMax.z - localAabbMin.z);
+        }
+
+        private static bool IsIdentityRotation(in DQuaternion q)
+            => q.x == 0.0 && q.y == 0.0 && q.z == 0.0 && q.w == 1.0;
 
         /// <summary>
         /// **B5 关键件判定（§5 默认值）**：挂图件（舱盒）是关键件；没有挂图件时**首件**兜底

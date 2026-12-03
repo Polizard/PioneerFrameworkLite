@@ -63,7 +63,7 @@ namespace PioneerFramework
             {
                 var entity = host.GetEntityById(entityId);
                 if (entity == null) continue;
-                AppendParts(entity, buffer);
+                AppendParts(entity, group, buffer);
             }
             return true;
         }
@@ -76,7 +76,7 @@ namespace PioneerFramework
             if (!TryGetHost(out var host)) return false;
             var entity = host.GetEntityById(entityId);
             if (entity == null) return false;
-            AppendParts(entity, buffer);
+            AppendParts(entity, host.GetGroupById(entity.GroupId), buffer);
             return true;
         }
 
@@ -110,13 +110,21 @@ namespace PioneerFramework
             return true;
         }
 
-        private static void AppendParts(SpaceEntity entity, List<PartSnapshot> buffer)
+        /// <summary>
+        /// 零件快照收口（2026-11-29）：组姿态只取一次；零件中心/姿态走 <see cref="PartWorld" />
+        /// （唯一坐标收口），角色位走 <see cref="SpacePart.Roles" />（一次算好，避免每帧每件 3 次组件扫描）。
+        /// </summary>
+        private static void AppendParts(SpaceEntity entity, SpaceEntityGroup? group, List<PartSnapshot> buffer)
         {
+            DQuaternion groupRot = group != null
+                ? PartGeometry.EffectiveRotation(group.CurrentOrbit.rotation)
+                : DQuaternion.identity;
             var parts = entity.Parts;
             for (int i = 0; i < parts.Count; i++)
             {
                 var part = parts[i];
                 if (part == null) continue;
+                var roles = part.Roles;
                 buffer.Add(new PartSnapshot
                 {
                     PartId = part.partId,
@@ -126,13 +134,15 @@ namespace PioneerFramework
                     PositionShip = part.positionShip,
                     BoundsSizeShip = part.boundsSizeShip,
                     RotationShip = part.rotationShip,
+                    PositionGroup = PartWorld.PartGroupLocalPos(entity, groupRot, part),
+                    RotationGroup = PartWorld.PartGroupLocalRotation(entity, groupRot, part),
                     Shape = part.shape,
                     Hp = part.hp,
                     IsDestroyed = part.isDestroyed,
                     IsMapArchived = entity.IsMapArchived,
-                    IsEngine = part.GetComponent<Components.EngineComponentData>() != null,
-                    IsPayloadBay = part.GetComponent<Components.PayloadBayComponentData>() != null,
-                    HasControlCore = part.GetComponent<Components.ControlCoreComponentData>() != null,
+                    IsEngine = (roles & PartRoleFlags.Engine) != 0,
+                    IsPayloadBay = (roles & PartRoleFlags.PayloadBay) != 0,
+                    HasControlCore = (roles & PartRoleFlags.ControlCore) != 0,
                 });
             }
         }

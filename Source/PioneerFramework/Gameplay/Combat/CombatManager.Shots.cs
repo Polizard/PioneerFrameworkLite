@@ -11,6 +11,9 @@ namespace PioneerFramework.Combat
         internal static IntVec3 MapImpactCell(CellRect occupied, Vector3 point) => new(
             Mathf.Clamp(Mathf.FloorToInt(point.x), occupied.minX, occupied.maxX), 0,
             Mathf.Clamp(Mathf.FloorToInt(point.z), occupied.minZ, occupied.maxZ));
+
+        /// <summary>配置化射击的逐件命中临时表（复用，避免每发分配）。</summary>
+        private readonly List<PartRayHit> shotPartHits = new();
         private sealed class ShotHit
         {
             public double T;
@@ -22,6 +25,8 @@ namespace PioneerFramework.Combat
             public DVector3 PointSystem;
             public DVector3 PointShip;
             public Vector3 PointMap;
+            /// <summary>2026-11-30：命中来自 Mappart 体素（`Thing` = 该格建筑；地板/屋顶时 Thing = null）。</summary>
+            public bool IsVoxel;
         }
 
         private void CheckConfiguredProjectile(ProjectileInstance projectile, SpaceGameComp spaceGame)
@@ -87,25 +92,48 @@ namespace PioneerFramework.Combat
                 var previous = !moving ? groupPosition : group.IsCircularOrbit
                     ? group.GetCircularPositionAtTick(TimeScaleManager.GetPhysicsTickSafe() - dt)
                     : group.CurrentOrbit.positionSystem.v - group.CurrentOrbit.velocitySystem.v * dt;
+                // 2026-11-29（次生影响批）：组姿态只取一次；线段/逐件求交都走共享收口，
+                // 与射弹路径（CheckSegmentGroupHit）/激光路径同一套坐标与 slab。
+                DQuaternion groupRot = PartGeometry.EffectiveRotation(group.CurrentOrbit.rotation);
                 foreach (int id in group.GetEntityIds())
                 {
                     var entity = space.GetEntityById(id);
                     if (entity == null || !entity.IsCollidable) continue;
-                    var inverse = entity.RotationInverse();
-                    var a = DVector3.Rotate(projectile.prevPosition.v - previous - entity.Position, inverse);
-                    var b = DVector3.Rotate(projectile.position.v - groupPosition - entity.Position, inverse);
+                    WorldSegmentToEntityLocal(projectile.prevPosition.v, projectile.position.v, previous, groupPosition,
+                        groupRot, entity, out DVector3 a, out DVector3 b);
                     if ((b - a).magnitude < 0.5) continue;
-                    if (!CombatGrid.RaySlabIntersection(a, b, -entity.AabbHalfSize, entity.AabbHalfSize, out _, out _, out _)) continue;
-                    foreach (var part in entity.Parts)
+                    // 粗筛盒 = 体坐标系局部包围盒（含件偏移）；`±AabbHalfSize` 会把偏置布局的件整件漏掉。
+                    entity.GetLocalBounds(out DVector3 entityMin, out DVector3 entityMax);
+                    if (!CombatGrid.RaySlabIntersection(a, b, entityMin, entityMax, out _, out _, out _)) continue;
+                    TraceEntityParts(entity, a, b, shotPartHits, skipDestroyed: false);
+                    for (int hi = 0; hi < shotPartHits.Count; hi++)
                     {
+                        var partHit = shotPartHits[hi];
+                        var part = partHit.Part;
                         if (part == null) continue;
-                        var partInverse = DQuaternion.Inverse(part.rotationShip);
-                        var pa = DVector3.Rotate(a - part.positionShip, partInverse);
-                        var pb = DVector3.Rotate(b - part.positionShip, partInverse);
-                        if (!CombatGrid.RaySlabIntersection(pa, pb, -part.boundsSizeShip * 0.5, part.boundsSizeShip * 0.5,
-                            out double entry, out double exit, out _)) continue;
-                        entry = Math.Max(0, entry);
-                        exit = Math.Min(1, exit);
+                        if (partHit.IsVoxel)
+                        {
+                            // 2026-11-30 Map 体素：命中格 → 该格建筑（地板/屋顶 = 停止但无伤害）。
+                            var voxelMap = partHit.MapId >= 0 ? SpaceMapGenerator.FindPocketMap(partHit.MapId) : null;
+                            Thing? building = null;
+                            if (voxelMap != null && MappartVoxelRegistry.TryGetBuildingAt(
+                                    partHit.MapId, partHit.VoxelX, partHit.VoxelZ, out var cellBuilding))
+                                building = cellBuilding;
+                            DVector3 cellShip = MappartVoxelRegistry.CellCenterEntityLocal(
+                                part, partHit.MapId, partHit.VoxelX, partHit.VoxelY, partHit.VoxelZ);
+                            double vt = Math.Max(0, Math.Min(1, partHit.TEntry));
+                            hits.Add(new ShotHit
+                            {
+                                T = vt, Group = group, Entity = entity, Part = part, Thing = building, Map = voxelMap,
+                                IsVoxel = true,
+                                PointSystem = projectile.prevPosition.v + (projectile.position.v - projectile.prevPosition.v) * vt,
+                                PointShip = cellShip,
+                                PointMap = voxelMap != null ? MapCoordMapper.ShipToMap(voxelMap, (Vector3)cellShip) : default,
+                            });
+                            continue;
+                        }
+                        double entry = Math.Max(0, Math.Min(1, partHit.TEntry));
+                        double exit = Math.Max(0, Math.Min(1, partHit.TExit));
                         var map = part.linkedMapId >= 0 ? SpaceMapGenerator.FindPocketMap(part.linkedMapId) : null;
                         if (map != null)
                         {
@@ -140,7 +168,7 @@ namespace PioneerFramework.Combat
                                 PointShip = a + (b - a) * entry });
                     }
                     if (entity.Parts.Count == 0)
-                        if (CombatGrid.RaySlabIntersection(a, b, -entity.AabbHalfSize, entity.AabbHalfSize, out double t, out _, out _))
+                        if (CombatGrid.RaySlabIntersection(a, b, entityMin, entityMax, out double t, out _, out _))
                             hits.Add(new ShotHit { T = Math.Max(0, t), Group = group, Entity = entity,
                                 PointSystem = projectile.prevPosition.v + (projectile.position.v - projectile.prevPosition.v) * Math.Max(0, t),
                                 PointShip = a + (b - a) * Math.Max(0, t) });
@@ -187,10 +215,12 @@ namespace PioneerFramework.Combat
                         if (intercepted) return;
                         if (hit.Thing != null)
                         {
-                            if (mapDamage > 0 && damageDef != null && !hit.Thing.Destroyed)
-                                hit.Thing.TakeDamage(new DamageInfo(damageDef, mapDamage, ap, instigator: shot.Instigator, weapon: shot.WeaponThingDef));
+                            // 体素命中：墙/建筑是船体结构 ⇒ 吃 partDamage 通道（不是图内 mapDamage）。
+                            float dmg = hit.IsVoxel ? partDamage : mapDamage;
+                            if (dmg > 0 && damageDef != null && !hit.Thing.Destroyed)
+                                hit.Thing.TakeDamage(new DamageInfo(damageDef, dmg, ap, instigator: shot.Instigator, weapon: shot.WeaponThingDef));
                         }
-                        else if (hit.Part != null)
+                        else if (hit.Part != null && !hit.IsVoxel)
                         {
                             hit.Part.ApplyDamage(partDamage);
                             if (hit.Part.isDestroyed) hit.Entity.MarkPartDestroyed(hit.Part.partId);
@@ -216,6 +246,12 @@ namespace PioneerFramework.Combat
                     }
                 }
                 CleanupShotMissile(hit.Entity);
+                // 2026-11-30：体素命中一堵墙就停（v1 不做贯穿）。
+                if (hit.IsVoxel)
+                {
+                    shot.Stop(context);
+                    return hit.PointSystem;
+                }
                 if (intercepted || !shot.TryPenetrate(hit.Thing, hit.Part))
                 {
                     shot.Stop(context);
@@ -289,7 +325,10 @@ namespace PioneerFramework.Combat
                         foreach (var part in entity.Parts)
                         {
                             if (part.isDestroyed || part.isIndestructible) continue;
-                            var position = GetGroupPos(group) + entity.Position + DVector3.Rotate(part.positionShip, entity.Rotation);
+                            // 爆心候选 = 零件世界位；位置必须用 `GetGroupPos`（圆轨船是解析位置，
+                            // 不能直接读 CurrentOrbit.positionSystem）。
+                            var position = PartWorld.PartWorldPos(GetGroupPos(group),
+                                group.CurrentOrbit.rotation, entity, part);
                             float damage = properties.partCenterDamage * scale * ShotMath.BlastFalloff((position - hit.PointSystem).magnitude,
                                 properties.spaceRadiusMeters, properties.falloffExponent);
                             if (damage > 0) victims.Add((entity, part, damage));

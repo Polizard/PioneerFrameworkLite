@@ -41,6 +41,8 @@ namespace PioneerFramework
         public override void FinalizeInit()
         {
             base.FinalizeInit();
+            // 体素宿主是静态运行时数据、不进存档：读档/新局先清空，下一 tick 由 Sync 按指纹重建。
+            VoxelHostBinding.Reset();
             try
             {
                 var warmMgr = Current.Game?.GetComponent<CelestialBodyManager>();
@@ -77,9 +79,8 @@ namespace PioneerFramework
                     };
                     ComputeGroupPhysics(warmGroup, 0.0, warmTick, warmMgr, new GravityScratch(), 1);
 
-                    // 碰撞纯函数预热（2026-10-19 P0）：实测隔离冷启动 CollectPartContacts 1.8–2.3ms、
-                    // TryFindDeepestPartPair 0.5–0.7ms、CollisionSolver 4.4–5.6ms。纯静态、无组/实体/
-                    // 地图状态；10 km/s 的爆炸/伤害路径不覆盖（需另案隔离预热）。
+                    // 碰撞纯函数预热（2026-11-28 P4a）：体素盒/CCD 细化/求解器；旧 part 路径已退场。
+                    // 纯静态、无组/实体/地图状态；10 km/s 的爆炸/伤害路径不覆盖（需另案隔离预热）。
                     CombatManager.WarmupCollisionPaths();
 
                     // 阶梯规划预热（2026-10-21）：游戏内 MakePlan 6.9–9.2ms vs 台架 0.2–0.5ms。

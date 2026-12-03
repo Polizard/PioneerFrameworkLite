@@ -73,16 +73,6 @@ namespace PioneerFramework.Tests
         }
 
         [Fact]
-        public void GroupAabbFallback_OnlyWhenEitherSideHasNoUsableParts()
-        {
-            Assert.False(CombatManager.ShouldFallbackToGroupAabb(1, 1));
-            Assert.False(CombatManager.ShouldFallbackToGroupAabb(7, 7));
-            Assert.True(CombatManager.ShouldFallbackToGroupAabb(0, 7));
-            Assert.True(CombatManager.ShouldFallbackToGroupAabb(7, 0));
-            Assert.True(CombatManager.ShouldFallbackToGroupAabb(0, 0));
-        }
-
-        [Fact]
         public void AlignImpactNormal_FlipsDegeneratePartNormalAgainstCenterLine()
         {
             // S1 退化场景：最深 part 对中心完全重合 ⇒ SAT 的 delta=0，轴符号按轴序取 +X；
@@ -112,31 +102,5 @@ namespace PioneerFramework.Tests
             DVector3 aligned = CombatManager.AlignImpactNormal(n, new DVector3(-12, 0, 0));
             Assert.True(aligned.x < 0.0);
         }
-
-        [Fact]
-        public void DeepestPartPair_UnionBoxesOverlapButPartsDoNot_ReturnsFalse()
-        {
-            // A = 两个小盒（x≈0 与 x≈10）⇒ 并集 x∈[-1,11]；
-            // B = 两个小盒（x≈4.5/5.5）⇒ 并集 x∈[3.5,6.5]。
-            // 两个**并集**盒重叠（x 3.5~6.5），但没有任何 A-B part 对重叠（A 的两块都在外侧）。
-            var a = new List<CombatManager.PartAabb>
-            {
-                Box(-1, -1, -1, 1, 1, 1),
-                Box(9, -1, -1, 11, 1, 1),
-            };
-            var b = new List<CombatManager.PartAabb>
-            {
-                Box(3.5, -1, -1, 5.5, 1, 1),
-                Box(4.5, -1, -1, 6.5, 1, 1),
-            };
-
-            bool hit = CombatManager.TryFindDeepestPartPair(a, b, out _, out double depth, out _);
-            Assert.False(hit);
-            Assert.Equal(0.0, depth, 12);
-        }
-
-        private static CombatManager.PartAabb Box(double minX, double minY, double minZ,
-            double maxX, double maxY, double maxZ)
-            => new(new DVector3(minX, minY, minZ), new DVector3(maxX, maxY, maxZ));
     }
 }

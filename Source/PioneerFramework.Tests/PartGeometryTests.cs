@@ -105,25 +105,5 @@ namespace PioneerFramework.Tests
             Assert.Equal(0.3, depth, 9);
             Assert.True(n.x > 0.99);
         }
-
-        [Fact]
-        public void Narrowphase_RotatedPart_UsesObbSat()
-        {
-            // 45° 长盒 vs 小盒：AABB 重叠 0.821，而 SAT 最小轴（盒的局部 z）只有 ~0.434
-            // ⇒ 只有走 OBB-SAT 才能得到 <0.8 的深度（AABB 回退会给出 0.821）。
-            var a = new List<CombatManager.PartAabb>
-            {
-                new(DVector3.zero, new DVector3(2, 1, 1),
-                    DQuaternion.AngleAxis(Math.PI / 4.0, DVector3.up), 0),
-            };
-            var b = new List<CombatManager.PartAabb>
-            {
-                new(new DVector3(1.8, 0, 0), new DVector3(0.5, 0.5, 0.5), DQuaternion.identity, 0),
-            };
-
-            bool hit = CombatManager.TryFindDeepestPartPair(a, b, out _, out double depth, out _);
-            Assert.True(hit);
-            Assert.True(depth > 0.0 && depth < 0.8, $"OBB-SAT depth 应 <0.8（实际 {depth:F6}）");
-        }
     }
 }

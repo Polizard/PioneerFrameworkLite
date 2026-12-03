@@ -109,6 +109,10 @@ namespace PioneerFramework
             // 两次 Camera.Render 的契约由 PFViewOutlineIntegrationTests 显式看守（用户 2026-11-20 批准）。
             RenderStellarOffscreen();
 
+            // 批 0（据点 Group capture-replay 实验）：源图静态 submesh → 本帧 renderCamera。
+            // 必须在 Camera.Render() 之前提交；开关默认关 ⇒ 零提交。
+            RenderMapCaptureIfEnabled();
+
             renderCamera.Render();
             RecordStellarPerfFrame();   // P0 探针：仅调试窗打开时记录（关窗零开销）
         }
@@ -529,15 +533,17 @@ namespace PioneerFramework
                 var entity = entityBuf[ei];
                 var liveEntity = space!.GetEntityById(entity.EntityId);
                 if (liveEntity == null) continue;
-                DVector3 eAbs = groupPosAbs + entity.Position;
+                // 2026-11-29：实体偏移是**组体系**量 ⇒ 必须过组旋转再进视图系（旧写法直接相加，
+                // 组一旋转、多实体船（抛级/对接段）的实体就画在错的方位）。
+                DVector3 eAbs = PartWorld.EntityWorldPos(groupPosAbs, group.Rotation, entity.Position);
                 Vector3 eVp = AbsToView(eAbs, origin);
 
                 float visualRadius = Mathf.Max((float)entity.AabbHalfSize.magnitude, MeasureBuildingVisualRadius(liveEntity));
                 if (!SphereInFrustum(eVp, Mathf.Max(10f, visualRadius * MetersToView) * scale)) continue;
 
-                // 有 Map 的实体（空间站/舱内图火箭）：画"地图挤出来的浮雕"（2026-10-02）；
-                // 无图 / 图已封存 / 房间数据未追平 / 全图无建造痕迹 ⇒ 落回下面的 part 盒体。
-                bool relief = TryDrawMapRelief(liveEntity, eVp, gRot, scale);
+                // 有 Map 的实体：画**体素模型**（2026-11-30，用户「浮雕可以滚蛋了」；数据 = MappartVoxel 表面网格）。
+                // 无块 / 图未绑定 / 封壳 ⇒ 落回下面的 part 盒体。
+                bool relief = TryDrawMapVoxel(liveEntity, eVp, gRot, scale);
                 bool rocketHull = false;
                 HashSet<int>? hullCovered = null;
 
@@ -559,23 +565,23 @@ namespace PioneerFramework
                         DrawRuntimeParts(partBuf, eVp, gRot, scale, skinTint);
                     }
                 }
-                else if (relief && !reliefWholeEntity && entity.PartCount > 0)
+                else if (relief && !voxelWholeEntity && entity.PartCount > 0)
                 {
                     partBuf.Clear();
                     PhysicsApi.TryCopyEntityParts(entity.EntityId, partBuf);
-                    DrawRuntimeParts(partBuf, eVp, gRot, scale, skinTint, reliefDrawnPartIds);
+                    DrawRuntimeParts(partBuf, eVp, gRot, scale, skinTint, voxelDrawnPartIds);
                 }
 
                 DrawBuildingVisuals(liveEntity, liveGroup, eVp, gRot, scale, rocketHull);
 
                 // 2026-11-08：引擎喷焰采集。零件引擎（外壳/零件船、舱盒级地图的引擎件）+ 地图推进器建筑
                 // （旧式/遭遇舰）都收；实体级浮雕船没有可见零件，只走地图推进器路径。
-                bool partsVisible = !relief || !reliefWholeEntity;
+                bool partsVisible = !relief || !voxelWholeEntity;
                 CollectEnginePlumes(liveEntity, liveGroup, eVp, gRot, scale, hullCovered, partsVisible);
                 if (!partsVisible) PFViewEnginePlumeProbe.LastWholeReliefEntities++;
 
                 sceneMapContexts.Clear();
-                drawnReliefSurfaces.Clear();
+                drawnVoxelSurfaces.Clear();
             }
 
             // 2026-10-30（用户令"直接删"）：这里原先给**无图编队**画"黄色主推方向棒"。

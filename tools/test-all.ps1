@@ -170,6 +170,19 @@ Step "Game integration tests (net10)" {
     return (Get-TestSummary $out)
 }
 
+# -- 3c. Voxel collision sub-gate (tools/test-voxel.ps1) ----------------------
+# Covers: Release build + Voxel unit tests (49) + 1 m cell table (FN=0, ones in
+# [5,50]%) + full 27,648-bucket asset (FN=0, ~13.6 MB) + end-to-end cell-pair count.
+# For day-to-day iteration run the sub-gate directly (it is the fast path);
+# this full gate is only run on request / before commit.
+Step "Voxel collision gate (tools/test-voxel.ps1)" {
+    $r = Invoke-Native "powershell" @("-ExecutionPolicy", "Bypass", "-File", "tools/test-voxel.ps1")
+    if ($r.ExitCode -ne 0) {
+        throw "test-voxel.ps1 failed (exit $($r.ExitCode))`n$(($r.Output | Select-Object -Last 10) -join "`n")"
+    }
+    return "ok"
+}
+
 # -- 3b. 第三方移植物：上游 MechJebLib 测试套 ---------------------------------
 # net48、零 RimWorld/Unity 依赖；它验收的是 ThirdParty/MechJebLib/ 下的移植面本身，
 # 而不是我们的代码，所以单独一个桶 —— 红了就能一眼看出是哪一侧的问题。

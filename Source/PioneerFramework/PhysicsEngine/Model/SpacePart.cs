@@ -13,6 +13,20 @@ using PioneerFramework.Components;
 namespace PioneerFramework
 {
     /// <summary>
+    /// 零件角色位（2026-11-29 次生影响批）：渲染快照每帧要判"是不是引擎/载荷舱/控制核心"。
+    /// 旧写法每 part 每帧 3 次 `GetComponent`（线性扫组件表）⇒ 256 件船 × 每帧 = 768 次扫描。
+    /// 这里一次算好，组件增删走唯一入口置脏（`AddComponent` / `RemoveComponent` / `RemoveComponents` / `PostLoad`）。
+    /// </summary>
+    [System.Flags]
+    public enum PartRoleFlags
+    {
+        None = 0,
+        Engine = 1 << 0,
+        PayloadBay = 1 << 1,
+        ControlCore = 1 << 2,
+    }
+
+    /// <summary>
     /// 飞船部件的运行时数据。记录部件在 Entity 本地坐标下的位置、尺寸、生命值，
     /// 以及组件实例数据（引擎/储罐/货舱/舱室等功能由组件承载）。
     /// 坐标使用 DVector3（物理米），存档持久化。
@@ -111,6 +125,34 @@ namespace PioneerFramework
         // 舱室类型缓存（不序列化）
         [Unsaved] private RoomTypeDef cachedRoomTypeDef = null!;   // null!：引擎/Def/存档绑定（N2 可空族家规）;
 
+        // 角色位缓存（不序列化；-1 = 未算，组件增删/读档后置脏）
+        [Unsaved] private int roleBits = -1;
+
+        /// <summary>零件角色位（引擎/载荷舱/控制核心）：一次算好，渲染快照只读它。</summary>
+        public PartRoleFlags Roles
+        {
+            get
+            {
+                if (roleBits < 0) roleBits = (int)ComputeRoles();
+                return (PartRoleFlags)roleBits;
+            }
+        }
+
+        private PartRoleFlags ComputeRoles()
+        {
+            PartRoleFlags roles = PartRoleFlags.None;
+            for (int i = 0; i < components.Count; i++)
+            {
+                switch (components[i])
+                {
+                    case EngineComponentData: roles |= PartRoleFlags.Engine; break;
+                    case PayloadBayComponentData: roles |= PartRoleFlags.PayloadBay; break;
+                    case ControlCoreComponentData: roles |= PartRoleFlags.ControlCore; break;
+                }
+            }
+            return roles;
+        }
+
         // ── 部件级 stats 热缓存（不序列化）──
         private ShipStats cachedStats;
         private bool statsDirty = true;
@@ -145,6 +187,7 @@ namespace PioneerFramework
         {
             if (c == null) return;
             components.Add(c);
+            roleBits = -1;
             c.OnAttached();
             InvalidateStats();
         }
@@ -154,6 +197,7 @@ namespace PioneerFramework
         {
             if (components.Remove(c))
             {
+                roleBits = -1;
                 c.OnDetached();
                 InvalidateStats();
                 return true;
@@ -175,7 +219,10 @@ namespace PioneerFramework
                 }
             }
             if (removed)
+            {
+                roleBits = -1;
                 InvalidateStats();
+            }
             return removed;
         }
 
@@ -440,6 +487,7 @@ namespace PioneerFramework
             if (Scribe.mode == LoadSaveMode.LoadingVars)
             {
                 ClampConditionToCap();   // §11：读档后维护值不得高于结构上限
+                roleBits = -1;           // 组件表被 Scrib 整体替换 ⇒ 角色位必须重算
                 InvalidateStats();
             }
         }
@@ -447,6 +495,7 @@ namespace PioneerFramework
         public void PostLoad()
         {
             ClampConditionToCap();
+            roleBits = -1;
             for (int i = 0; i < components.Count; i++)
                 components[i].PostLoad();
             InvalidateStats();

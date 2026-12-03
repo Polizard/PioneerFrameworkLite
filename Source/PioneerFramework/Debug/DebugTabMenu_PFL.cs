@@ -165,7 +165,26 @@ namespace PioneerFramework
             AddAction("【01】一键验收", "00 验收", 100, PerfAcceptanceRunner.Run,
                 () => PerfAcceptanceRunner.Running ? "【01】一键验收（运行中…）" : "【01】一键验收");
             AddAction("【02】中止验收（立即打印结论与计数）", "00 验收", 90, PerfAcceptanceRunner.Abort, null);
-            AddAction("多part 一键验收", "00 验收", 58, MultipartAcceptanceRunner.Run, null);
+            AddAction("体素碰撞 一键验收（窄相 + G2 对拍 + Map 体素化 + G4）", "00 验收", 57, VoxelAcceptanceRunner.Run, null);
+            // 2026-11-30（用户「全都写一键测试，尽可能完全」）：Map 体素 + 2b + 体素渲染的同步验收。
+            // 自己生成/销毁测试图，不动玩家现场；真实爆炸/行星/实撞/人眼项显式登记为 UNCHECKED。
+            AddAction("体素映射 一键验收（层表/DDA/建块/墙伤→拆墙→穿透/无壳回退/命中链/渲染数据）", "00 验收", 56,
+                MapVoxelAcceptanceRunner.RunStandalone, null);
+            // 2026-11-30（用户「多整几个一键测试…尤其是性能」）：性能单独一个按钮，红=预算破了，不混进正确性。
+            AddAction("体素映射 性能一键验收（DDA/建块/增量/网格/命中链/盒对/不整船重来）", "00 验收", 55,
+                MapVoxelPerfAcceptanceRunner.RunStandalone, null);
+            AddAction("精确窄相·球/圆柱断言一键（球–盒/圆柱–盒/球–球/盒–盒 法向/深度/点）",
+                "00 验收", 58, ExactShapeSelfTest.Run, null);
+            // 2026-11-28 P5：旧 A/B 场景验收（VoxelScenarioAcceptanceRunner）已归档；保留体素一键验收。
+            // 2026-11-28 P4b：旧窄相影子/性能窗口/高速翻转/自铺场台架已归档（旧路径退场）。
+            // 2026-11-28 P1：总闸/旧窄相/影子开关已废弃；这里只留一行只读诊断。
+            AddAction("体素/无网格 状态（只读：宿主/接管/组盒回退/待烘焙跳过）", "00 验收", 56,
+                () => Log.Message($"[体素] 宿主={VoxelPartRegistry.Count}｜累计接管={CombatManager.VoxelHandledCount}" +
+                                  $"｜组盒回退={CombatManager.NoGridFallbackPairs}｜待烘焙跳过={CombatManager.NoGridPendingSkips}"),
+                null);
+
+            // 2026-11-28 P4b：瓦片宽相 B 已废弃；相关开关/验收器/索引已归档。
+            // 2026-11-28 P1：体素跳过旧窄相/影子开关已废弃（旧窄相退场）。
             AddCheckbox("【07】性能优化验收探针（影子校验 + 周期汇总）", "00 验收", 80, typeof(PerfProbe), "Enabled");
             AddCheckbox("【04】tick 级日志（冲量/物理步/燃烧诊断/燃料账/点火；默认关）", "00 验收", 79, typeof(PerfProbe), "TickLog");
             // ★ 按需读"物理步总耗时"（常驻测量，与影子校验**无关** ⇒ 测耗时不会被观测者效应污染）：
@@ -255,6 +274,10 @@ namespace PioneerFramework
                 "07 场景 · 多part", 71, DebugShipSpawner.Spawn256PartCollisionDemo, null);
             AddAction("256 件紧凑高速近失·一键（8×8×4，相对 45m/s；测 part 级 CCD）",
                 "07 场景 · 多part", 93, DebugShipSpawner.SpawnCompact256CcdDemo, null);
+            AddAction("CCD part 细化·一键（单件 40m ×2 · 自动等一拍点火 · 相对 49.5m/s）",
+                "07 场景 · 多part", 92, DebugShipSpawner.RunSimpleCcdDemoOneClick, null);
+            AddAction("CCD part 性能·一键（不开详细日志；两发，读 CCD= 稳态）",
+                "07 场景 · 多part", 95, DebugShipSpawner.RunSimpleCcdPerfOneClick, null);
             AddAction("多part 交会·一键（3 件追击 → 3 件目标，同轨 30° 相位）",
                 "07 场景 · 多part", 70, DebugShipSpawner.SpawnMultipartRendezvousDemo, null);
             AddAction("交会·批量 20 组（20 份阶梯规划同拍到期；验预热 #序号曲线）",
@@ -263,8 +286,12 @@ namespace PioneerFramework
                 "07 场景 · 多part", 69, DebugShipSpawner.CleanupStressDemos, null);
             AddAction("多part 多点对撞·一键（3 件×2 侧靠错位，专门触发多接触求解）",
                 "07 场景 · 多part", 68, DebugShipSpawner.SpawnMultipartMultiContactDemo, null);
-            AddAction("形状接触·一键（Sphere/Box 混合，低速对撞）",
+            AddAction("形状接触·一键（Sphere/Cylinder/Box 混合，低速对撞）",
                 "07 场景 · 多part", 67, DebugShipSpawner.SpawnShapeContactDemo, null);
+            AddAction("旋转格更新·一键（A 原地转 90° 跨 20km 格；验配对枚举）",
+                "07 场景 · 多part", 96, DebugShipSpawner.RunRotationCellPairingOneClick, null);
+            AddAction("贴靠静置·一键（两船轻挤压 2m、零相对速度；量 max|Δpos|/穿透/法线翻转）",
+                "07 场景 · 多part", 97, DebugShipSpawner.RunRestingContactOneClick, null);
             AddAction("极端高速对撞（10 km/s：只判撞上，不追 part 精确）",
                 "07 场景 · 多part", 66, DebugShipSpawner.SpawnExtremeSpeedCollisionDemo, null);
             AddAction("相邻格对穿（相对 10 km/s：一步 20km 互换格位，验证配对完备性）",

@@ -112,9 +112,18 @@ namespace PioneerFramework
         public int EntityId;
         public int MapId;
         public int StageId;
+        /// <summary>`SpacePart.positionShip`：零件中心相对**实体原点**的偏移（米）。保留给外壳网格/工具链。</summary>
         public DVector3 PositionShip;
         public DVector3 BoundsSizeShip;
+        /// <summary>`SpacePart.rotationShip`：零件在**实体体坐标系**里的姿态。保留给外壳网格/工具链。</summary>
         public DQuaternion RotationShip;
+        /// <summary>
+        /// **零件中心在组体系里的位置（米）** = `PartWorld.PartGroupLocalPos`（已含实体偏移与实体相对旋转）。
+        /// 2026-11-29：渲染只许吃这个，别再拿 `PositionShip` 自己合成（旧代码漏了 `entity.Position`）。
+        /// </summary>
+        public DVector3 PositionGroup;
+        /// <summary>**零件在组体系里的姿态** = `PartWorld.PartGroupLocalRotation`（已含实体相对旋转）。</summary>
+        public DQuaternion RotationGroup;
         public InertiaTensor.Shape Shape;
         public float Hp;
         public bool IsDestroyed;

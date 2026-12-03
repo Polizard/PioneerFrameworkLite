@@ -728,10 +728,11 @@ namespace PioneerFramework
         public const int ExtraClockCombat = 1;   // `CombatManager.OnPhysicsStepCompleted`（碰撞/AoE）
         public const int ExtraClockAvm = 2;      // `AutonomousVehicleManager.OnPhysicsStepCompleted`（导弹制导）
         public const int ExtraClockSensor = 3;   // [V3] 认知层 `SensorManager.OnPhysicsStepCompleted`（感知段）
-        private static readonly long[] _extraTicks = new long[4];
-        private static readonly long[] _extraCounts = new long[4];
-        private static readonly long[] _extraMax = new long[4];
-        private static readonly string[] _extraNames = ["整步块", "碰撞·战斗", "AVM", "认知层"];
+        public const int ExtraClockVoxel = 4;    // 体素盒集刷新 `VoxelPartRegistry.PrepareStep`（G4 ≤80 µs/步）
+        private static readonly long[] _extraTicks = new long[5];
+        private static readonly long[] _extraCounts = new long[5];
+        private static readonly long[] _extraMax = new long[5];
+        private static readonly string[] _extraNames = ["整步块", "碰撞·战斗", "AVM", "认知层", "体素刷新"];
         /// <summary>分段计时开始（与 <see cref="TickClockStart" /> 同族；纳秒级）。</summary>
         public static long ExtraClockStart() => System.Diagnostics.Stopwatch.GetTimestamp();
         public static void ExtraClockEnd(int slot, long start)
@@ -952,13 +953,16 @@ namespace PioneerFramework
         //   ⇒ 只在 DevMode/诊断时开，不要并进常驻步钟。
         // ⚠ 嵌套关系（2026-10-21）：`最深对` **包含** `part盒重组`（两组的 part AABB 重建）与
         //   `SAP枚举`（扫掠事件+候选遍历）；后两者之和 ≈ 最深对，不要重复相加。
+        // 2026-11-28 P5：旧窄相/接触/part盒重组/SAP 阶段已删，只保留生产在跑的段。
         public const int ColStagePairLoop = 0, ColStageCache = 1, ColStageSphere = 2, ColStageSweep = 3,
-            ColStageNarrow = 4, ColStageContacts = 5, ColStageSolve = 6, ColStageProjection = 7,
-            ColStageCcd = 8, ColStageExplosion = 9, ColStageCcdRefine = 10,
-            ColStageCcdTranslate = 11, ColStageCcdOverlap = 12,
-            ColStagePartBuild = 13, ColStageSap = 14, ColStageEnum = 15, ColStageCount = 16;
+            ColStageSolve = 4, ColStageProjection = 5,
+            ColStageCcd = 6, ColStageExplosion = 7, ColStageCcdRefine = 8,
+            ColStageEnum = 9, ColStageVoxel = 10,
+            ColStageSyncPos = 11, ColStageSyncCoarse = 12, ColStageSyncAabb = 13, ColStageSyncCells = 14,
+            ColStageExact = 15, ColStageCount = 16;
         private static readonly string[] _colStageNames =
-            ["配对循环", "组缓存", "球快筛", "扫掠盒", "最深对", "接触收集", "解算", "位置投影", "CCD", "爆炸", "CCD细化", "CCD平移", "CCD重叠", "part盒重组", "SAP枚举", "枚举"];
+            ["配对循环", "组缓存", "球快筛", "扫掠盒", "解算", "位置投影", "CCD", "爆炸", "CCD细化", "枚举", "体素盒",
+             "同步位置", "同步粗格", "同步AABB", "同步格集", "精确窄相"];
         private static readonly long[] _colStageTicks = new long[ColStageCount];
         private static readonly long[] _colStageMax = new long[ColStageCount];
         private static readonly long[] _colStageCount = new long[ColStageCount];
@@ -1055,6 +1059,20 @@ namespace PioneerFramework
             ColObbAabbRejects = 0;
             ColObbSatCalls = 0;
         }
+
+        /// <summary>性能窗口（`CollisionPerfWindowRunner`）用：读原始累加（ticks/count）。
+        /// 累加器每 300 步会被 `[碰撞链成本]` 清零 ⇒ 调用方必须**每步自己差分**，检测计数回退后把当前值当新段。</summary>
+        public static void CollisionStageRaw(int slot, out long ticks, out long count)
+        {
+            ticks = _colStageTicks[slot];
+            count = _colStageCount[slot];
+        }
+
+        /// <summary>子段名（窗口读数用）。</summary>
+        public static string CollisionStageName(int slot) => _colStageNames[slot];
+
+        /// <summary>Stopwatch ticks → 毫秒。</summary>
+        public static double TicksToMs(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         private static int _stepSpikeLines;
         private static long _spikeLastGrav, _spikeLastSeg, _spikeLastPf;
         private static long _spikeLastGravSegs;

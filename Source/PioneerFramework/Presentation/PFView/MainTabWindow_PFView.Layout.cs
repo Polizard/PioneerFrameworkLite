@@ -142,7 +142,7 @@ namespace PioneerFramework
         {
             var opts = new List<FloatMenuOption>
             {
-                new((debugMapRelief ? "✓ " : "   ") + "地图浮雕", () => debugMapRelief = !debugMapRelief),
+                new((debugMapVoxel ? "✓ " : "   ") + "体素模型", () => debugMapVoxel = !debugMapVoxel),
                 new((PFView.ShipBuildingVisuals.ShipBuildingVisualRenderer.Enabled ? "✓ " : "   ") + "PFV_BuildingVisuals".Translate(),
                     () => PFView.ShipBuildingVisuals.ShipBuildingVisualRenderer.Enabled = !PFView.ShipBuildingVisuals.ShipBuildingVisualRenderer.Enabled),
                 new((debugSettlements ? "✓ " : "   ") + "定居点（含夜灯）", () => debugSettlements = !debugSettlements),

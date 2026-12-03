@@ -345,7 +345,7 @@ namespace PioneerFramework
                 IsAffectedByGravity = true,
                 CanInteract = false,
             };
-            // 2026-10-30：**碰撞用实体旋转**（`CollectPartAabbs` 读 `entity.Rotation`），不复制就会错向。
+            // 2026-10-30：**碰撞用实体旋转**（体素化 / `GetPartAabbSystem` 读 `entity.Rotation`），不复制就会错向。
             entity.SetRotation(owner.Rotation);
             entity.SetParts(parts);
             entity.SetPositionVelocity(DVector3.zero, DVector3.zero);

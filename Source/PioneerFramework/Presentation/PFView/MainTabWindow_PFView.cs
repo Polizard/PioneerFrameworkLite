@@ -69,11 +69,13 @@ namespace PioneerFramework
 
         // 调试窗口用的实例开关（2026-10-18 用户：调试选项放回 PFView）
         internal bool DebugMapRelief { get => debugMapRelief; set => debugMapRelief = value; }
+        internal bool DebugMapVoxel { get => debugMapVoxel; set => debugMapVoxel = value; }
         internal bool DebugSettlements { get => debugSettlements; set => debugSettlements = value; }
 
         internal static bool DebugScaleParts;    // 调试：放大所有渲染部件（PFView 调试窗 + DebugTabMenu_PFL 双入口）
         internal static bool DebugShowSunMarker; // 调试：太阳位置黄色标记（入口已移到 DebugTabMenu_PFL）
-        private bool debugMapRelief = true; // 有 Map 的编队画"地图浮雕"（默认开；关掉即回到旧盒体，便于 A/B）
+        private bool debugMapRelief;             // 旧地图浮雕：2026-11-30 起停用（体素模型接管；留字段给旧代码/相机编译）
+        private bool debugMapVoxel = true;       // 体素模型（默认开；关掉即回到零件盒体，便于 A/B）
         private int cachedRenderTick;           // 缓存渲染 tick，避免 OnPostRender 中重复获取
 
         // 本帧被 UI 占用的矩形（顶栏按钮 / 调试勾选 / 信息面板）。

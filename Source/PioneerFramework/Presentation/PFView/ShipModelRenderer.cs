@@ -123,8 +123,8 @@ namespace PioneerFramework
                 if (skipPartIds != null && skipPartIds.Contains(part.PartId)) continue;
                 Mesh? source = PartShapeMeshes.For(part.Shape, mesh);
                 if (source == null) continue;
-                WorldQuadBatch.AddMesh(source, PartMatrix(viewPos, rotation, part.RotationShip,
-                    part.PositionShip, part.BoundsSizeShip, metersToView, scale));
+                WorldQuadBatch.AddMesh(source, PartMatrix(viewPos, rotation, part.RotationGroup,
+                    part.PositionGroup, part.BoundsSizeShip, metersToView, scale));
             }
             if (WorldQuadBatch.ItemCount > 0)
                 WorldQuadBatch.Flush(material, block, layer);
@@ -139,8 +139,8 @@ namespace PioneerFramework
                 if (skipPartIds != null && skipPartIds.Contains(part.PartId)) continue;
                 Mesh? source = PartShapeMeshes.For(part.Shape, mesh);
                 if (source == null) continue;
-                WorldQuadBatch.AddMesh(source, PartMatrix(viewPos, rotation, part.RotationShip,
-                    part.PositionShip, part.BoundsSizeShip, metersToView, scale));
+                WorldQuadBatch.AddMesh(source, PartMatrix(viewPos, rotation, part.RotationGroup,
+                    part.PositionGroup, part.BoundsSizeShip, metersToView, scale));
             }
             if (WorldQuadBatch.ItemCount > 0)
                 WorldQuadBatch.Flush(material, block, layer);
@@ -205,6 +205,15 @@ namespace PioneerFramework
             new(0.34f, 0.38f, 0.44f),   // 装甲：深板岩
         ];
 
+        /// <summary>体素颜色（索引 = tag：0 空位 / 1 地板 / 2 墙 / 3 屋顶 / 4 设备）。</summary>
+        public static readonly Color[] VoxelColors =
+        [new(0f, 0f, 0f, 0f),
+            new(0.42f, 0.45f, 0.50f),   // 地板：暗钢
+            new(0.78f, 0.82f, 0.86f),   // 墙：亮钢
+            new(0.30f, 0.34f, 0.40f),   // 屋顶：深板岩
+            new(0.62f, 0.57f, 0.50f),   // 设备：暖灰
+        ];
+
         /// <summary>浮雕矩阵：网格顶点以**格**为单位（1 格 = 1 米）⇒ 缩放 = metersToView × scale（"放大部件"同比）。</summary>
         public static Matrix4x4 ReliefMatrix(Vector3 viewPos, Quaternion rotation, float metersToView, float scale)
         {
@@ -218,6 +227,20 @@ namespace PioneerFramework
         public static void DrawRelief(Mesh?[] meshes, Vector3 viewPos, Quaternion rotation, float scale,
             Material material, MaterialPropertyBlock block, bool toonOutline,
             float metersToView, int layer, Color? tint = null)
+            => DrawMeshSet(meshes, ReliefColors, viewPos, rotation, scale, material, block, toonOutline, metersToView, layer, tint);
+
+        /// <summary>
+        /// 画体素模型（每 tag 一个网格）。与浮雕同矩阵/描边口径，颜色走 <see cref="VoxelColors"/>。
+        /// `meshes` 索引 = tag（0 空位，1 地板 / 2 墙 / 3 屋顶 / 4 设备）。
+        /// </summary>
+        public static void DrawVoxel(Mesh?[] meshes, Vector3 viewPos, Quaternion rotation, float scale,
+            Material material, MaterialPropertyBlock block, bool toonOutline,
+            float metersToView, int layer, Color? tint = null)
+            => DrawMeshSet(meshes, VoxelColors, viewPos, rotation, scale, material, block, toonOutline, metersToView, layer, tint);
+
+        private static void DrawMeshSet(Mesh?[] meshes, Color[] colors, Vector3 viewPos, Quaternion rotation, float scale,
+            Material material, MaterialPropertyBlock block, bool toonOutline,
+            float metersToView, int layer, Color? tint)
         {
             if (meshes == null || material == null || block == null) return;
 
@@ -227,16 +250,16 @@ namespace PioneerFramework
             if (toonOutline)
                 block.SetFloat("_OutlineWidth", ReliefOutlineWidth);
 
-            for (int c = 1; c < meshes.Length; c++)
+            for (int c = 1; c < meshes.Length && c < colors.Length; c++)
             {
                 Mesh? mesh = meshes[c];
                 if (mesh == null) continue;
-                // 2026-10-20：阵营色仅进入贴图的涂装遮罩；三类结构各自保留底色/粗糙度。
-                block.SetColor("_Color", tint ?? ReliefColors[c]);
+                block.SetColor("_Color", tint ?? colors[c]);
                 if (tint.HasValue)
                 {
-                    block.SetColor("_HullColor", ShipSkinPalette.HullColor(c));
-                    block.SetVector("_SkinSurface", new Vector4(0f, ShipSkinPalette.Roughness(c), 0f, 0f));
+                    int skinClass = c <= 3 ? c : 3;
+                    block.SetColor("_HullColor", ShipSkinPalette.HullColor(skinClass));
+                    block.SetVector("_SkinSurface", new Vector4(0f, ShipSkinPalette.Roughness(skinClass), 0f, 0f));
                 }
                 Graphics.DrawMesh(mesh, mtx, material, layer, null, 0, block);
             }

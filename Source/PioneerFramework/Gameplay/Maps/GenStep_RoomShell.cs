@@ -27,7 +27,12 @@ namespace PioneerFramework
                 GenSpawn.Spawn(wall, cell, map, Rot4.North);
             }
 
-            // 3. 全图解锁迷雾（小舱室直接可见）
+            // 3. 屋顶：构造屋顶铺满全图（2026-11-30 Map 体素：层 7 必须有物；舱室变 indoor）
+            var roof = RoofDefOf.RoofConstructed;
+            foreach (var cell in map.AllCells)
+                map.roofGrid.SetRoof(cell, roof);
+
+            // 4. 全图解锁迷雾（小舱室直接可见）
             map.fogGrid.ClearAllFog();
         }
     }

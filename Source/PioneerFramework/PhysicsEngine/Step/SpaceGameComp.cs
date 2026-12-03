@@ -776,6 +776,7 @@ namespace PioneerFramework
             // 2. 战斗缓存清理
             var combatMgr = Current.Game?.GetComponent<CombatManager>();
             combatMgr?.OnGroupDestroyed(groupId);
+            VoxelHostBinding.OnGroupDestroyed(groupId);   // 体素宿主同点摘除（2026-11-28 接线）
 
             // 2.7 收尸事件（星座等组织层订阅）：在粗网格/实体注销之前 fire，
             //     此刻 group 仍在 groups 中，订阅者能读到 IsSurfaceAnchor / anchorWorldObjectId。
@@ -1191,6 +1192,10 @@ namespace PioneerFramework
             //   必须能分辨"是本组件的 tick 贵"还是"tick 之外"（UI / 渲染 / 其它 comp）。
             long tickClock = PerfProbe.TickClockStart();
             base.GameComponentTick();
+
+            // 体素宿主生命周期（2026-11-28 接线；P1 起总闸废弃 ⇒ 常开）：
+            // 按指纹判脏、每 tick 至多烘焙 2 艘。**不进物理步**。
+            VoxelHostBinding.Sync();
 
             // 后台阶梯 warmup（2026-10-21）：完成一次后在主线程打一行，然后清空（DevMode）。
             if (ladderWarmBg != null)
@@ -5823,7 +5828,24 @@ namespace PioneerFramework
             // 天体相对的位置/速度：本物理步**刚算好**（`positionBody/velocityBody`），不再另算一份
             DVector3 relPos = group.positionBody;
             DVector3 relVel = group.velocityBody;
-            if (relPos.sqrMagnitude > surfaceRadius * surfaceRadius) return;
+
+            // 2026-11-29（P3，次生影响批）：判据从"**组原点** vs 球面"改成"**最低零件** vs 球面"。
+            // 旧判据完全不看 part 尺寸/朝向 ⇒ 560 m 长条船最多迟 280 m 才判撞地，落地后零件直接陷进地表。
+            // ⚠ 性能闸：绝大多组离地表比"整艘船的最大半径"还远 ⇒ 先付一句 O(实体数) 的粗筛，
+            //   只有进入这个保守壳层才逐件算支撑点（零件级几何只在真正贴地时付）。
+            double shipExtent = GroupMaxExtentFromOrigin(group);
+            if (relPos.magnitude - surfaceRadius > shipExtent) return;
+
+            // 这里按零件 OBB 沿径向的支撑点求"到球面的距离"：竖放长船提前半个船长触发，横放只提前 20 m。
+            DQuaternion groupRot = PartGeometry.EffectiveRotation(group.CurrentOrbit.rotation);
+            bool hasPartGeometry = TryGetLowestPartClearance(group, relPos, groupRot, surfaceRadius,
+                out double groundClearance, out DVector3 groundContact);
+            if (!hasPartGeometry)
+            {
+                groundClearance = relPos.magnitude - surfaceRadius;   // 无零件：退回组原点（旧口径）
+                groundContact = relPos;
+            }
+            if (groundClearance > 0.0) return;
 
             // Provider pose and spin use the same physical instant as the body-relative ship state.
             // Without an instance runtime, the existing Y-axis surface convention remains available.
@@ -5867,6 +5889,17 @@ namespace PioneerFramework
             {
                 PhysicsLogMessage($"[Collision] Group {groupId} LANDED on {bodyName} at ({spot}) — ground-relative touchdown speed {impactSpeed:F1} m/s.");
 
+                // 2026-11-29（P3）：落地结算前把组原点沿径向推到"最低零件刚好贴面"——
+                // 长条船不再悬在半空落地，零件也不会陷进地表。只改位置（等价一次穿透投影），不改速度；
+                // Landed 档随后按这个位置钉固连坐标。
+                if (groundClearance < 0.0 && relPos.sqrMagnitude > 1e-12)
+                {
+                    DVector3 settle = relPos.normalized * (-groundClearance);
+                    group.CurrentOrbit.positionSystem = (SystemVec3)(group.CurrentOrbit.positionSystem.v + settle);
+                    group.OrbitDirty = true;
+                    relPos += settle;
+                }
+
                 if (Landing.SurfaceTouchdownService.TryHandle(this, group, relPos, relVel, physicsTick, impactSpeed, latRad, lonRad)) return;
 
                 Messages.Message($"Group {groupId} 着陆于{bodyName}（{spot}）：接地速度 {impactSpeed:F1} m/s。",
@@ -5879,6 +5912,69 @@ namespace PioneerFramework
                 LandGroup(group, physicsTick);
                 return;
             }
+        }
+
+        /// <summary>
+        /// **最低零件到球面的径向距离**（2026-11-29 P3）。返回 false = 这艘船没有任何零件几何。
+        /// `clearance` &gt; 0 = 在地表上方；`groundContact` = 最低零件朝向地表的那一点（天体局部系）。
+        ///
+        /// 口径：零件 OBB 沿"零件中心径向"的支撑距离（球面半径 ≫ 船体 ⇒ 径向即接触法线）。
+        /// 竖放 560 m 长船支撑 ≈ 280 m（提前半个船长触发）；横放 ≈ 20 m（只提前 20 m）——
+        /// 不是"一律用半长"，那会把横放的长船也提前 280 m 判撞地。
+        /// </summary>
+        private bool TryGetLowestPartClearance(SpaceEntityGroup group, DVector3 relPos, DQuaternion groupRot,
+            double surfaceRadius, out double clearance, out DVector3 groundContact)
+        {
+            clearance = double.MaxValue;
+            groundContact = relPos;
+            bool has = false;
+            foreach (int eid in group.GetEntityIds())
+            {
+                var entity = GetEntityById(eid);
+                if (entity == null) continue;
+                var parts = entity.Parts;
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    var part = parts[i];
+                    if (part == null) continue;
+                    DVector3 center = relPos
+                        + DVector3.Rotate(PartWorld.PartGroupLocalPos(entity, groupRot, part), groupRot);
+                    double dist = center.magnitude;
+                    DVector3 n = dist > 1e-9 ? center.normalized : DVector3.up;
+                    DQuaternion rot = PartWorld.PartWorldRotation(groupRot, entity, part);
+                    PartGeometry.Axes(rot, out DVector3 ax, out DVector3 ay, out DVector3 az);
+                    DVector3 half = part.boundsSizeShip * 0.5;
+                    double support = System.Math.Abs(DVector3.Dot(ax, n)) * half.x
+                                   + System.Math.Abs(DVector3.Dot(ay, n)) * half.y
+                                   + System.Math.Abs(DVector3.Dot(az, n)) * half.z;
+                    double c = dist - support - surfaceRadius;
+                    if (!has || c < clearance)
+                    {
+                        clearance = c;
+                        groundContact = center - n * support;
+                        has = true;
+                    }
+                }
+            }
+            return has;
+        }
+
+        /// <summary>
+        /// 组内任何零件/实体相对组原点的**保守最大半径**（O(实体数)，不碰零件）。
+        /// 用于行星碰撞的便宜闸门：`|relPos| − 表面半径 &gt; 该值` ⇒ 不可能有零件贴地，直接走开。
+        /// `entity.BoundsSize` 是"零件包围盒的尺寸"（不是偏移），所以用 `Position + 2×尺寸` 才是保守上界。
+        /// </summary>
+        private double GroupMaxExtentFromOrigin(SpaceEntityGroup group)
+        {
+            double extent = 0.0;
+            foreach (int eid in group.GetEntityIds())
+            {
+                var entity = GetEntityById(eid);
+                if (entity == null) continue;
+                double r = entity.Position.magnitude + 2.0 * entity.BoundsSize.magnitude;
+                if (r > extent) extent = r;
+            }
+            return extent;
         }
 
         /// <summary>

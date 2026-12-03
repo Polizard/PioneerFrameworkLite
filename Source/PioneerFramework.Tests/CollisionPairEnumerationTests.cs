@@ -145,5 +145,118 @@ namespace PioneerFramework.Tests
             world.Grid.UpdateShipPosition(a, new DVector3(50_000, 0, 0));
             Assert.Empty(Pairs(world.Grid));
         }
+
+        [Fact]
+        public void RandomHighSpeedCrossings_NoMissedPairs()
+        {
+            using var world = new World();
+            var rng = new Random(20261128);
+            const int n = 12;
+            var ships = new SpaceEntityGroup[n];
+            var prev = new DVector3[n];
+            var cur = new DVector3[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                var p = new DVector3(
+                    rng.Next(0, 1_000_000),
+                    rng.Next(0, 1_000_000),
+                    rng.Next(0, 1_000_000));
+                ships[i] = Ship(i + 1, p.x);
+                SetPos(ships[i], p);
+                world.Grid.AddShip(ships[i]);
+                prev[i] = cur[i] = p;
+            }
+
+            for (int step = 0; step < 30; step++)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    prev[i] = cur[i];
+                    // 每步 ±40 km（≈2 格，20 km/s 量级）：高速度、跨格，但远低于传送保护阈值。
+                    var d = new DVector3(
+                        (rng.NextDouble() * 2.0 - 1.0) * 40_000.0,
+                        (rng.NextDouble() * 2.0 - 1.0) * 40_000.0,
+                        (rng.NextDouble() * 2.0 - 1.0) * 40_000.0);
+                    cur[i] = prev[i] + d;
+                    SetPos(ships[i], cur[i]);
+                    world.Grid.UpdateShipPosition(ships[i], prev[i]);
+                }
+
+                var expected = new HashSet<long>();
+                for (int i = 0; i < n; i++)
+                    for (int j = i + 1; j < n; j++)
+                        if (SweptOverlap(prev[i], cur[i], prev[j], cur[j]))
+                            expected.Add(PairKey(ships[i], ships[j]));
+
+                var actual = new HashSet<long>();
+                foreach (var pair in Pairs(world.Grid))
+                    actual.Add(PairKey(pair.a, pair.b));
+
+                Assert.True(expected.SetEquals(actual),
+                    $"step {step}: expected {expected.Count} pairs, actual {actual.Count}; " +
+                    $"missing={expected.Count - actual.Count}, extra={actual.Count - expected.Count}");
+            }
+        }
+
+        [Fact]
+        public void ManyEmptyCells_PairCellsStillFindsSharedCell_AndTracksExit()
+        {
+            using var world = new World();
+
+            // 制造 100 个空格轨迹：a 每步跨一格。
+            var a = Ship(1, 10_000);
+            world.Grid.AddShip(a);
+            double prevX = 10_000;
+            for (int i = 1; i <= 100; i++)
+            {
+                double x = 10_000 + i * 20_000;
+                MoveTo(a, x);
+                world.Grid.UpdateShipPosition(a, new DVector3(prevX, 0, 0));
+                prevX = x;
+            }
+            Assert.Empty(Pairs(world.Grid));   // a 独行，不应有任何对
+
+            // 远处另一格里放 c/d：活跃格列表必须仍能找到它们（不能因空格轨迹漏对）。
+            var c = Ship(3, 5_000_000);
+            var d = Ship(4, 5_000_000);   // 无 entity 的测试船 AABB 是点；必须同点才算扫掠相交
+            world.Grid.AddShip(c);
+            world.Grid.AddShip(d);
+            var pairs = Pairs(world.Grid);
+            Assert.Single(pairs);
+            Assert.Equal(3, pairs[0].a.GroupId);
+            Assert.Equal(4, pairs[0].b.GroupId);
+
+            // c 离开 ⇒ 只剩 d，格从 pairCells 移除；c 回来 ⇒ 重新加入。
+            world.Grid.RemoveShip(c);
+            Assert.Empty(Pairs(world.Grid));
+            world.Grid.AddShip(c);
+            Assert.Single(Pairs(world.Grid));
+        }
+
+        private static void SetPos(SpaceEntityGroup group, DVector3 p)
+        {
+            group.CurrentOrbit.positionSystem = (SystemVec3)p;
+        }
+
+        private static long PairKey(SpaceEntityGroup a, SpaceEntityGroup b)
+        {
+            int min = Math.Min(a.GroupId, b.GroupId);
+            int max = Math.Max(a.GroupId, b.GroupId);
+            return ((long)min << 32) | (uint)max;
+        }
+
+        private static bool SweptOverlap(DVector3 a0, DVector3 a1, DVector3 b0, DVector3 b1)
+        {
+            double aminX = Math.Min(a0.x, a1.x), amaxX = Math.Max(a0.x, a1.x);
+            double aminY = Math.Min(a0.y, a1.y), amaxY = Math.Max(a0.y, a1.y);
+            double aminZ = Math.Min(a0.z, a1.z), amaxZ = Math.Max(a0.z, a1.z);
+            double bminX = Math.Min(b0.x, b1.x), bmaxX = Math.Max(b0.x, b1.x);
+            double bminY = Math.Min(b0.y, b1.y), bmaxY = Math.Max(b0.y, b1.y);
+            double bminZ = Math.Min(b0.z, b1.z), bmaxZ = Math.Max(b0.z, b1.z);
+            return aminX <= bmaxX && bminX <= amaxX
+                && aminY <= bmaxY && bminY <= amaxY
+                && aminZ <= bmaxZ && bminZ <= amaxZ;
+        }
     }
 }

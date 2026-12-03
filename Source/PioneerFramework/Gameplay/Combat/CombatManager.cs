@@ -56,11 +56,8 @@ namespace PioneerFramework.Combat
         public const float CollisionRestitutionMinSpeed = 1.0f;
         /// <summary>生产多接触求解的库仑摩擦系数（单接触旧路径不启用，验收采集不受影响）。</summary>
         public const float CollisionFriction = 0.25f;
-        /// <summary>CCD part 细化只在“一步相对位移不超过此值”时做；更高速只要求组级命中，不追精确 part TOI。</summary>
-        public const double CcdPartRefineMaxStepMeters = 2000.0;
-        /// <summary>CCD part 细化的件数乘积上限。三轴预排序 SAP 后放开到 256×256；
-        /// 超过此值仍回退组级（异常件数/防病态数据）。</summary>
-        internal const long CcdPartRefineMaxPartPairs = 256L * 256L;
+        /// <summary>盒投影收敛阈值：最深处 ≤1 mm 即停，残余留给下一物理步/组盒兜底。</summary>
+        public const double ProjectionDepthEpsilonMeters = 0.001;
         public const double CollisionExplosionBaseRadius = 8000.0;   // 爆炸基础半径 m
         public const double CollisionExplosionRadiusK = 2.0;         // R = base + K·E^(1/3)
         public const double CollisionExplosionDamageK = 0.005;       // D0 = K·√E（中心损伤，随距离衰减）
@@ -105,6 +102,10 @@ namespace PioneerFramework.Combat
         // （离散采样点全部落在重叠窗口外导致穿模）。组件 tick 顺序不保证 → 用上次 sync 位置，
         // 两种顺序下每个物理步运动段都会被并集覆盖一次，仅响应延迟不同（0 或 2 tick）。
         private readonly Dictionary<int, DVector3> shipPrevPositions = new();
+        /// <summary>上一步最终组 AABB（复用 CombatGrid 已算的 bounds + 碰撞后位移；O(1) 字典，无额外 AABB）。</summary>
+        private readonly Dictionary<int, (DVector3 Min, DVector3 Max)> shipPrevAabbs = new();
+        /// <summary>组形状戳（组旋转 + entity.Position/partSetVersion/IsCollidable），用于原地旋转时也更新 CombatGrid 格登记。</summary>
+        private readonly Dictionary<int, int> shipLastShapeStamps = new();
 
         // #2 性能优化：CheckShipCollisions 本 tick 组级缓存（位置/半径/当前盒/上一步盒每组只算一次，
         // 消除每对重复的 GetAabbSystem 旋转计算——原先每对最多 6 次）。
@@ -115,109 +116,67 @@ namespace PioneerFramework.Combat
         private int collisionCachePruneAt;
         private readonly List<int> collisionPruneScratch = new();
         private readonly List<CollisionContactPoint> contactScratch = new();
-        private readonly List<PartAabb> iterPartsA = new();
-        private readonly List<PartAabb> iterPartsB = new();
-        private readonly List<PartAabb> contactFilterA = new();
-        private readonly List<PartAabb> contactFilterB = new();
+        /// <summary>精确窄相 clip 小树暂存（不与主接触集混用）。</summary>
+        private readonly List<PartAabb> exactClipA = new();
+        private readonly List<PartAabb> exactClipB = new();
+        private readonly List<int> exactRangeA = new();
+        private readonly List<int> exactRangeB = new();
+        private readonly List<CollisionContactPoint> exactLocalContacts = new();
+        /// <summary>2026-11-29：无相对旋转时的**预排序单轴扫描**暂存（候选对索引 + 排序键）。</summary>
+        private readonly List<int> sweepPairA = new();
+        private readonly List<int> sweepPairB = new();
+        private readonly List<long> sweepPairKeys = new();
+        /// <summary>CCD 体素细化专用接触暂存（不与主接触集混用）。</summary>
+        private readonly List<CollisionContactPoint> voxelCcdScratch = new();
 
-        /// <summary>窄相用：part 的世界系轴对齐盒（相对量已并入）。Order = 收集顺序，用于并列深度时的确定性。
-        /// B3b：带自身姿态的 part 额外保存 OBB（Center/Half/Rotation），窄相走精确 SAT；
-        /// 旧构造器（无姿态）保持 AABB 路径逐位不变。</summary>
-        internal readonly struct PartAabb
+        // ── 体素盒路径（2026-11-28 接线；P1 起总闸废弃 ⇒ 常开）──
+        /// <summary>体素盒路径被接管次数（诊断用）。</summary>
+        internal static int VoxelHandledCount;
+        /// <summary>体素×单盒（无网格船 part box）接管次数（诊断用）。</summary>
+        internal static int VoxelBoxHandledCount;
+        /// <summary>精确窄相只读计数：BVH 节点访问数 / 叶 part 对数（每 300 步窗口）。</summary>
+        internal static long ExactNodeVisits, ExactPartPairs;
+
+        /// <summary>P1（2026-11-28）：永久无网格组的组盒回退对数 / 待烘焙组被跳过的对数（诊断）。</summary>
+        internal static int NoGridFallbackPairs;
+        internal static int NoGridPendingSkips;
+        /// <summary>CCD 体素细化进入次数（诊断/一键验收用）。</summary>
+        internal static int CcdRefineEvents;
+        /// <summary>最近一次 CCD 体素细化耗时（µs，含采样+二分；一键第二发即稳态）。</summary>
+        internal static double CcdRefineLastMicros;
+
+        // 投影循环只读读数（每 300 步 [碰撞链成本] 清零）
+        private static int projectionEvents, projectionRoundsTotal, projectionRoundsMax, projectionManifoldFetches;
+        private static double projectionLastDepthMax;
+
+        // ── 碰撞响应分支计数（2026-11-28，只读诊断）──
+        // 用途：A 把 nDir 换成盒法向 ⇒ 改 vRel ⇒ 可能改"爆炸/撞击"选择。船死不死不能当证据
+        // （大件血厚，炸了也活着），所以直接在四个分支出口计数，一次点击就能看出翻没翻。
+        internal static int RespExplosion, RespExplosionCcd, RespImpact, RespImpactCcd, RespContacts, RespSeparating;
+        internal static void ResetResponseBranches()
         {
-            public readonly DVector3 Min;
-            public readonly DVector3 Max;
-            public readonly int Order;
-
-            public readonly DVector3 Center;
-            public readonly DVector3 Half;
-            public readonly DQuaternion Rotation;
-            public readonly bool UseObb;
-            public readonly InertiaTensor.Shape Shape;
-
-            public PartAabb(DVector3 min, DVector3 max, int order = 0,
-                InertiaTensor.Shape shape = InertiaTensor.Shape.Box)
-            {
-                Min = min; Max = max; Order = order;
-                Center = (min + max) * 0.5;
-                Half = (max - min) * 0.5;
-                Rotation = DQuaternion.identity;
-                UseObb = false;
-                Shape = shape;
-            }
-
-            /// <summary>B3b：世界 OBB；AABB 由投影得到（广播/裁剪仍用它）。</summary>
-            public PartAabb(DVector3 center, DVector3 half, DQuaternion rotation, int order = 0,
-                InertiaTensor.Shape shape = InertiaTensor.Shape.Box)
-            {
-                Center = center;
-                Half = half;
-                Rotation = PartGeometry.EffectiveRotation(rotation);
-                Order = order;
-                DVector3 rh = PartGeometry.ProjectedHalfExtents(Rotation, half);
-                Min = center - rh;
-                Max = center + rh;
-                UseObb = true;
-                Shape = shape;
-            }
-
-            /// <summary>
-            /// P1（2026-10-19）：带**已缓存的投影半尺寸**的 OBB 构造器。缓存值由同一
-            /// `ProjectedHalfExtents(Rotation, half)` 在几何缓存构建时算得；平移时只重算
-            /// `center = entityPos + centerOffset`，`Min/Max = center ∓ projectedHalf`，
-            /// 运算次序与原构造器一致 ⇒ 逐位等价。
-            /// </summary>
-            internal PartAabb(DVector3 center, DVector3 half, DQuaternion rotation,
-                DVector3 projectedHalf, int order, InertiaTensor.Shape shape)
-            {
-                Center = center;
-                Half = half;
-                Rotation = PartGeometry.EffectiveRotation(rotation);
-                Order = order;
-                Min = center - projectedHalf;
-                Max = center + projectedHalf;
-                UseObb = true;
-                Shape = shape;
-            }
-
-            /// <summary>CCD 采样平移：整体移动世界 AABB，不重算投影/旋转。
-            /// 平移量很小（≤2km），double 误差 ~1e-11m；采样循环每 16 步重收集一次防漂移。</summary>
-            internal PartAabb Translated(in DVector3 delta)
-            {
-                return new PartAabb(Min + delta, Max + delta, Center + delta,
-                    Half, Rotation, UseObb, Shape, Order);
-            }
-
-            private PartAabb(DVector3 min, DVector3 max, DVector3 center, DVector3 half,
-                DQuaternion rotation, bool useObb, InertiaTensor.Shape shape, int order)
-            {
-                Min = min;
-                Max = max;
-                Center = center;
-                Half = half;
-                Rotation = rotation;
-                UseObb = useObb;
-                Shape = shape;
-                Order = order;
-            }
+            RespExplosion = RespExplosionCcd = RespImpact = RespImpactCcd = RespContacts = RespSeparating = 0;
         }
 
-        /// <summary>
-        /// P1：part 的**实体系相对几何**，只服务当前 `collisionCacheEpoch` 内的
-        /// 投影轮 / CCD 采样平移；不跨物理步复用（日志实测 256 旋转船复用=0）。
-        /// 平移时只做 `groupPos + EntityPosition [+ CenterOffset]`，不重算四元数。
-        /// </summary>
-        internal struct PartRelGeom
+        // 场景验收探针（默认关；2026-11-28）：体素分派**生产接管**时抄一份首个接触集，供「体素场景」读。
+        internal static bool VoxelProbeEnabled;
+        internal static readonly List<CollisionContactPoint> VoxelProbeContacts = new();
+        internal static int VoxelProbePairs;
+        /// <summary>盒路径投影重取盒流形的次数（G8：&gt;0 且旧投影计数=0 才算完整接管）。</summary>
+        internal static long VoxelProjectionResolves;
+        /// <summary>生产接管步号（每处理一对 +1）；`VoxelProbeLastContacts` 是该步的接触集（稳定性采样用）。</summary>
+        internal static int VoxelProbeStepSerial;
+        internal static readonly List<CollisionContactPoint> VoxelProbeLastContacts = new();
+        internal static void ResetVoxelProbe()
         {
-            public DVector3 EntityPosition;
-            public bool Identity;
-            public DVector3 RelMin, RelMax;       // identity：相对 entity 原点
-            public DVector3 CenterOffset;         // OBB：相对 entity 原点
-            public DVector3 Half;
-            public DVector3 ProjectedHalf;
-            public DQuaternion WorldRot;
-            public int Order;
-            public InertiaTensor.Shape Shape;
+            VoxelProbeContacts.Clear();
+            VoxelProbePairs = 0;
+            VoxelProjectionResolves = 0;
+            VoxelProbeStepSerial = 0;
+            VoxelProbeLastContacts.Clear();
+            NoGridFallbackPairs = 0;
+            NoGridPendingSkips = 0;
+            CcdRefineEvents = 0;
         }
 
         /// <summary>船对碰撞检测的组级缓存条目（跨 tick 复用；epoch 标记本步是否已刷新）。</summary>
@@ -232,114 +191,138 @@ namespace PioneerFramework.Combat
             public DVector3 prevPos;
             public DVector3 prevMin;
             public DVector3 prevMax;
+            public int lastBuiltEpoch = -1;
 
-            /// <summary>本组逐 part 世界 AABB（收集顺序；按需构建，位置变化后由 Invalidate 清空）。</summary>
-            public readonly List<PartAabb> parts = new();
-            public bool partsBuilt;
-            /// <summary>B1：构建缓存时的部件集指纹（entitySetVersion ⊕ 各实体 partSetVersion）。
-            /// 原地改 part（不移动组）不会走 InvalidateCollisionCache，靠它发现并重建。</summary>
-            public int partsVersion = -1;
+            /// <summary>2026-11-29：精确 part 窄相的**组局部 part 列表**；只在 part/实体姿态版本变化时重建。
+            /// 查询时按 clip 扫出少量 part，再建小 BVH；不再遍历 256 件全树。</summary>
+            public readonly List<PartLocal> exactParts = new();
+            public int exactVersion = -1;
+            public int exactEnsuredEpoch = -1;
+            public DVector3 exactLocalMin;
+            public DVector3 exactLocalMax;
+            public BvhNode[]? exactNodes;
+            public int[]? exactIdx;
+            public int exactRoot = -1;
 
-            /// <summary>P1：与 `parts` 同一次构建的相对几何（仅本 epoch 内平移用）。</summary>
-            public readonly List<PartRelGeom> relParts = new();
+            /// <summary>2026-11-29：组局部 part 按 `Center.x − Projected.x` 升序的索引（与 `exactParts` 同版本重建）。
+            /// 组平移/组旋转都不影响组局部序 ⇒ 可以跨 epoch 复用；相对旋转非零的对不走这条快路。</summary>
+            public int[]? exactSortedX;
+            /// <summary>与 `exactSortedX` 配对的排序键（复用缓冲，避免每次重建分配）。</summary>
+            public double[]? exactSortKeys;
+        }
 
-            /// <summary>CCD part 级 any-overlap：按相对 AABB 的 X/Y/Z min 预排序的下标。
-            /// 平移不改变顺序 ⇒ 同一 epoch 内所有 CCD 采样复用。null = 尚未构建（按需重建）。</summary>
-            public int[]? orderX, orderY, orderZ;
+        /// <summary>
+        /// **贴靠静置对的休眠记录**（2026-11-29，性能批「一次接触吃太多」）：
+        /// 一对船已经"贴着、且几乎不动"时，没必要每步重跑 AABB 判定 → 隧道/CCD → 精确窄相（实测 4–5 µs/步，
+        /// 而其中真正结算接触的只有 1/6 的步）。这里记一份"上一趟走完全链、无残余穿透"的对级凭证，
+        /// 下一步先做 O(1) 校验（形状戳 / 相对位移 / 相对速度 / 相对姿态），全过就直接跳过这对。
+        ///
+        /// 物理正确性由四道闸门保证（任何一条不过 ⇒ 立即退回正常路径并删记录）：
+        /// ① 形状戳（`GroupShapeStamp`：组旋转 + entity.Position + partSetVersion + IsCollidable）逐位相同；
+        /// ② 相对位移 ≤ <see cref="RestingPairMaxDriftMeters"/>（默认 5 cm；等于一步相对速度 ≤ ~0.05 m/s@1s）；
+        /// ③ 相对速度 ≤ <see cref="RestingPairMaxRelSpeed"/>（兜底，防"位移小但速度大"的病态帧）；
+        /// ④ 相对姿态四元数点积 ≥ <see cref="RestingPairMinQuatDot"/>（≈0.9°）。
+        /// 另外：导弹对、接舷单位、验收采集、详细日志、组盒回退对**一律不休眠**（这些分支不能被跳过）。
+        /// </summary>
+        internal struct RestingPairEntry
+        {
+            public int epoch;
+            public int stampA, stampB;
+            public DVector3 relPos;
+            public DQuaternion relRot;
+            /// <summary>A→B 的近似法线（组心连线或当时的接触法线）：用来做"是否还在接近"的闸门。</summary>
+            public DVector3 normal;
+        }
 
-            /// <summary>三轴排序的 keys 暂存（跨次复用；只有 CCD 需要轴序时才会用到）。</summary>
-            private double[]? axisKeysScratch;
+        internal static bool RestingPairSleepEnabled = true;
+        internal const double RestingPairMaxDriftMeters = 0.15;
+        internal const double RestingPairMaxRelSpeed = 0.05;   // 相对速度：必须"几乎静止"
+        internal const double RestingPairMinQuatDot = 0.99985;   // ≈0.9°
+        internal static int RestingPairSleeps, RestingPairWakes;
+        internal static void ResetRestingPairCounters() => RestingPairSleeps = RestingPairWakes = 0;
+        private readonly Dictionary<long, RestingPairEntry> restingPairs = new();
+        private readonly List<long> restingPruneScratch = new();
+        private static DVector3 CenterDir(DVector3 pa, DVector3 pb)
+        {
+            DVector3 d = pb - pa;
+            return d.sqrMagnitude > 1e-18 ? d.normalized : DVector3.right;
+        }
 
-            /// <summary>
-            /// 2026-10-21：**轴序改为惰性**。轴序只有 CCD 的 `PartsOverlapCore` / `SweptAxisEarlyOut` 用；
-            /// 而 `EnsurePartBoxes` 每个 epoch 都会重建（256 船每步 2 组），原来在重建里无条件跑 3 次排序
-            /// ⇒ 每步 6 个数组（18 KB/步）纯垃圾 + 6 次 O(n log n)。游戏日志里 `part盒重组` 平均 40 µs、
-            /// 偶发 1.5–2.1 ms（GC 落在重建里 = 自己产垃圾自己挨）。
-            /// 现在重建只置 null，谁要用谁调 `EnsureAxisOrders()`（同 epoch 内只建一次）。
-            /// </summary>
-            public void InvalidateAxisOrders()
+        private static long RestingPairKey(int a, int b)
+            => ((long)Math.Min(a, b) << 32) | (uint)Math.Max(a, b);
+
+        /// <summary>休眠判定（放在配对循环最前面，省掉组缓存/球/扫掠/隧道/窄相）。true = 本步跳过这对。</summary>
+        private bool TrySleepRestingPair(SpaceEntityGroup a, SpaceEntityGroup b,
+            AutonomousVehicleManager? missileMgr, BoardingManager? boarding)
+        {
+            if (!RestingPairSleepEnabled || CaptureCollisionRecords || DebugDetailedCollision) return false;
+            long key = RestingPairKey(a.GroupId, b.GroupId);
+            if (!restingPairs.TryGetValue(key, out var entry)) return false;
+
+            // 只认"上一步刚确认过"的凭证；断链/超时就丢掉，逼回正常路径重判。
+            if (entry.epoch < collisionCacheEpoch - 1) { restingPairs.Remove(key); return false; }
+
+            // 不能跳的分支：导弹对（会转化成射弹）、接舷单位（会消费接触驱动降落）。
+            if (missileMgr != null && (missileMgr.GetRecord(a.GroupId) != null || missileMgr.GetRecord(b.GroupId) != null))
+                return false;
+            if (boarding != null && boarding.ActiveUnitCount > 0) return false;
+
+            if (!shipLastShapeStamps.TryGetValue(a.GroupId, out int stampA) || stampA != entry.stampA ||
+                !shipLastShapeStamps.TryGetValue(b.GroupId, out int stampB) || stampB != entry.stampB)
             {
-                orderX = null;
-                orderY = null;
-                orderZ = null;
+                restingPairs.Remove(key);
+                return false;
             }
 
-            /// <summary>相对几何重建后刷新三轴排序（每 epoch 至多一次，O(n log n)）。</summary>
-            public void RebuildAxisOrders()
+            DVector3 pa = GetGroupPos(a), pb = GetGroupPos(b);
+            DVector3 drift = (pb - pa) - entry.relPos;
+            if (drift.sqrMagnitude > RestingPairMaxDriftMeters * RestingPairMaxDriftMeters)
             {
-                int n = relParts.Count;
-                if (n == 0)
-                {
-                    orderX = System.Array.Empty<int>();
-                    orderY = System.Array.Empty<int>();
-                    orderZ = System.Array.Empty<int>();
-                    return;
-                }
-                orderX = BuildAxisOrder(0, orderX);
-                orderY = BuildAxisOrder(1, orderY);
-                orderZ = BuildAxisOrder(2, orderZ);
+                RestingPairWakes++;
+                restingPairs.Remove(key);
+                return false;
             }
+            DVector3 va = GetGroupVelocity(a), vb = GetGroupVelocity(b);
+            DVector3 vRel = va - vb;
+            if (vRel.sqrMagnitude > RestingPairMaxRelSpeed * RestingPairMaxRelSpeed) return false;
+            // **物理安全闸**：只要还在沿法线接近（哪怕很慢），绝不休眠 —— 否则会带着穿透睡着。
+            // 分离率 = dot(vb − va, n)；接近 ⇒ 分离率 < 0 ⇒ dot(va − vb, n) > 0。
+            if (DVector3.Dot(va - vb, entry.normal) > 1e-6) return false;
 
-            private int[] BuildAxisOrder(int axis, int[]? target)
+            DQuaternion rotA = PartGeometry.EffectiveRotation(a.CurrentOrbit.rotation);
+            DQuaternion rotB = PartGeometry.EffectiveRotation(b.CurrentOrbit.rotation);
+            DQuaternion relRot = DQuaternion.Inverse(rotA) * rotB;
+            double dot = relRot.x * entry.relRot.x + relRot.y * entry.relRot.y
+                       + relRot.z * entry.relRot.z + relRot.w * entry.relRot.w;
+            if (Math.Abs(dot) < RestingPairMinQuatDot) { restingPairs.Remove(key); return false; }
+
+            entry.epoch = collisionCacheEpoch;
+            restingPairs[key] = entry;
+            RestingPairSleeps++;
+            return true;
+        }
+
+        /// <summary>把一对船记成"静置"（只在走完全链、判定无残余穿透/无需响应之后调用）。</summary>
+        private void RecordRestingPair(SpaceEntityGroup a, SpaceEntityGroup b, DVector3 normal)
+        {
+            if (!RestingPairSleepEnabled || CaptureCollisionRecords || DebugDetailedCollision) return;
+            if (!shipLastShapeStamps.TryGetValue(a.GroupId, out int stampA) ||
+                !shipLastShapeStamps.TryGetValue(b.GroupId, out int stampB)) return;
+            DQuaternion rotA = PartGeometry.EffectiveRotation(a.CurrentOrbit.rotation);
+            DQuaternion rotB = PartGeometry.EffectiveRotation(b.CurrentOrbit.rotation);
+            restingPairs[RestingPairKey(a.GroupId, b.GroupId)] = new RestingPairEntry
             {
-                int n = relParts.Count;
-                // keys 只是排序暂存：跨次复用；下标数组直接写回 orderX/Y/Z 自身（长度不够才新分配）。
-                if (axisKeysScratch == null || axisKeysScratch.Length < n)
-                    axisKeysScratch = new double[n];
-                double[] keys = axisKeysScratch;
-                int[] idx = target != null && target.Length == n ? target : new int[n];
-                for (int i = 0; i < n; i++)
-                {
-                    idx[i] = i;
-                    var r = relParts[i];
-                    double entity = axis == 0 ? r.EntityPosition.x
-                        : axis == 1 ? r.EntityPosition.y : r.EntityPosition.z;
-                    double center = axis == 0 ? r.CenterOffset.x
-                        : axis == 1 ? r.CenterOffset.y : r.CenterOffset.z;
-                    double half = axis == 0 ? r.ProjectedHalf.x
-                        : axis == 1 ? r.ProjectedHalf.y : r.ProjectedHalf.z;
-                    keys[i] = r.Identity
-                        ? entity + (axis == 0 ? r.RelMin.x : axis == 1 ? r.RelMin.y : r.RelMin.z)
-                        : entity + center - half;
-                }
-                System.Array.Sort(keys, idx, 0, n);
-                return idx;
-            }
-
-            public void EnsureAxisOrders()
-            {
-                if (orderX != null && orderX.Length == relParts.Count) return;
-                RebuildAxisOrders();
-            }
-
-            /// <summary>本组可用 part 数（collidable、非 noCollide；不依赖位置/姿态）。
-            /// 用于“找不到 part 对时是否回退组级 AABB”，避免为计数做全量几何收集。</summary>
-            public int usablePartCount;
-
-            /// <summary>P1：按组位置平移生成世界 AABB；不重算四元数/投影（逐位等价，见台架）。</summary>
-            public void CollectPartsAt(DVector3 groupPos, List<PartAabb> into)
-            {
-                into.Clear();
-                for (int i = 0; i < relParts.Count; i++)
-                {
-                    var r = relParts[i];
-                    DVector3 entityPos = groupPos + r.EntityPosition;
-                    if (r.Identity)
-                    {
-                        into.Add(new PartAabb(entityPos + r.RelMin, entityPos + r.RelMax, r.Order, r.Shape));
-                    }
-                    else
-                    {
-                        DVector3 center = entityPos + r.CenterOffset;
-                        into.Add(new PartAabb(center, r.Half, r.WorldRot, r.ProjectedHalf, r.Order, r.Shape));
-                    }
-                }
-            }
+                epoch = collisionCacheEpoch,
+                stampA = stampA,
+                stampB = stampB,
+                relPos = GetGroupPos(b) - GetGroupPos(a),
+                relRot = DQuaternion.Inverse(rotA) * rotB,
+                normal = normal,
+            };
         }
 
         /// <summary>详细碰撞日志开关（调试测试场景置 true；正式玩法保持 false）。</summary>
-        public static bool DebugDetailedCollision ;
-        private int detailedLogNextTick ;
+        public static bool DebugDetailedCollision ;        private int detailedLogNextTick ;
         private int detailPairNextTick ;
 
         /// <summary>碰撞记录采集（仅验收场景打开；生产 false，零采集开销）。</summary>
@@ -555,6 +538,16 @@ namespace PioneerFramework.Combat
                       .Append(" 产出=").Append(pairGrid.DebugYieldedPairs);
                     pairGrid.ResetPairDebugCounters();
                 }
+                sb.Append("｜投影 事件=").Append(projectionEvents)
+                  .Append(" 轮=").Append(projectionRoundsTotal).Append('/').Append(projectionRoundsMax)
+                  .Append(" 重取=").Append(projectionManifoldFetches)
+                  .Append(System.Globalization.CultureInfo.InvariantCulture, $" 末推max={projectionLastDepthMax * 1000.0:F2}mm")
+                  .Append("｜AABB快=").Append(SpaceEntity.AabbFastHits)
+                  .Append(" 慢=").Append(SpaceEntity.AabbSlowComputes)
+                  .Append("｜混合盒=").Append(VoxelBoxHandledCount)
+                  .Append(" 无网格回退=").Append(NoGridFallbackPairs)
+                  .Append("｜精确窄相 节点=").Append(ExactNodeVisits)
+                  .Append(" 对=").Append(ExactPartPairs);
                 string counters = PerfProbe.CollisionCounterReport();
                 if (counters.Length > 0)
                     sb.Append("｜窄相计数：").Append(counters);
@@ -573,6 +566,13 @@ namespace PioneerFramework.Combat
             Log.Message(sb.ToString());
 
             chainPairCandidates = 0;
+            projectionEvents = projectionRoundsTotal = projectionRoundsMax = projectionManifoldFetches = 0;
+            projectionLastDepthMax = 0;
+            SpaceEntity.ResetAabbCounters();
+            VoxelBoxHandledCount = 0;
+            NoGridFallbackPairs = 0;
+            ExactNodeVisits = 0;
+            ExactPartPairs = 0;
             chainSteps = 0;
             chainTotalAccumMs = 0; chainTotalMaxMs = 0; chainTotalMaxStep = 0; chainTotalMaxTick = 0;
             for (int i = 0; i < chainAccumMs.Length; i++)
@@ -646,22 +646,43 @@ namespace PioneerFramework.Combat
 
                 int gid = group.GroupId;
                 aliveThisTick.Add(gid);
+                int shapeStamp = GroupShapeStamp(group, spaceGame);
+                bool shapeChanged = !shipLastShapeStamps.TryGetValue(gid, out var oldShapeStamp)
+                                    || oldShapeStamp != shapeStamp;
+                shipLastShapeStamps[gid] = shapeStamp;
+                long syncPosClock = PerfProbe.CollisionStageStart();
                 DVector3 currentPos = GetGroupPos(group);
+                PerfProbe.CollisionStageEnd(PerfProbe.ColStageSyncPos, syncPosClock);
 
                 // 粗网格位置保鲜（定向能 raycast 8 大区块粗筛依赖）：圆轨船位置是解析函数，
                 // 不顺手同步则粗网格永久停在入轨点；大区块 1000km、2 tick 移动 ~5km，跨格罕见 O(1)。
+                long syncCoarseClock = PerfProbe.CollisionStageStart();
                 spaceGame.SyncGroupToCoarseGrid(gid, currentPos);
+                PerfProbe.CollisionStageEnd(PerfProbe.ColStageSyncCoarse, syncCoarseClock);
+
+                if (shipPrevPositions.TryGetValue(gid, out var prevGroupPos)
+                    && combatGrid.TryGetLastGroupBounds(gid, out var oldMin, out var oldMax, out var oldGridPos))
+                {
+                    DVector3 shift = prevGroupPos - oldGridPos;
+                    shipPrevAabbs[gid] = (oldMin + shift, oldMax + shift);
+                }
+                else
+                {
+                    shipPrevAabbs.Remove(gid);
+                    shipLastShapeStamps.Remove(gid);
+                }
 
                 if (!shipLastPositions.TryGetValue(gid, out var lastPos))
                 {
                     combatGrid.AddShip(group);
                     shipPrevPositions.Remove(gid);
+                    shipPrevAabbs.Remove(gid);
                 }
                 else
                 {
                     // 扫掠膨胀盒：保留覆盖前的旧值作为"上一步位置"（供 CheckShipCollisions 并集检测）
                     shipPrevPositions[gid] = lastPos;
-                    if (!lastPos.Equals(currentPos))
+                    if (!lastPos.Equals(currentPos) || shapeChanged)
                         combatGrid.UpdateShipPosition(group, lastPos);
                     else
                         // 本步没动：把上一步跨格留下的扫掠格收缩回当前格（无待收缩时 O(1) 早退）
@@ -690,6 +711,8 @@ namespace PioneerFramework.Combat
                         combatGrid.RemoveShip(g);
                     shipLastPositions.Remove(gid);
                     shipPrevPositions.Remove(gid);
+                    shipPrevAabbs.Remove(gid);
+                    shipLastShapeStamps.Remove(gid);
                 }
             }
         }
@@ -910,26 +933,15 @@ namespace PioneerFramework.Combat
             partEnterT = double.MaxValue;
             if (!(maxDistShip > 0.0)) return false;
 
+            // 2026-11-29：实体局部线段的逐件 slab 收口到 `TryFindNearestPart`（与三条命中路径同一实现）。
+            // 调用方给的已经是**实体局部**线段（`part.positionShip` 所在系），这里不再做任何坐标合成。
             DVector3 end = boxEntry + dirShip * maxDistShip;
-            for (int i = 0; i < entity.Parts.Count; i++)
-            {
-                var p = entity.Parts[i];
-                // 2026-10-30 用户裁定：**射弹跳过残骸**（推翻 B5 / D-P7 的"残骸挡弹"）。
-                // 完全损坏的件不再参与选件 ⇒ 子弹穿过残骸、打到后面活着的件；整船残骸 ⇒ 返回 false
-                // ⇒ 命中链继续（弹丸不被吃）。残骸仍参与包围盒/船-船碰撞/爆炸，那几条不变。
-                if (p == null || p.isDestroyed) continue;
-                if (!PartGeometry.RayObb(boxEntry, end, p.positionShip, p.rotationShip, p.boundsSizeShip,
-                        out double tEntry))
-                    continue;
-                double enter = tEntry < 0.0 ? 0.0 : tEntry;
-                if (enter < partEnterT)
-                {
-                    partEnterT = enter;
-                    partIndex = i;
-                    hitPart = p;
-                }
-            }
-            return partIndex >= 0;
+            if (!TryFindNearestPart(entity, boxEntry, end, skipDestroyed: true, out var nearest))
+                return false;
+            partIndex = nearest.PartIndex;
+            hitPart = nearest.Part;
+            partEnterT = nearest.TEntry < 0.0 ? 0.0 : nearest.TEntry;
+            return true;
         }
 
         private bool CheckSegmentGroupHit(ProjectileInstance proj, SpaceEntityGroup group)
@@ -952,10 +964,13 @@ namespace PioneerFramework.Combat
             DVector3 groupPosPrev = group.IsCircularOrbit
                 ? group.GetCircularPositionAtTick(physicsTick - dtPhysics)
                 : group.CurrentOrbit.positionSystem.v - group.CurrentOrbit.velocitySystem.v * dtPhysics;
-            DVector3 startPos = proj.prevPosition.v - groupPosPrev;
-            DVector3 endPos = proj.position.v - groupPos;
-            DVector3 dirSystem = endPos - startPos;
+            // 2026-11-29（次生影响批）：世界线段 + 两个组位置 + 组姿态 —— 唯一坐标系口在
+            // `WorldSegmentToEntityLocal`（`entity.Position` 是组体系量、`entity.Rotation` 是系统系量）。
+            DVector3 segStart = proj.prevPosition.v;
+            DVector3 segEnd = proj.position.v;
+            DVector3 dirSystem = segEnd - segStart;
             double segmentLength = dirSystem.magnitude;
+            DQuaternion groupRot = PartGeometry.EffectiveRotation(group.CurrentOrbit.rotation);
 
             // 防御：相对参考系中无有效位移（射弹生成与首次检测同 tick、或与目标相对静止）时，
             // 零方向线段会让 slab 检测恒命中（tEntry=-Inf tExit=Inf）→ 射弹误判命中任意 group。
@@ -967,7 +982,7 @@ namespace PioneerFramework.Combat
             // 命中逐步诊断：仅在射弹已触发[命中诊断]（接近目标）后打印，定位检测在哪一步失败
             bool verboseHit = hitDiagnosticLogged.Contains(proj.id);
             if (verboseHit)
-                Log.Message($"[命中调试] proj={proj.id} group={group.GroupId} | groupPos=({groupPos.x:F0},{groupPos.y:F0},{groupPos.z:F0}) groupPosPrev=({groupPosPrev.x:F0},{groupPosPrev.y:F0},{groupPosPrev.z:F0}) | start=({startPos.x:F0},{startPos.y:F0},{startPos.z:F0}) end=({endPos.x:F0},{endPos.y:F0},{endPos.z:F0}) | segLen={segmentLength:F0}m 射弹速=({proj.velocity.x:F0},{proj.velocity.y:F0},{proj.velocity.z:F0})");
+                Log.Message($"[命中调试] proj={proj.id} group={group.GroupId} | groupPos=({groupPos.x:F0},{groupPos.y:F0},{groupPos.z:F0}) groupPosPrev=({groupPosPrev.x:F0},{groupPosPrev.y:F0},{groupPosPrev.z:F0}) | start=({segStart.x:F0},{segStart.y:F0},{segStart.z:F0}) end=({segEnd.x:F0},{segEnd.y:F0},{segEnd.z:F0}) | segLen={segmentLength:F0}m 射弹速=({proj.velocity.x:F0},{proj.velocity.y:F0},{proj.velocity.z:F0})");
 #endif
 
             // B1：命中拦截时**不在 foreach 内改 group.entityIds**——只记录，摘除/引爆延后到循环外。
@@ -982,21 +997,16 @@ namespace PioneerFramework.Combat
                 var entity = spaceGame.GetEntityById(entityId);
                 if (entity == null || !entity.IsCollidable) continue;
 
-                DVector3 entityShip = entity.Position;   // 目标参考系中实体局部位置（不随时间变）
-                DVector3 halfSize = entity.AabbHalfSize;
+                // 射弹线段 → **实体局部系**（唯一收口）：`entity.Position` 是组体系偏移、`entity.Rotation`
+                // 是系统系姿态 ⇒ 先过组旋转逆、再减实体偏移、再乘"实体相对组旋转"的逆。
+                // （旧写法把 entity.Position 当系统系直接减、把 entity.Rotation 当组体系用 ⇒ 多实体船必偏。）
+                WorldSegmentToEntityLocal(segStart, segEnd, groupPosPrev, groupPos, groupRot, entity,
+                    out DVector3 startShip, out DVector3 endShip);
+                double entitySegLength = (endShip - startShip).magnitude;
 
-                // 射弹线段 → 船体局部系（含旋转）：part 局部 = 固定轴对齐盒（地图 1:1 基准）。
-                // entity.Rotation 参与命中几何——倾斜/翻滚的船，命中点反映真实姿态。
-                // 第 16 条：逆四元数走实体 per-tick 缓存（每弹每实体的旋转开销 → 每实体每 tick 一次）
-                DQuaternion rotInv = entity.RotationInverse();
-                DVector3 startShip = DVector3.Rotate(startPos - entityShip, rotInv);
-                DVector3 endShip = DVector3.Rotate(endPos - entityShip, rotInv);
-
-                // 粗检测（shipLocal 系，盒中心 = 实体原点）：相对坐标系中目标静止，
-                // slab 线段检测是连续几何检测（与线段长度无关），射弹无论多快，
-                // 只要相对路径穿过 AABB 就会被捕捉，无需子段化。
-                DVector3 min = -halfSize;
-                DVector3 max = halfSize;
+                // 粗筛盒 = **体坐标系局部包围盒**（含 part 偏移）。旧写法 `±AabbHalfSize` 的盒心恒在
+                // 实体原点 ⇒ 零件整体偏在一侧时会整件漏掉（2026-11-29 一并收口）。
+                entity.GetLocalBounds(out DVector3 min, out DVector3 max);
                 if (!CombatGrid.RaySlabIntersection(startShip, endShip, min, max,
                         out double tEntry, out double tExit, out _))
                 {
@@ -1019,10 +1029,10 @@ namespace PioneerFramework.Combat
                     Log.Message($"[导弹拦截] proj={proj.id} 击毁导弹G{group.GroupId} 单枚E{entityId} → 就地引爆");
                     interceptedRec = missileRec;
                     interceptedEntityId = entityId;
-                    interceptedHitCenter = groupPos + entity.Position; // 命中实体世界位（爆心）
-                    DVector3 contact = startShip + (endShip - startShip) * Math.Max(0, tEntry);
-                    RecordProjectileContact(proj, group, entity,
-                        interceptedHitCenter + DVector3.Rotate(contact, entity.Rotation), contact);
+                    interceptedHitCenter = PartWorld.EntityWorldPos(groupPos, groupRot, entity); // 命中实体世界位（爆心）
+                    double interceptT = Math.Max(0, tEntry);
+                    DVector3 contact = startShip + (endShip - startShip) * interceptT;
+                    RecordProjectileContact(proj, group, entity, LerpSegment(segStart, segEnd, interceptT), contact);
                     break;   // 摘除/引爆在循环外执行（见方法尾部）
                 }
 
@@ -1037,25 +1047,60 @@ namespace PioneerFramework.Combat
                     Log.Message($"[命中详情] proj={proj.id}(G{proj.sourceGroupId})→G{group.GroupId} slab HIT tEntry={tEntry:F3} tExit={tExit:F3} 线段长={segmentLength:F0}m 射弹速=({proj.velocity.x:F0},{proj.velocity.y:F0},{proj.velocity.z:F0})m/s 目标pos=({groupPos.x:F0},{groupPos.y:F0},{groupPos.z:F0})");
                 }
 
-                // Entity AABB 被命中，检查 Part 级碰撞（多 part：**逐 part slab 取最近 tEntry**，§5.3/批 3）。
-                // 线段基准 = 粗检测进入点（shipLocal）：part 检测从盒进入点扫盒内区间，
-                // 而不是从射弹线段起点扫（起点在盒外时永远 miss）。
-                if (entity.Parts.Count > 0 && segmentLength > 0.001)
+                // Entity AABB 被命中，检查 Part 级碰撞（多 part：**逐件 slab，取世界线上最近的进入参数**）。
+                // 线段 = 整个射弹步（实体局部系）；part 几何走共享 `TraceEntityParts`，与射击/激光路径同源。
+                if (entity.Parts.Count > 0 && entitySegLength > 0.001)
                 {
-                    DVector3 dirShip = (endShip - startShip) / segmentLength; // 归一化（旋转保持长度）
-                    DVector3 entryPoint = startShip + dirShip * (tEntry * segmentLength);
-                    double maxDistShip = (tExit - tEntry) * segmentLength;
-
-                    bool partHit = TryPickHitPart(entity, entryPoint, dirShip, maxDistShip,
-                        out int firstHitPartIndex, out var hitPart, out double partEnterT);
+                    DVector3 entryPoint = startShip + (endShip - startShip) * tEntry;
+#if DEBUG
+                    DVector3 dirShip = (endShip - startShip) / entitySegLength;
+#endif
+                    bool partHit = TryFindNearestPart(entity, startShip, endShip, skipDestroyed: true, out var nearest);
+                    double partEnterT = nearest.TEntry < 0.0 ? 0.0 : nearest.TEntry;
 #if DEBUG
                     if (verboseHit)
-                        Log.Message($"[命中调试] PartSlab origin=({entryPoint.x:F0},{entryPoint.y:F0},{entryPoint.z:F0}) dir=({dirShip.x:F3},{dirShip.y:F3},{dirShip.z:F3}) maxDist={maxDistShip:F0} partHit={partHit} t={partEnterT:F3}");
+                        Log.Message($"[命中调试] PartSlab origin=({entryPoint.x:F0},{entryPoint.y:F0},{entryPoint.z:F0}) dir=({dirShip.x:F3},{dirShip.y:F3},{dirShip.z:F3}) partHit={partHit} t={partEnterT:F3}");
 #endif
                     if (partHit)
                     {
+                        var hitPart = nearest.Part;
+                        int firstHitPartIndex = nearest.PartIndex;
                         var firstHitT = partEnterT;
-                        DVector3 entityPosSystem = groupPos + entity.Position;
+
+                        // 2026-11-30 Map 体素：命中格 → 该格建筑吃伤害；Mappart 不吃 part HP。
+                        if (nearest.IsVoxel)
+                        {
+                            DVector3 cellCenterShip = MappartVoxelRegistry.CellCenterEntityLocal(
+                                hitPart, nearest.MapId, nearest.VoxelX, nearest.VoxelY, nearest.VoxelZ);
+                            DVector3 cellPoint = LerpSegment(segStart, segEnd, partEnterT);
+                            Map? voxelMap = SpaceMapGenerator.FindPocketMap(nearest.MapId);
+                            bool hitBuilding = false;
+                            if (voxelMap != null)
+                            {
+                                if (MappartVoxelRegistry.TryGetBuildingAt(nearest.MapId, nearest.VoxelX, nearest.VoxelZ,
+                                        out var building))
+                                {
+                                    hitBuilding = true;
+                                    building.TakeDamage(new DamageInfo(DamageDefOf.Bullet, proj.damage, proj.armorPenetration));
+                                }
+                                if (proj.isWarhead)
+                                    SpawnMapWarheadBlast(voxelMap, cellCenterShip, proj.mapBlastRadiusCells, proj.blastCenterDamage);
+                            }
+                            lastHitPosition = cellPoint;
+                            lastHitGroupId = group.GroupId;
+                            lastHitTick = Find.TickManager.TicksGame;
+                            lastHitWeaponType = proj.weaponDef?.weaponType ?? WeaponType.Projectile;
+                            if (DebugDetailedCombat)
+                            {
+                                Log.Message($"[命中体素] proj={proj.id}→G{group.GroupId} E{entityId} Part[{firstHitPartIndex}] " +
+                                            $"cell=({nearest.VoxelX},{nearest.VoxelY},{nearest.VoxelZ}) layer={nearest.VoxelY + 1} " +
+                                            $"t={partEnterT:F3} 建筑={(hitBuilding ? "命中" : "地板/屋顶(无伤害)")} map={nearest.MapId}");
+                            }
+                            RecordProjectileContact(proj, group, entity, cellPoint, cellCenterShip);
+                            return true;
+                        }
+
+                        DVector3 entityPosSystem = PartWorld.EntityWorldPos(groupPos, groupRot, entity);
                         lastHitPosition = proj.position.v;
                         lastHitGroupId = group.GroupId;
                         lastHitTick = Find.TickManager.TicksGame;
@@ -1075,17 +1120,16 @@ namespace PioneerFramework.Combat
                             }
                         }
 
-                        // F3 命中 → Map 落点瞬爆：命中点已在船体局部系（含旋转），
-                        // part 局部 = 地图 1:1，直接映射即可。
-                        // 多 part：只有命中**挂图舱盒**才做图内映射；打到引擎/储罐等非挂图件时跳过（§6M 边缘小项）。
-                        DVector3 hitPointSystem = proj.position.v; // 兜底：步末点
+                        // 命中点（世界 + 实体局部）：`partEnterT` 是**整条世界线段**的归一化参数
+                        // （与配置化射击路径同口径 ⇒ 两条路径的 PointSystem 逐位可比）。
+                        DVector3 hitPointSystem = LerpSegment(segStart, segEnd, partEnterT);
+                        DVector3 hitShip = startShip + (endShip - startShip) * partEnterT;
                         // B6：按**命中 part 的 linkedMapId** 选图（多舱室船可能挂多图；不再用实体主图）。
                         if (hitPart.linkedMapId >= 0)
                         {
                             Map targetMap = SpaceMapGenerator.FindPocketMap(hitPart.linkedMapId);
                             if (targetMap != null)
                             {
-                                DVector3 hitShip = entryPoint + dirShip * (partEnterT * maxDistShip);
                                 if (DebugDetailedCombat)
                                 {
                                     DVector3 penDir = hitShip - entryPoint;
@@ -1097,8 +1141,6 @@ namespace PioneerFramework.Combat
                                 // 3D AoE（HandleWarheadImpact）的 Map 对应物；太空 Pocket Map GenExplosion NRE → 自实现。
                                 if (proj.isWarhead)
                                     SpawnMapWarheadBlast(targetMap, hitShip, proj.mapBlastRadiusCells, proj.blastCenterDamage);
-                                // 世界命中点（爆炸中心用）：船体局部 hitShip → 世界（含目标姿态/群位置）
-                                hitPointSystem = groupPos + entity.Position + DVector3.Rotate(hitShip, entity.Rotation);
                             }
                         }
 
@@ -1108,9 +1150,7 @@ namespace PioneerFramework.Combat
                         // 偏深超出 AoE 半径导致 damaged=0）。（命中即移除，外层处理。）
                         if (proj.isWarhead)
                             HandleWarheadImpact(proj, group, hitPointSystem, entityId);
-                        DVector3 contact = entryPoint + dirShip * (partEnterT * maxDistShip);
-                        RecordProjectileContact(proj, group, entity,
-                            entityPosSystem + DVector3.Rotate(contact, entity.Rotation), contact);
+                        RecordProjectileContact(proj, group, entity, hitPointSystem, hitShip);
                         return true;
                     }
                 }
@@ -1125,11 +1165,12 @@ namespace PioneerFramework.Combat
                     {
                         Log.Message($"[命中!] 射弹击中 Entity {entityId} (Group {group.GroupId}) 位置({groupPos.x:F0},{groupPos.y:F0},{groupPos.z:F0})");
                     }
+                    double fallbackT = Math.Max(0, tEntry);
+                    DVector3 contact = startShip + (endShip - startShip) * fallbackT;
+                    DVector3 fallbackPoint = LerpSegment(segStart, segEnd, fallbackT);
                     if (proj.isWarhead)
-                        HandleWarheadImpact(proj, group, proj.position.v, entityId);
-                    DVector3 contact = startShip + (endShip - startShip) * Math.Max(0, tEntry);
-                    RecordProjectileContact(proj, group, entity,
-                        groupPos + entity.Position + DVector3.Rotate(contact, entity.Rotation), contact);
+                        HandleWarheadImpact(proj, group, fallbackPoint, entityId);
+                    RecordProjectileContact(proj, group, entity, fallbackPoint, contact);
                     return true;
                 }
             }
@@ -1189,6 +1230,13 @@ namespace PioneerFramework.Combat
                 if (!a.IsActive || !b.IsActive || !a.IsCollidable || !b.IsCollidable) continue;
                 if (a.physicsBirthTick >= physicsTick || b.physicsBirthTick >= physicsTick) continue;
                 if (a.GroupId == b.GroupId) continue;
+
+                // 2026-11-29（性能）：**贴靠静置对休眠**。放在所有几何之前——一对已经"贴着且不动"的船，
+                // 上一步走完整条链也没事可做；这一步先做 O(1) 校验就跳过（实测 4–5 µs/步 → ~0.15 µs）。
+                // 四道闸门见 `TrySleepRestingPair`；导弹对/接舷单位/验收采集一律不休眠。
+                if (RestingPairSleepEnabled
+                    && TrySleepRestingPair(a, b, missileMgr, GetBoardingManager()))
+                    continue;
 
                 // P49 读数（只量不改）：到这里才算"候选对"（前面两个 continue 是枚举器层面的粗筛）
                 if (PerfProbe.Enabled) PerfProbe.PairCandidates++;
@@ -1250,16 +1298,24 @@ namespace PioneerFramework.Combat
                         && (missileMgr.GetRecord(a.GroupId) != null || missileMgr.GetRecord(b.GroupId) != null);
                     if (!anyMissile) continue;
                 }
-                DVector3 aMin = curAMin, aMax = curAMax;
                 long colSweepClock = PerfProbe.CollisionStageStart();
+                DVector3 aMin = new DVector3(
+                    Math.Min(curAMin.x - pa.x, ca.prevMin.x - prevPa.x),
+                    Math.Min(curAMin.y - pa.y, ca.prevMin.y - prevPa.y),
+                    Math.Min(curAMin.z - pa.z, ca.prevMin.z - prevPa.z));
+                DVector3 aMax = new DVector3(
+                    Math.Max(curAMax.x - pa.x, ca.prevMax.x - prevPa.x),
+                    Math.Max(curAMax.y - pa.y, ca.prevMax.y - prevPa.y),
+                    Math.Max(curAMax.z - pa.z, ca.prevMax.z - prevPa.z));
+                // B：当前终点 + 当前几何在上一步相对位 + 上一步真实几何/朝向。
                 DVector3 bMin = new DVector3(
-                    Math.Min(curBMin.x, curBMin.x - relDelta.x),
-                    Math.Min(curBMin.y, curBMin.y - relDelta.y),
-                    Math.Min(curBMin.z, curBMin.z - relDelta.z));
+                    Math.Min(Math.Min(curBMin.x - pa.x, curBMin.x - pa.x - relDelta.x), cb.prevMin.x - prevPa.x),
+                    Math.Min(Math.Min(curBMin.y - pa.y, curBMin.y - pa.y - relDelta.y), cb.prevMin.y - prevPa.y),
+                    Math.Min(Math.Min(curBMin.z - pa.z, curBMin.z - pa.z - relDelta.z), cb.prevMin.z - prevPa.z));
                 DVector3 bMax = new DVector3(
-                    Math.Max(curBMax.x, curBMax.x - relDelta.x),
-                    Math.Max(curBMax.y, curBMax.y - relDelta.y),
-                    Math.Max(curBMax.z, curBMax.z - relDelta.z));
+                    Math.Max(Math.Max(curBMax.x - pa.x, curBMax.x - pa.x - relDelta.x), cb.prevMax.x - prevPa.x),
+                    Math.Max(Math.Max(curBMax.y - pa.y, curBMax.y - pa.y - relDelta.y), cb.prevMax.y - prevPa.y),
+                    Math.Max(Math.Max(curBMax.z - pa.z, curBMax.z - pa.z - relDelta.z), cb.prevMax.z - prevPa.z));
 
                 bool sweptHit = AabbOverlap(aMin, aMax, bMin, bMax, out double ox, out double oy, out double oz);
                 PerfProbe.CollisionStageEnd(PerfProbe.ColStageSweep, colSweepClock);
@@ -1272,6 +1328,22 @@ namespace PioneerFramework.Combat
                 }
                 if (!sweptHit)
                 {
+                    // 2026-11-29：**贴面静置**会从这条早退走掉（严格重叠判定对"恰好贴住"为假），
+                    // 于是这对船每步都要付一次组缓存+球+扫掠（实测 ~1.5–2 µs）。这里补记一份静置凭证，
+                    // 前提是"AABB 间隙 ≤5cm 且几乎静止"——远离/接近的对不会误记。
+                    if (RestingPairSleepEnabled)
+                    {
+                        double gapX = Math.Max(curBMin.x - curAMax.x, curAMin.x - curBMax.x);
+                        double gapY = Math.Max(curBMin.y - curAMax.y, curAMin.y - curBMax.y);
+                        double gapZ = Math.Max(curBMin.z - curAMax.z, curAMin.z - curBMax.z);
+                        double maxGap = Math.Max(gapX, Math.Max(gapY, gapZ));
+                        if (maxGap <= RestingPairMaxDriftMeters)
+                        {
+                            DVector3 vRelEarly = GetGroupVelocity(a) - GetGroupVelocity(b);
+                            if (vRelEarly.sqrMagnitude <= RestingPairMaxRelSpeed * RestingPairMaxRelSpeed)
+                                RecordRestingPair(a, b, CenterDir(pa, pb));
+                        }
+                    }
                     // 第 10 条：绝大多数对在此早退，故导弹记录查询移到判定之后——每对每步省 2 次
                     // GetRecord 字典查找（此前在判定前取，扫掠未命中的对也白查两次）。
                     if (PerfProbe.Enabled) PerfProbe.NoteRecordLookupsAvoided(2);
@@ -1313,56 +1385,52 @@ namespace PioneerFramework.Combat
                 // 否则用当前实际盒重叠量分离（扫掠盒 oz 含运动路径长度，直接分离会把船推飞）
                 if (!AabbOverlap(curAMin, curAMax, curBMin, curBMax, out ox, out oy, out oz))
                 {
-                    // CCD 的 part 细化需要本步相对几何；tunneling 分支不经过 TryFindDeepestPartPair，
-                    // 这里显式构建一次（同 epoch 内后续复用 cache.parts）。
-                    EnsurePartBoxes(ca, a, spaceGame);
-                    EnsurePartBoxes(cb, b, spaceGame);
+                    // 2026-11-28 P3：CCD 细化改体素盒，不再建 part 盒（旧 part 细化退场）。
                     long colCcdClock = PerfProbe.CollisionStageStart();
-                    ResolveTunneled(a, b, ca, cb, prevPa, prevPb, curAMin, curAMax, curBMin, curBMax, destroyedMissiles);
+                    ResolveTunneled(a, b, prevPa, prevPb, curAMin, curAMax, curBMin, curBMax, destroyedMissiles);
                     PerfProbe.CollisionStageEnd(PerfProbe.ColStageCcd, colCcdClock);
                     InvalidateCollisionCache(a, b); // B 位置已改变
+                    // 走完隧道全链（含 CCD 停点）之后仍"贴着且不动" ⇒ 下一步可以休眠（闸门在 TrySleepRestingPair）。
+                    RecordRestingPair(a, b, CenterDir(pa, pb));
                     continue;
                 }
 
-                // 批 3（2026-10-17）：窄相取**最深 part 对** ⇒ 最小穿透轴 / 深度 / 接触点。
-                // 组级并集盒的重叠只是广播相：找不到 part 对时按碰 3 修订（用户裁 A）处理。
+                // 2026-11-29：恢复精确 part 窄相（旧路径 git HEAD e527e84 + BVH）。
+                // 体素只保留给 CCD/巨型组/验收，不再决定船-船接触。
                 DVector3 nDir;
                 DVector3 contactPoint;
-                long colNarrowClock = PerfProbe.CollisionStageStart();
-                bool usedPartPair = TryFindDeepestPartPair(a, b, ca, cb, spaceGame,
-                    out nDir, out _, out contactPoint);
-                PerfProbe.CollisionStageEnd(PerfProbe.ColStageNarrow, colNarrowClock);
-                if (!usedPartPair)
+                bool usedPartPair;
+                bool exactPartPair;
+                long colExactClock = PerfProbe.CollisionStageStart();
+                // 2b（2026-11-30）：单 Mappart 船（有体素块）改走精确体素（地图内容），不再用外 box；
+                // 多 part 船里的 Mappart 仍走 part 窄相（外 box），与用户 ① 一致。
+                if (TryCollectMapHullContacts(a, b, pa, pb, spaceGame, contactScratch))
+                    exactPartPair = true;
+                else
+                    exactPartPair = TryCollectExactContacts(a, b, pa, pb, spaceGame, contactScratch);
+                PerfProbe.CollisionStageEnd(PerfProbe.ColStageExact, colExactClock);
+                if (exactPartPair)
                 {
-                    // 空角 = 并集盒重叠但没有任何零件接触。两支都有可用 part ⇒ 物理上尚未接触，
-                    // 不解析、继续接近；只有一方完全没有可用 part（无实体/全毁/noCollide）才回退组级盒。
-                    if (!ShouldFallbackToGroupAabb(ca.usablePartCount, cb.usablePartCount))
+                    usedPartPair = TryTakeDeepestContact(contactScratch, out nDir, out contactPoint);
+                    if (!usedPartPair)
                     {
-                        if (DebugDetailedCollision && Find.TickManager.TicksGame >= detailedLogNextTick)
-                        {
-                            detailedLogNextTick = Find.TickManager.TicksGame + 30;
-                            Log.Message($"[ShipCollision] G{a.GroupId} vs G{b.GroupId} 组盒重叠但无 part 对（空角），跳过等待零件接触");
-                        }
+                        // 精确 part 窄相说没接触就是没接触。贴面（0 穿透）会走到这里：
+                        // 记一份静置凭证，下一步起可以直接跳过这对的整条几何链。
+                        RecordRestingPair(a, b, CenterDir(pa, pb));
                         continue;
                     }
-
-                    nDir = MinPenetrationAxis(ox, oy, oz, pa, pb, out _);
-                    DVector3 oMin = DVector3.Max(curAMin, curBMin);
-                    DVector3 oMax = DVector3.Min(curAMax, curBMax);
-                    contactPoint = (oMin + oMax) * 0.5;
-                }
-
-                if (usedPartPair)
-                {
-                    long colContactsClock = PerfProbe.CollisionStageStart();
-                    CollectPartContacts(ca.parts, cb.parts,
-                        DVector3.Max(curAMin, curBMin), DVector3.Min(curAMax, curBMax),
-                        contactScratch, maxContacts: 8, contactFilterA, contactFilterB);
-                    PerfProbe.CollisionStageEnd(PerfProbe.ColStageContacts, colContactsClock);
                 }
                 else
                 {
+                    // 至少一方没有可用 part：组盒回退（紧 AABB，避免假接触）。
+                    GetGroupAabbSystem(a, pa, spaceGame, out DVector3 tightAMin, out DVector3 tightAMax);
+                    GetGroupAabbSystem(b, pb, spaceGame, out DVector3 tightBMin, out DVector3 tightBMax);
+                    if (!TryBuildGroupFallbackContact(tightAMin, tightAMax, tightBMin, tightBMax, pa, pb,
+                            out nDir, out contactPoint, out _))
+                        continue;
+                    NoGridFallbackPairs++;
                     contactScratch.Clear();
+                    usedPartPair = false;
                 }
 
                 DVector3 va = GetGroupVelocity(a);
@@ -1386,7 +1454,8 @@ namespace PioneerFramework.Combat
                 if (sidePrev < 0.0 && sideCur >= 0.0)
                     nDir = -nDir;
 
-                double vRel = DVector3.Dot(va - vb, nDir); // >0 正在接近
+                // 稳健化（授权件《爆炸判据重写》）：最小穿透轴在深重叠会翻横向 ⇒ vRel≈0 ⇒ 静默不炸/不弹。
+                double vRel = ResolveImpactSpeed(ref nDir, va - vb, pb - pa); // >0 正在接近
 
                 // 跳帮接舷分支（§9）：一方是跳帮单位且低速对准落点 → 消费碰撞（不弹飞/不爆炸，
                 // 降落判定由 BoardingManager 每物理步驱动）。高速 → 走正常爆炸。
@@ -1400,6 +1469,7 @@ namespace PioneerFramework.Combat
 
                 if (vRel >= CollisionExplosionSpeedThreshold)
                 {
+                    RespExplosion++;   // 只读分支计数（A 换法向会不会翻"爆/弹"）
                     long colExplosionClock = PerfProbe.CollisionStageStart();
                     TriggerExplosion(a, b, pa, pb, va, vb, nDir, vRel, contactPoint, destroyedMissiles);
                     PerfProbe.CollisionStageEnd(PerfProbe.ColStageExplosion, colExplosionClock);
@@ -1409,17 +1479,29 @@ namespace PioneerFramework.Combat
                     // 单接触/验收采集仍走原路径：验收器按单接触冲量公式核对 j；
                     // 生产 part 碰撞统一走迭代接触求解（单/多接触都由 ResolveContacts 处理）。
                     if (usedPartPair && !CaptureCollisionRecords)
-                        ResolveContacts(a, b, ca, cb, pa, pb, va, vb, nDir, vRel, contactPoint);
+                    {
+                        RespContacts++;
+                        ResolveContacts(a, b, pa, pb, va, vb, nDir, vRel, contactPoint, exactPartPair);
+                    }
                     else
+                    {
+                        RespImpact++;
                         ResolveImpact(a, b, pa, pb, va, vb, nDir, vRel, contactPoint, usedPartPair);
+                    }
                 }
                 else
                 {
                     // 正在分离但仍有重叠：生产 part 碰撞仍用迭代位置投影；组级回退才做一次 AABB 分离。
                     if (usedPartPair && !CaptureCollisionRecords)
-                        ResolveContacts(a, b, ca, cb, pa, pb, va, vb, nDir, 0.0, contactPoint);
+                    {
+                        RespContacts++;
+                        ResolveContacts(a, b, pa, pb, va, vb, nDir, 0.0, contactPoint, exactPartPair);
+                    }
                     else
+                    {
+                        RespSeparating++;
                         SeparateByContacts(a, b);
+                    }
                     if (DebugDetailedCollision)
                     {
                         Log.Message($"[ShipCollision] G{a.GroupId} vs G{b.GroupId} 分离中重叠，仅位置分离 重叠=({ox:F0},{oy:F0},{oz:F0})m");
@@ -1446,105 +1528,30 @@ namespace PioneerFramework.Combat
         /// <summary>
         /// **加载期碰撞纯函数预热**（2026-10-19，P0）。
         ///
-        /// 实测隔离冷启动：`CollectPartContacts` 1.8–2.3 ms、`TryFindDeepestPartPair` 0.5–0.7 ms、
-        /// `CollisionSolver.Resolve` 4.4–5.6 ms。把这些纯函数在 `FinalizeInit` 调几十次，把 tier-0/tier-1
-        /// 的 JIT 从“第一次真碰撞”移到读档期；**不碰任何组/实体/地图状态**，因此无副作用。
-        ///
-        /// 不覆盖：`ResolveTunneled`/`RefineTunneledStopToParts`/`TriggerExplosion`/AoE 伤害（需要组/实体/
-        /// 伤害上下文，且会写日志/伤害/销毁）——10 km/s 的 7.7 ms 首撞仍可能尖峰，另案隔离预热。
+        /// 2026-11-28 P4：旧 part 路径已退场，预热改为**体素盒 + CCD 体素细化 + 求解器**。
+        /// 把 `VoxelBoxCollision.Resolve`/`VoxelBoxSet.Build`/`RefineStopBySampling` 的 tier0/JIT
+        /// 从“第一次真碰撞”移到读档期；**不碰任何组/实体/地图状态**，无副作用。
+        /// 不覆盖：`TriggerExplosion`/AoE 伤害（需要组/实体/伤害上下文）。
         /// </summary>
         internal static void WarmupCollisionPaths()
         {
             try
             {
-                static List<PartAabb> Boxes(int n, double offsetX)
-                {
-                    var list = new List<PartAabb>(n);
-                    for (int i = 0; i < n; i++)
-                    {
-                        double y = -i * 2.0;
-                        list.Add(new PartAabb(
-                            new DVector3(offsetX - 20, y - 1, -20),
-                            new DVector3(offsetX + 20, y + 1, 20), i));
-                    }
-                    return list;
-                }
-
-                var a = Boxes(64, 0);
-                var b = Boxes(64, 30);
-                var clipMin = DVector3.Max(a[0].Min, b[0].Min);
-                var clipMax = DVector3.Min(a[0].Max, b[0].Max);
-                var contacts = new List<CollisionContactPoint>(8);
-                var filterA = new List<PartAabb>(64);
-                var filterB = new List<PartAabb>(64);
-
-                var a8 = a.GetRange(0, 8);
-                var b8 = b.GetRange(0, 8);
-                var clip8Min = DVector3.Max(a8[0].Min, b8[0].Min);
-                var clip8Max = DVector3.Min(a8[0].Max, b8[0].Max);
-
-                // 小列表：嵌套循环
-                for (int i = 0; i < 32; i++)
-                {
-                    CollectPartContacts(a8, b8, clip8Min, clip8Max, contacts, 8);
-                    TryFindDeepestPartPair(a8, b8, clip8Min, clip8Max, out _, out _, out _);
-                }
-
-                // 大列表：SAP（穷举；双指针 sorted 已因区间包含漏对被删除）
+                // 体素盒：16×16×16 实心 + 两块重叠位姿，暖 Resolve/盒集构建
+                var cells = new bool[16 * 16 * 16];
+                for (int i = 0; i < cells.Length; i++) cells[i] = true;
+                var grid = VoxelGrid.Build(cells, 16, 16, 16);
+                var setA = VoxelBoxSet.Build(grid);
+                var setB = VoxelBoxSet.Build(grid);
+                Span<CollisionContactPoint> vbuf = stackalloc CollisionContactPoint[VoxelBoxCollision.MaxContacts];
                 for (int i = 0; i < 16; i++)
-                {
-                    CollectPartContacts(a, b, clipMin, clipMax, contacts, 8);
-                    TryFindDeepestPartPair(a, b, clipMin, clipMax, out _, out _, out _);
-                }
+                    VoxelBoxCollision.Resolve(setA, DVector3.zero, DQuaternion.identity,
+                        setB, new DVector3(15.5, 0.5, 0.0), DQuaternion.identity, vbuf);
 
-                // 大列表 + 乱序：SAP 回退（单纯 Reverse 仍是单调，必须真正打乱相邻项）
-                var bShuffled = new List<PartAabb>(b);
-                for (int i = 0; i + 1 < bShuffled.Count; i += 2)
-                {
-                    var tmp = bShuffled[i];
-                    bShuffled[i] = bShuffled[i + 1];
-                    bShuffled[i + 1] = tmp;
-                }
-                for (int i = 0; i < 16; i++)
-                {
-                    CollectPartContacts(a, bShuffled, clipMin, clipMax, contacts, 8);
-                    TryFindDeepestPartPair(a, bShuffled, clipMin, clipMax, out _, out _, out _);
-                }
-
-                // 预过滤缓存版
-                for (int i = 0; i < 16; i++)
-                    CollectPartContacts(a, b, clipMin, clipMax, contacts, 8, filterA, filterB);
-
-                // OBB SAT
-                var rotA = DQuaternion.AngleAxis(0.7, new DVector3(0.2, 0.5, 0.84).normalized);
-                var rotB = DQuaternion.AngleAxis(1.1, new DVector3(0.7, 0.2, 0.68).normalized);
-                var oa = new List<PartAabb>
-                {
-                    new(new DVector3(0, 0, 0), new DVector3(2, 2, 2), rotA, 0),
-                };
-                var ob = new List<PartAabb>
-                {
-                    new(new DVector3(1.2, 0.3, 0.2), new DVector3(2, 2, 2), rotB, 0),
-                };
-                var ocMin = DVector3.Max(oa[0].Min, ob[0].Min);
-                var ocMax = DVector3.Min(oa[0].Max, ob[0].Max);
-                for (int i = 0; i < 16; i++)
-                {
-                    CollectPartContacts(oa, ob, ocMin, ocMax, contacts, 8);
-                    TryFindDeepestPartPair(oa, ob, ocMin, ocMax, out _, out _, out _);
-                }
-
-                // 解析形状（Sphere / Cylinder）
-                var sa = new List<PartAabb>
-                {
-                    new(new DVector3(-1, -1, -1), new DVector3(1, 1, 1), 0, InertiaTensor.Shape.Sphere),
-                };
-                var sb = new List<PartAabb>
-                {
-                    new(new DVector3(0.5, -1, -1), new DVector3(2.5, 1, 1), 0, InertiaTensor.Shape.Cylinder),
-                };
-                for (int i = 0; i < 16; i++)
-                    CollectPartContacts(sa, sb, new DVector3(-2, -2, -2), new DVector3(3, 3, 3), contacts, 8);
+                // CCD 体素细化：采样/二分/委托一起暖（生产首次 CCD 的 8.2 ms 尖峰在这里付掉）
+                for (int i = 0; i < 8; i++)
+                    RefineStopBySampling(t => t > 0.5, new DVector3(100, 0, 0),
+                        new DVector3(-100, 0, 0), new DVector3(80, 0, 0), samples: 8);
 
                 // Solver：8 接触 × 6 迭代
                 var bodyA = new CollisionBodyState
@@ -1577,6 +1584,60 @@ namespace PioneerFramework.Combat
                     var bb = bodyB;
                     CollisionSolver.Resolve(ref aa, ref bb, solverContacts, 0.2, 0.25, 6);
                 }
+
+                // 精确 part 窄相（2026-11-29）：游戏日志实测**首次真实接触**该段 6.4 ms（含 JIT，
+                // 同一步总耗时 19.5 ms 尖峰）。这里把 `CollectLocalExactForTest` 走的同一条链
+                // （ToLocalA/ToLocalB → 投影半宽 → clip → 局部 BVH → TryExactPartContact 的 SAT → 世界回代）
+                // 在**读档期**跑热：纯函数，只喂局部 part 列表 + 相对变换，不碰任何组/实体/地图状态。
+                // 代价：一次性 ~毫秒级（8 接触 × 8 次 + 1 次旋转分支），之后首次碰撞不再付 tier0。
+                var warmLocalA = new List<PartLocal>(8);
+                var warmLocalB = new List<PartLocal>(8);
+                for (int i = 0; i < 8; i++)
+                {
+                    var half = new DVector3(20, 35, 20);
+                    warmLocalA.Add(new PartLocal(new DVector3(0, i * 70.0, 0), half, half,
+                        DQuaternion.identity, false, InertiaTensor.Shape.Box, i));
+                    warmLocalB.Add(new PartLocal(new DVector3(0, i * 70.0, 0), half, half,
+                        DQuaternion.identity, false, InertiaTensor.Shape.Box, i));
+                }
+                var warmManifold = new List<CollisionContactPoint>(ExactMaxContacts);
+                int warmContactTotal = 0;
+                for (int i = 0; i < 8; i++)
+                {
+                    CollectLocalExactForTest(warmLocalA, warmLocalB, DQuaternion.identity,
+                        new DVector3(39.0 - i * 0.25, 0.5, 0.0), DVector3.zero, DQuaternion.identity, warmManifold);
+                    warmContactTotal += warmManifold.Count;
+                }
+                // 旋转分支（OBB SAT + ProjectedHalfExtents）也暖一次，别让第一次倾斜接触付 JIT。
+                CollectLocalExactForTest(warmLocalA, warmLocalB,
+                    DQuaternion.AngleAxis(0.3, new DVector3(0.0, 1.0, 0.0)),
+                    new DVector3(38.0, 5.0, 2.0), DVector3.zero, DQuaternion.identity, warmManifold);
+                warmContactTotal += warmManifold.Count;
+                // 探针先自证：真跑进 SAT 才会产出接触；几何/口径改坏时要当场红，而不是"预热成功但什么都没暖到"。
+                if (warmContactTotal == 0)
+                    Log.Warning("[Prefetch] 精确 part 窄相预热没生成任何接触（预热几何写错了，等于没暖）");
+
+                // 2026-11-29：**预排序单轴扫描**的 JIT 预热。实测首次走到这条路的窄相 avg 254 µs、单次峰值 4.5 ms
+                // （冷启动），热态只有 23–26 µs。这里用两个临时 cache + 合成 part 把方法体跑热：
+                // 纯函数，不碰任何组/实体/网格状态。
+                var warmMgr = new CombatManager(null!);
+                var warmCacheA = new GroupCollisionCache();
+                var warmCacheB = new GroupCollisionCache();
+                for (int i = 0; i < 4; i++)
+                {
+                    var half = new DVector3(10, 10, 10);
+                    warmCacheA.exactParts.Add(new PartLocal(new DVector3(i * 20.0, 0, 0), half, half,
+                        DQuaternion.identity, false, InertiaTensor.Shape.Box, i));
+                    warmCacheB.exactParts.Add(new PartLocal(new DVector3(i * 20.0, 0, 0), half, half,
+                        DQuaternion.identity, false, InertiaTensor.Shape.Box, i));
+                }
+                warmCacheA.exactSortedX = new[] { 0, 1, 2, 3 };
+                warmCacheB.exactSortedX = new[] { 0, 1, 2, 3 };
+                var warmSweep = new List<CollisionContactPoint>(ExactMaxContacts);
+                for (int i = 0; i < 4; i++)
+                    warmMgr.CollectLocalContactsBySweepX(warmCacheA, warmCacheB, DQuaternion.identity,
+                        new DVector3(19.0 + i, 0, 0), DQuaternion.identity, DVector3.zero,
+                        warmSweep, ExactMaxContacts);
             }
             catch (System.Exception e)
             {
@@ -1596,21 +1657,46 @@ namespace PioneerFramework.Combat
                 groupCollisionCache[group.GroupId] = c;
             }
 
+            // 同一 epoch 内被碰撞失效后重建：保留本 epoch 第一次建好的 prevAABB。
+            bool sameEpoch = c.lastBuiltEpoch == collisionCacheEpoch;
+            int oldEpoch = c.lastBuiltEpoch;
+            DVector3 oldPos = c.pos;
+            DVector3 oldMin = c.curMin;
+            DVector3 oldMax = c.curMax;
+
             c.epoch = collisionCacheEpoch;
             c.pos = GetGroupPos(group);
             c.radius = GetGroupRadius(group);
-            c.usablePartCount = CountUsableParts(group, spaceGame);
-            GetGroupAabbSystem(group, c.pos, spaceGame, out c.curMin, out c.curMax);
-            c.hasPrev = false;
-            // 每个 epoch 重收集一次；同 epoch 内多对手复用 cache.parts。
-            c.partsBuilt = false;
-            c.parts.Clear();
-            if (shipPrevPositions.TryGetValue(group.GroupId, out var prevPos))
+            GetGroupBroadphaseAabb(group, c.pos, spaceGame, out c.curMin, out c.curMax);
+            if (!sameEpoch)
             {
-                c.hasPrev = true;
-                c.prevPos = prevPos;
-                GetGroupAabbSystem(group, prevPos, spaceGame, out c.prevMin, out c.prevMax);
+                c.hasPrev = false;
+                c.prevMin = c.curMin;
+                c.prevMax = c.curMax;
+                if (shipPrevPositions.TryGetValue(group.GroupId, out var prevPos))
+                {
+                    c.hasPrev = true;
+                    c.prevPos = prevPos;
+                    if (shipPrevAabbs.TryGetValue(group.GroupId, out var prevAabb))
+                    {
+                        // SyncAllShipsToGrid 复用 CombatGrid 已算 bounds + 碰撞后位移；不再重算 AABB。
+                        c.prevMin = prevAabb.Min;
+                        c.prevMax = prevAabb.Max;
+                    }
+                    else if (oldEpoch == collisionCacheEpoch - 1)
+                    {
+                        // 上一步的缓存 AABB + 碰撞后位移 → 上一步最终 AABB（碰撞响应不改朝向）。
+                        DVector3 shift = prevPos - oldPos;
+                        c.prevMin = oldMin + shift;
+                        c.prevMax = oldMax + shift;
+                    }
+                    else
+                    {
+                        GetGroupBroadphaseAabb(group, prevPos, spaceGame, out c.prevMin, out c.prevMax);
+                    }
+                }
             }
+            c.lastBuiltEpoch = collisionCacheEpoch;
             return c;
         }
 
@@ -1626,8 +1712,6 @@ namespace PioneerFramework.Combat
             if (groupCollisionCache.TryGetValue(groupId, out var c))
             {
                 c.epoch = -1;
-                c.partsBuilt = false;
-                c.parts.Clear();
             }
         }
 
@@ -1643,9 +1727,27 @@ namespace PioneerFramework.Combat
         {
             if (group == null) return;
             shipPrevPositions.Remove(group.GroupId);
+            shipPrevAabbs.Remove(group.GroupId);
             shipLastPositions.Remove(group.GroupId);
             GetCombatGrid()?.RemoveShip(group);   // 粗网格也摘掉：下一趟 AddShip 按新位置重加
             InvalidateCollisionCacheEntry(group.GroupId);
+
+            // 2026-11-29（P4，次生影响批）：**静置凭证必须一并作废**。抛级原点重定 / 换系 / 读档后，
+            // 这一对组的相对位姿会整段跳；只靠"drift > 0.15 m 会唤醒"是赌，不是判据 —— 直接删。
+            // `exactSortedX` 随 part 版本重建，不受影响；`shipLastShapeStamps` 由下一次 Sync 重写。
+            if (restingPairs.Count > 0)
+            {
+                restingPruneScratch.Clear();
+                foreach (var kv in restingPairs)
+                {
+                    int gidA = (int)(kv.Key >> 32);
+                    int gidB = (int)(kv.Key & 0xFFFFFFFF);
+                    if (gidA == group.GroupId || gidB == group.GroupId)
+                        restingPruneScratch.Add(kv.Key);
+                }
+                for (int i = 0; i < restingPruneScratch.Count; i++)
+                    restingPairs.Remove(restingPruneScratch[i]);
+            }
         }
 
         /// <summary>每 600 步清理已死/久未访问的组缓存条目（对象跨 tick 复用的代价：字典不会无界增长）。</summary>
@@ -1661,351 +1763,109 @@ namespace PioneerFramework.Combat
             }
             for (int i = 0; i < collisionPruneScratch.Count; i++)
                 groupCollisionCache.Remove(collisionPruneScratch[i]);
+
+            // 静置凭证同样不能无界增长：久未见/组已不在的条一起清（判定闸门里还有一次兜底删除）。
+            if (restingPairs.Count > 0)
+            {
+                restingPruneScratch.Clear();
+                foreach (var kv in restingPairs)
+                {
+                    int gidA = (int)(kv.Key >> 32), gidB = (int)(kv.Key & 0xFFFFFFFF);
+                    var ga = spaceGame.GetGroupById(gidA);
+                    var gb = spaceGame.GetGroupById(gidB);
+                    if (kv.Value.epoch < cutoff || ga == null || gb == null || !ga.IsActive || !gb.IsActive)
+                        restingPruneScratch.Add(kv.Key);
+                }
+                for (int i = 0; i < restingPruneScratch.Count; i++)
+                    restingPairs.Remove(restingPruneScratch[i]);
+            }
         }
 
         /// <summary>
-        /// CCD 的 part 级细化：A 固定在当前位姿，B 沿 prevRel→curRel 的相对路径；
-        /// 从组扫掠停点 t0 到 1 扫 8 个采样，找第一个 part AABB 重叠，再二分 8 次。
-        /// 件数乘积 &gt; 4096 时回退组级停点（性能护栏）。
+        /// CCD 体素细化（2026-11-28 P3，旧 part 细化退场）：A 固定在当前位姿，B 沿 prevRel→curRel 相对路径；
+        /// 从组扫掠停点 t0 到 1 采样**精确 part 窄相**，找首个真实 part 接触，再二分 8 次。
+        /// 采样数上限 32；无 part / 无接触 ⇒ 回组级停点。不依赖体素宿主。
+        /// 返回停点相对位移，并输出首个命中处的精确 part 接触（法向/点，世界系）。
         /// </summary>
         private DVector3 RefineTunneledStopToParts(SpaceEntityGroup a, SpaceEntityGroup b,
-            GroupCollisionCache ca, GroupCollisionCache cb,
-            DVector3 curA, DVector3 prevRel, DVector3 curRel, DVector3 groupStopRel)
+            DVector3 curA, DVector3 prevRel, DVector3 curRel, DVector3 groupStopRel,
+            out CollisionContactPoint partContact, out bool hasPartContact)
         {
+            partContact = default;
+            hasPartContact = false;
             DVector3 delta = curRel - prevRel;
+            if (delta.sqrMagnitude < 1e-12) return groupStopRel;
+
+            int samples = (int)System.Math.Ceiling(delta.magnitude / 8.0);
+            if (samples < 8) samples = 8;
+            else if (samples > 32) samples = 32;
+            if (DebugDetailedCollision)
+                Log.Message($"[CCD part] G{a.GroupId}→G{b.GroupId} 进细化：delta={delta.magnitude:F1}m samples={samples} groupStopRel=({groupStopRel.x:F1},{groupStopRel.y:F1},{groupStopRel.z:F1})");
+            CcdRefineEvents++;
+
+            long ccdRefineStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            long colCcdRefineClock = PerfProbe.CollisionStageStart();
+            CollisionContactPoint lastContact = default;
+            bool hasLastContact = false;
+            DVector3 refined = RefineStopBySampling(t =>
+            {
+                DVector3 rel = prevRel + delta * t;
+                if (!TryCollectExactContacts(a, b, curA, curA + rel, GetSpaceGameComp(), voxelCcdScratch))
+                    return false;
+                if (voxelCcdScratch.Count == 0) return false;
+                var c = voxelCcdScratch[0];
+                for (int i = 1; i < voxelCcdScratch.Count; i++)
+                    if (voxelCcdScratch[i].Penetration > c.Penetration) c = voxelCcdScratch[i];
+                lastContact = c;
+                hasLastContact = true;
+                return true;
+            }, prevRel, delta, groupStopRel, samples);
+
+            if (hasLastContact)
+            {
+                partContact = lastContact;
+                hasPartContact = true;
+            }
+
+            CcdRefineLastMicros = (System.Diagnostics.Stopwatch.GetTimestamp() - ccdRefineStartTicks)
+                * (1_000_000.0 / System.Diagnostics.Stopwatch.Frequency);
+            PerfProbe.CollisionStageEnd(PerfProbe.ColStageCcdRefine, colCcdRefineClock);
+            return refined;
+        }
+
+        /// <summary>
+        /// 沿相对路径采样首个命中，再二分细化；返回 `prevRel + delta * firstYes`。
+        /// 组停点已命中 ⇒ 原样返回组停点（不再细化）；全程无命中 ⇒ 组停点。
+        /// 纯函数 + 委托，便于 headless 用 1D/盒集命中函数测。
+        /// </summary>
+        internal static DVector3 RefineStopBySampling(Func<double, bool> hitAt,
+            DVector3 prevRel, DVector3 delta, DVector3 groupStopRel, int samples, int binaryIters = 8)
+        {
             double d2 = delta.sqrMagnitude;
             if (d2 < 1e-12) return groupStopRel;
-            if (delta.magnitude > CcdPartRefineMaxStepMeters) return groupStopRel;
-
             double t0 = DVector3.Dot(groupStopRel - prevRel, delta) / d2;
             if (t0 < 0.0) t0 = 0.0;
             else if (t0 > 1.0) t0 = 1.0;
-
-            ca.CollectPartsAt(curA, iterPartsA);
-            if (iterPartsA.Count == 0) return groupStopRel;
-
-            DVector3 bAtStop = curA + groupStopRel;
-            cb.CollectPartsAt(bAtStop, iterPartsB);
-            if (iterPartsB.Count == 0) return groupStopRel;
-            if ((long)iterPartsA.Count * iterPartsB.Count > CcdPartRefineMaxPartPairs) return groupStopRel;
-            if (PartsOverlap(ca, cb)) return groupStopRel;   // 组停点处已真实接触
-
-            // 整条采样路径的轴预检：B 相对 A 平移 delta，任一轴在整个扫掠范围内
-            // 都没有区间重叠 ⇒ 不可能在任何采样点接触，直接回退组停点。
-            // 这能把“横向始终不相交”的 near-miss 从 50 次采样降到 1 次 O(n) 检查。
-            if (SweptAxisEarlyOut(ca, cb, delta)) return groupStopRel;
-
-            // 采样密度按最小件尺寸自适应：一步越界越大，需要越多采样；
-            // >64 采样直接回退组级（极端速度只要求撞上）。
-            double minHalf = double.MaxValue;
-            for (int i = 0; i < iterPartsA.Count; i++)
-            {
-                var h = iterPartsA[i].Half;
-                minHalf = Math.Min(minHalf, Math.Min(h.x, Math.Min(h.y, h.z)));
-            }
-            for (int i = 0; i < iterPartsB.Count; i++)
-            {
-                var h = iterPartsB[i].Half;
-                minHalf = Math.Min(minHalf, Math.Min(h.x, Math.Min(h.y, h.z)));
-            }
-            if (!(minHalf > 1e-6)) return groupStopRel;
-
-            int samples = (int)Math.Ceiling(delta.magnitude / (2.0 * minHalf));
-            if (samples > 64) return groupStopRel;
-            if (samples < 8) samples = 8;
-
-            if (!ccdRefineLogged)
-            {
-                ccdRefineLogged = true;
-                Log.Message($"[CCD细化] nA={iterPartsA.Count} nB={iterPartsB.Count} samples={samples} " +
-                    $"delta={delta.magnitude:F1}m minHalf={minHalf:F2}m paRatio={(long)iterPartsA.Count * iterPartsB.Count}");
-            }
+            if (hitAt(t0)) return groupStopRel;
 
             double lastNo = t0;
             double firstYes = -1.0;
-            DVector3 lastBp = bAtStop;
-            int sinceRecollect = 0;
             for (int k = 1; k <= samples; k++)
             {
                 double t = t0 + (1.0 - t0) * (k / (double)samples);
-                DVector3 bp = curA + prevRel + delta * t;
-
-                // 采样只做整体平移：不重新生成 256 件世界 AABB（25µs/次 → ~1-2µs）。
-                // 每 16 步重收集一次，把 double 增量误差压回零（45 采样只需额外 2 次收集）。
-                long trClock = PerfProbe.CollisionStageStart();
-                if (sinceRecollect >= 16)
-                {
-                    cb.CollectPartsAt(bp, iterPartsB);
-                    sinceRecollect = 0;
-                }
-                else
-                {
-                    TranslatePartsInPlace(iterPartsB, bp - lastBp);
-                    sinceRecollect++;
-                }
-                PerfProbe.CollisionStageEnd(PerfProbe.ColStageCcdTranslate, trClock);
-                lastBp = bp;
-
-                long ovClock = PerfProbe.CollisionStageStart();
-                bool hit = PartsOverlap(ca, cb);
-                PerfProbe.CollisionStageEnd(PerfProbe.ColStageCcdOverlap, ovClock);
-                if (hit)
-                {
-                    firstYes = t;
-                    break;
-                }
+                if (hitAt(t)) { firstYes = t; break; }
                 lastNo = t;
             }
             if (firstYes < 0.0) return groupStopRel;
 
-            for (int it = 0; it < 8; it++)
+            for (int it = 0; it < binaryIters; it++)
             {
                 double mid = 0.5 * (lastNo + firstYes);
-                DVector3 bp = curA + prevRel + delta * mid;
-                long trClock = PerfProbe.CollisionStageStart();
-                TranslatePartsInPlace(iterPartsB, bp - lastBp);
-                PerfProbe.CollisionStageEnd(PerfProbe.ColStageCcdTranslate, trClock);
-                lastBp = bp;
-                long ovClock = PerfProbe.CollisionStageStart();
-                bool hit = PartsOverlap(ca, cb);
-                PerfProbe.CollisionStageEnd(PerfProbe.ColStageCcdOverlap, ovClock);
-                if (hit) firstYes = mid;
+                if (hitAt(mid)) firstYes = mid;
                 else lastNo = mid;
             }
             return prevRel + delta * firstYes;
         }
-
-        /// <summary>CCD 采样整体平移（O(n) 结构体复制，不重算旋转/投影）。</summary>
-        internal static void TranslatePartsInPlace(List<PartAabb> parts, DVector3 delta)
-        {
-            var span = CollectionsMarshal.AsSpan(parts);
-            for (int i = 0; i < span.Length; i++)
-                span[i] = span[i].Translated(delta);
-        }
-
-        /// <summary>
-        /// CCD 采样处的 part 级 any-overlap。旧实现 O(nA×nB) 全扫（64×64 约 0.76ms/次，
-        /// 64 采样最坏 ~49ms）。现在用按相对 AABB 预排序的三轴下标：
-        /// 先数三轴各自的一维区间候选数（任一轴为 0 ⇒ 必不相交，直接 false），
-        /// 再在候选最少的轴上做双指针扫描，只对一维重叠的对做完整 AABB 判定。
-        /// 平移不改变相对顺序 ⇒ 排序每 epoch 建一次，所有 CCD 采样复用。
-        /// </summary>
-        private bool PartsOverlap(GroupCollisionCache ca, GroupCollisionCache cb)
-            => PartsOverlapCore(ca, cb, iterPartsA, iterPartsB);
-
-        private static bool partsOverlapBruteLogged;
-        private static bool partsOverlapStatsLogged;
-        private static bool ccdRefineLogged;
-        private static bool ccdSweptLogged;
-
-        internal static bool PartsOverlapCore(GroupCollisionCache ca, GroupCollisionCache cb,
-            List<PartAabb> a, List<PartAabb> b)
-        {
-            int na = a.Count, nb = b.Count;
-            if (na <= 8 || nb <= 8)
-                return PartsOverlapBrute(a, b);
-
-            var oax = ca.orderX; var oay = ca.orderY; var oaz = ca.orderZ;
-            var obx = cb.orderX; var oby = cb.orderY; var obz = cb.orderZ;
-            bool invalid = oax == null || oay == null || oaz == null
-                || obx == null || oby == null || obz == null
-                || oax.Length != na || oay.Length != na || oaz.Length != na
-                || obx.Length != nb || oby.Length != nb || obz.Length != nb;
-            if (invalid)
-            {
-                // 轴序缺失/长度不对时按需重建，不要直接退回 O(nA×nB)。
-                ca.EnsureAxisOrders();
-                cb.EnsureAxisOrders();
-                oax = ca.orderX; oay = ca.orderY; oaz = ca.orderZ;
-                obx = cb.orderX; oby = cb.orderY; obz = cb.orderZ;
-                invalid = oax == null || oay == null || oaz == null
-                    || obx == null || oby == null || obz == null
-                    || oax.Length != na || oay.Length != na || oaz.Length != na
-                    || obx.Length != nb || oby.Length != nb || obz.Length != nb;
-            }
-            if (invalid)
-            {
-                if (!partsOverlapBruteLogged)
-                {
-                    partsOverlapBruteLogged = true;
-                    Log.Message($"[PartsOverlap] brute fallback：na={na} nb={nb} " +
-                        $"relA={ca.relParts.Count} relB={cb.relParts.Count} " +
-                        $"ordA={ca.orderX?.Length}/{ca.orderY?.Length}/{ca.orderZ?.Length} " +
-                        $"ordB={cb.orderX?.Length}/{cb.orderY?.Length}/{cb.orderZ?.Length}");
-                }
-                return PartsOverlapBrute(a, b);
-            }
-
-            bool hx = HasAxisOverlap(a, b, oax, obx, 0);
-            if (!hx)
-            {
-                LogPartsOverlapStats(na, nb, false, false, false);
-                return false;
-            }
-            bool hy = HasAxisOverlap(a, b, oay, oby, 1);
-            if (!hy)
-            {
-                LogPartsOverlapStats(na, nb, true, false, false);
-                return false;
-            }
-            bool hz = HasAxisOverlap(a, b, oaz, obz, 2);
-            if (!hz)
-            {
-                LogPartsOverlapStats(na, nb, true, true, false);
-                return false;
-            }
-            LogPartsOverlapStats(na, nb, true, true, true);
-
-            // 三轴都有区间重叠 ⇒ 用 X 轴（长轴/稀疏轴）扫描 + 完整 AABB；任何轴都正确。
-            return PartsOverlapSweep(a, b, oax, obx, 0);
-        }
-
-        private static void LogPartsOverlapStats(int na, int nb, bool x, bool y, bool z)
-        {
-            if (partsOverlapStatsLogged) return;
-            partsOverlapStatsLogged = true;
-            Log.Message($"[PartsOverlap] SAP na={na} nb={nb} 轴区间重叠 X={x} Y={y} Z={z}");
-        }
-
-        private static bool PartsOverlapBrute(List<PartAabb> a, List<PartAabb> b)
-        {
-            for (int i = 0; i < a.Count; i++)
-            {
-                var pa = a[i];
-                for (int j = 0; j < b.Count; j++)
-                {
-                    var pb = b[j];
-                    if (AabbOverlap(pa.Min, pa.Max, pb.Min, pb.Max, out _, out _, out _))
-                        return true;
-                }
-            }
-            return false;
-        }
-
-        /// <summary>整条采样路径的轴预检：任一轴在整个 delta 扫掠范围内无区间重叠 ⇒ 不可能接触。</summary>
-        private bool SweptAxisEarlyOut(GroupCollisionCache ca, GroupCollisionCache cb, DVector3 delta)
-        {
-            int na = iterPartsA.Count, nb = iterPartsB.Count;
-            var oax = ca.orderX; var oay = ca.orderY; var oaz = ca.orderZ;
-            var obx = cb.orderX; var oby = cb.orderY; var obz = cb.orderZ;
-            if (oax == null || oay == null || oaz == null
-                || obx == null || oby == null || obz == null
-                || oax.Length != na || oay.Length != na || oaz.Length != na
-                || obx.Length != nb || oby.Length != nb || obz.Length != nb)
-            {
-                // 2026-10-21：轴序改成惰性后，这里也是"要用"的一方 —— 不补建就会永远返回 false，
-                // 让紧凑 256 近失的整段扫掠轴预检（热态 72.4µs 的关键）悄悄失效。
-                ca.EnsureAxisOrders();
-                cb.EnsureAxisOrders();
-                oax = ca.orderX; oay = ca.orderY; oaz = ca.orderZ;
-                obx = cb.orderX; oby = cb.orderY; obz = cb.orderZ;
-                if (oax == null || oay == null || oaz == null
-                    || obx == null || oby == null || obz == null
-                    || oax.Length != na || oay.Length != na || oaz.Length != na
-                    || obx.Length != nb || oby.Length != nb || obz.Length != nb)
-                    return false;
-            }
-
-            if (!HasSweptAxisOverlap(iterPartsA, iterPartsB, oax, obx, 0, delta.x))
-            {
-                LogSweptEarlyOut(0, delta);
-                return true;
-            }
-            if (!HasSweptAxisOverlap(iterPartsA, iterPartsB, oay, oby, 1, delta.y))
-            {
-                LogSweptEarlyOut(1, delta);
-                return true;
-            }
-            if (!HasSweptAxisOverlap(iterPartsA, iterPartsB, oaz, obz, 2, delta.z))
-            {
-                LogSweptEarlyOut(2, delta);
-                return true;
-            }
-            return false;
-        }
-
-        private void LogSweptEarlyOut(int axis, DVector3 delta)
-        {
-            if (ccdSweptLogged) return;
-            ccdSweptLogged = true;
-            Log.Message($"[CCD细化] 扫掠轴预检 early-out 轴={(axis == 0 ? "X" : axis == 1 ? "Y" : "Z")} " +
-                $"nA={iterPartsA.Count} nB={iterPartsB.Count} delta=({delta.x:F1},{delta.y:F1},{delta.z:F1})");
-        }
-
-        /// <summary>B 沿该轴平移 deltaAxis 的整段扫掠区间，是否与 A 有任何区间重叠。</summary>
-        internal static bool HasSweptAxisOverlap(List<PartAabb> a, List<PartAabb> b,
-            int[] oa, int[] ob, int axis, double deltaAxis)
-        {
-            double dMin = Math.Min(0.0, deltaAxis);
-            double dMax = Math.Max(0.0, deltaAxis);
-            int j = 0;
-            for (int i = 0; i < oa.Length; i++)
-            {
-                var pa = a[oa[i]];
-                double amin = MinOnAxis(pa, axis), amax = MaxOnAxis(pa, axis);
-                while (j < ob.Length && MaxOnAxis(b[ob[j]], axis) + dMax < amin) j++;
-                for (int k = j; k < ob.Length; k++)
-                {
-                    var pb = b[ob[k]];
-                    double bmin = MinOnAxis(pb, axis) + dMin;
-                    if (bmin > amax) break;
-                    if (MaxOnAxis(pb, axis) + dMax >= amin) return true;
-                }
-            }
-            return false;
-        }
-
-        /// <summary>该轴是否存在任何区间重叠（布尔早退；不是全量候选计数）。
-        /// 关键：near-miss 时某一轴为 0 就应立即返回，不能先把长轴的 O(n²) 候选数数完。</summary>
-        private static bool HasAxisOverlap(List<PartAabb> a, List<PartAabb> b,
-            int[] oa, int[] ob, int axis)
-        {
-            int j = 0;
-            for (int i = 0; i < oa.Length; i++)
-            {
-                var pa = a[oa[i]];
-                double amin = MinOnAxis(pa, axis), amax = MaxOnAxis(pa, axis);
-                while (j < ob.Length && MaxOnAxis(b[ob[j]], axis) < amin) j++;
-                for (int k = j; k < ob.Length; k++)
-                {
-                    var pb = b[ob[k]];
-                    double bmin = MinOnAxis(pb, axis);
-                    if (bmin > amax) break;
-                    if (MaxOnAxis(pb, axis) >= amin) return true;
-                }
-            }
-            return false;
-        }
-
-        /// <summary>有序一维扫描 + 完整 AABB 判定（internal 供台架做随机等价对拍）。</summary>
-        internal static bool PartsOverlapSweep(List<PartAabb> a, List<PartAabb> b,
-            int[] oa, int[] ob, int axis)
-        {
-            int j = 0;
-            for (int i = 0; i < oa.Length; i++)
-            {
-                var pa = a[oa[i]];
-                double amin = MinOnAxis(pa, axis), amax = MaxOnAxis(pa, axis);
-                while (j < ob.Length && MaxOnAxis(b[ob[j]], axis) < amin) j++;
-                for (int k = j; k < ob.Length; k++)
-                {
-                    var pb = b[ob[k]];
-                    double bmin = MinOnAxis(pb, axis);
-                    if (bmin > amax) break;
-                    if (MaxOnAxis(pb, axis) < amin) continue;
-                    if (AabbOverlap(pa.Min, pa.Max, pb.Min, pb.Max, out _, out _, out _))
-                        return true;
-                }
-            }
-            return false;
-        }
-
-        private static double MinOnAxis(in PartAabb p, int axis)
-            => axis == 0 ? p.Min.x : axis == 1 ? p.Min.y : p.Min.z;
-
-        private static double MaxOnAxis(in PartAabb p, int axis)
-            => axis == 0 ? p.Max.x : axis == 1 ? p.Max.y : p.Max.z;
-
 
         /// <summary>
         /// 纯 tunneling 响应：B 的当前盒与 A 盒不重叠，但扫掠路径相交（B 一步从 A 一侧穿到另一侧）。
@@ -2015,7 +1875,6 @@ namespace PioneerFramework.Combat
         /// 与残余 0.1m 叠成每 tick 一次的黏着回环（2026-10-17 实测）。
         /// </summary>
         private void ResolveTunneled(SpaceEntityGroup a, SpaceEntityGroup b,
-            GroupCollisionCache ca, GroupCollisionCache cb,
             DVector3 prevA, DVector3 prevB,
             DVector3 curAMin, DVector3 curAMax, DVector3 curBMin, DVector3 curBMax,
             HashSet<int>? destroyedMissiles = null)
@@ -2033,16 +1892,18 @@ namespace PioneerFramework.Combat
             if (TryComputeTunneledStopWithNormal(prevCenterRel, curCenterRel, bMinRel, bMaxRel,
                     aMinRel, aMaxRel, out var stopRel, out var normal))
             {
-                // CCD 第二层：组扫掠命中后，再用 part AABB 沿相对路径找第一个真实接触。
-                // 组盒停点可能落在两船的空当里；part 级细化把它推到真正的零件接触面。
-                long colCcdRefineClock = PerfProbe.CollisionStageStart();
-                stopRel = RefineTunneledStopToParts(a, b, ca, cb, curA, prevCenterRel, curCenterRel, stopRel);
-                PerfProbe.CollisionStageEnd(PerfProbe.ColStageCcdRefine, colCcdRefineClock);
+                // CCD 第二层（2026-11-28 P3）：组扫掠命中后，沿相对路径用**体素盒**找第一个真实接触。
+                // 组盒停点可能落在两船的空当里；盒级细化把它推到真正的体素表面。无网格 ⇒ 组停点。
+                // 计时在 `RefineTunneledStopToParts` 内部记 `ColStageCcdRefine`（这里不重复计）。
+                stopRel = RefineTunneledStopToParts(a, b, curA, prevCenterRel, curCenterRel, stopRel,
+                    out var partContact, out bool hasPartContact);
+                // 精确 part 命中时，法向/接触点用 part 的；否则回组盒法向。
+                if (hasPartContact) normal = partContact.Normal;
                 // 碰6（2026-10-17）：TOI 命中点**也要走碰撞响应**——只停位置不反速度会让 B 每步重新撞进来，
                 // 形成"靠近→被停→再靠近"的锯齿（用户看到的"一段一段地远离"即此）。
                 DVector3 va = GetGroupVelocity(a);
                 DVector3 vb = GetGroupVelocity(b);
-                double vRel = DVector3.Dot(va - vb, normal);
+                double vRel = ResolveImpactSpeed(ref normal, va - vb, stopRel);
                 if (vRel <= 0.0)
                 {
                     // 已在分离：绝不能再 ApplyTunneledStop（会把 B 拖到 A 的新表面，形成黏着）。
@@ -2060,22 +1921,38 @@ namespace PioneerFramework.Combat
                     Log.Message($"[TOI诊断] G{a.GroupId}→G{b.GroupId} prevRel=({prevCenterRel.x:F1},{prevCenterRel.y:F1},{prevCenterRel.z:F1}) curRel=({curCenterRel.x:F1},{curCenterRel.y:F1},{curCenterRel.z:F1}) stopRel=({stopRel.x:F1},{stopRel.y:F1},{stopRel.z:F1}) n=({normal.x:F2},{normal.y:F2},{normal.z:F2}) vRel={vRel:F2} ⇒ {(vRel >= CollisionExplosionSpeedThreshold ? "爆炸" : "撞击")}");
                 }
 
-                DVector3 halfB = (curBMax - curBMin) * 0.5;
-                double support = System.Math.Abs(normal.x) * halfB.x
-                               + System.Math.Abs(normal.y) * halfB.y
-                               + System.Math.Abs(normal.z) * halfB.z;
-                DVector3 contact = curA + stopRel - normal * support;
+                DVector3 contact;
+                if (hasPartContact)
+                {
+                    contact = partContact.Point;
+                }
+                else
+                {
+                    DVector3 halfB = (curBMax - curBMin) * 0.5;
+                    double support = System.Math.Abs(normal.x) * halfB.x
+                                   + System.Math.Abs(normal.y) * halfB.y
+                                   + System.Math.Abs(normal.z) * halfB.z;
+                    contact = curA + stopRel - normal * support;
+                }
                 DVector3 pa = GetGroupPos(a);
                 DVector3 pb = GetGroupPos(b);
                 if (vRel >= CollisionExplosionSpeedThreshold)
                 {
+                    RespExplosionCcd++;   // 只读分支计数（CCD 入口，A 不影响；分开记免得混淆）
                     long colExplosionClock = PerfProbe.CollisionStageStart();
                     TriggerExplosion(a, b, pa, pb, va, vb, normal, vRel, contact, destroyedMissiles);
                     PerfProbe.CollisionStageEnd(PerfProbe.ColStageExplosion, colExplosionClock);
                 }
                 else
+                {
+                    RespImpactCcd++;
                     ResolveImpact(a, b, pa, pb, va, vb, normal, vRel, contact, false);
+                }
                 return;
+            }
+            else if (DebugDetailedCollision)
+            {
+                Log.Message($"[CCD探针] G{a.GroupId}→G{b.GroupId} TryCompute=false｜prevRel=({prevCenterRel.x:F1},{prevCenterRel.y:F1},{prevCenterRel.z:F1}) curRel=({curCenterRel.x:F1},{curCenterRel.y:F1},{curCenterRel.z:F1})｜网格={HasVoxelGrid(a)}/{HasVoxelGrid(b)}｜pending={VoxelHostBinding.IsPending(a.GroupId)}/{VoxelHostBinding.IsPending(b.GroupId)}");
             }
         }
 
@@ -2215,8 +2092,29 @@ namespace PioneerFramework.Combat
             return oz > 0;
         }
 
-        private double GetGroupRadius(SpaceEntityGroup group)
+        /// <summary>组形状戳：组旋转 + entity.Position/partSetVersion/IsCollidable；原地旋转也触发 CombatGrid 格更新。</summary>
+        private int GroupShapeStamp(SpaceEntityGroup group, SpaceGameComp spaceGame)
         {
+            int stamp = group.entitySetVersion * 397;
+            DQuaternion rot = PartGeometry.EffectiveRotation(group.CurrentOrbit.rotation);
+            stamp = stamp * 31 + rot.x.GetHashCode();
+            stamp = stamp * 31 + rot.y.GetHashCode();
+            stamp = stamp * 31 + rot.z.GetHashCode();
+            stamp = stamp * 31 + rot.w.GetHashCode();
+            foreach (int eid in group.GetEntityIds())
+            {
+                var e = spaceGame.GetEntityById(eid);
+                if (e == null) { stamp = stamp * 31 + 1; continue; }
+                stamp = stamp * 31 + e.partSetVersion;
+                stamp = stamp * 31 + (e.IsCollidable ? 1 : 0);
+                stamp = stamp * 31 + e.Position.x.GetHashCode();
+                stamp = stamp * 31 + e.Position.y.GetHashCode();
+                stamp = stamp * 31 + e.Position.z.GetHashCode();
+            }
+            return stamp;
+        }
+
+        private double GetGroupRadius(SpaceEntityGroup group)        {
             var spaceGame = GetSpaceGameComp();
             double r = 1000.0;
             if (spaceGame == null) return r;
@@ -2224,12 +2122,36 @@ namespace PioneerFramework.Combat
             {
                 var entity = spaceGame.GetEntityById(eid);
                 if (entity == null) continue;
-                // 旋转后包围盒的球半径（覆盖倾斜姿态下的最远角点）
-                entity.GetAabbSystem(out var eMin, out var eMax);
-                double er = (eMax - eMin).magnitude * 0.5;
+                // 宽相球半径（保守）：实体 AABB 半对角 + 实体在组内的位置偏移。
+                entity.GetBroadphaseAabb(out var eMin, out var eMax);
+                double er = (eMax - eMin).magnitude * 0.5 + entity.Position.magnitude;
                 if (er > r) r = er;
             }
             return r;
+        }
+
+        /// <summary>碰撞宽相 AABB（保守，O(8)/实体）；紧 AABB 只给无网格组盒接触。</summary>
+        private void GetGroupBroadphaseAabb(SpaceEntityGroup group, DVector3 groupPos, SpaceGameComp spaceGame,
+            out DVector3 min, out DVector3 max)
+        {
+            min = groupPos;
+            max = groupPos;
+            bool has = false;
+            DQuaternion groupRot = PartGeometry.EffectiveRotation(group.CurrentOrbit.rotation);
+            foreach (int eid in group.GetEntityIds())
+            {
+                var entity = spaceGame.GetEntityById(eid);
+                if (entity == null || !entity.IsCollidable) continue;
+                entity.GetBroadphaseAabb(out var relMin, out var relMax);
+                DVector3 eMin = groupPos + DVector3.Rotate(entity.Position, groupRot) + relMin;
+                DVector3 eMax = groupPos + DVector3.Rotate(entity.Position, groupRot) + relMax;
+                if (!has) { min = eMin; max = eMax; has = true; }
+                else
+                {
+                    min = new DVector3(Math.Min(min.x, eMin.x), Math.Min(min.y, eMin.y), Math.Min(min.z, eMin.z));
+                    max = new DVector3(Math.Max(max.x, eMax.x), Math.Max(max.y, eMax.y), Math.Max(max.z, eMax.z));
+                }
+            }
         }
 
         private void GetGroupAabbSystem(SpaceEntityGroup group, DVector3 groupPos, SpaceGameComp spaceGame,
@@ -2238,14 +2160,15 @@ namespace PioneerFramework.Combat
             min = groupPos;
             max = groupPos;
             bool has = false;
+            DQuaternion groupRot = PartGeometry.EffectiveRotation(group.CurrentOrbit.rotation);
             foreach (int eid in group.GetEntityIds())
             {
                 var entity = spaceGame.GetEntityById(eid);
                 if (entity == null || !entity.IsCollidable) continue;
                 // 旋转后的世界轴对齐包围盒（覆盖倾斜姿态）
                 entity.GetAabbSystem(out var relMin, out var relMax);
-                DVector3 eMin = groupPos + entity.Position + relMin;
-                DVector3 eMax = groupPos + entity.Position + relMax;
+                DVector3 eMin = groupPos + DVector3.Rotate(entity.Position, groupRot) + relMin;
+                DVector3 eMax = groupPos + DVector3.Rotate(entity.Position, groupRot) + relMax;
                 if (!has) { min = eMin; max = eMax; has = true; }
                 else
                 {
@@ -2334,13 +2257,6 @@ namespace PioneerFramework.Combat
         }
 
         /// <summary>
-        /// 碰 3 修订（2026-10-17 用户裁 A）：找不到 part 对时是否必须回退组级并集盒。
-        /// 两支都有可用 part ⇒ **不回退**（并集盒空角不算接触）；只有一方没有可用 part 才回退。
-        /// </summary>
-        internal static bool ShouldFallbackToGroupAabb(int usablePartsA, int usablePartsB)
-            => usablePartsA <= 0 || usablePartsB <= 0;
-
-        /// <summary>
         /// 组级冲击法线符号归一（2026-10-17 S1 间歇性回归的治本）：
         /// part 窄相返回的是"最深 part 对 A→B"法线，但当两侧零件**交错**、或接触盒中心
         /// **完全重合**（SAT 的 `delta≈0`，轴符号按轴序退化）时，这个法线可能与组心连线相反。
@@ -2352,6 +2268,33 @@ namespace PioneerFramework.Combat
             if (centerDelta.sqrMagnitude > 0.0 && DVector3.Dot(normal, centerDelta) < 0.0)
                 return -normal;
             return normal;
+        }
+
+        /// <summary>
+        /// **撞击接近速度的稳健化**（2026-11-28，授权件《后端变更授权-20261128-爆炸判据重写》）。
+        ///
+        /// 问题：`vRel = dot(Δv, nDir)`，而 `nDir` 是"最小穿透轴"。深重叠时该轴会翻到**横向**
+        /// （两船横向尺寸一致时尤甚）⇒ `vRel≈0` ⇒ 该炸不炸、该弹不弹（headless 复现：
+        /// 120×20×20 重叠 25/40/70 m、Δv=55 ⇒ 法向 Y、vRel=0）。
+        ///
+        /// 判据：所选法向只解释不到 **5%** 的接近运动、且组心连线方向的接近分量更大时，
+        /// 把法向换成组心连线并返回其分量；其余情况**原样返回**（常规碰撞逐位不变）。
+        /// 两个碰撞入口（接触 / CCD）共用本函数。
+        /// </summary>
+        internal static double ResolveImpactSpeed(ref DVector3 normal, DVector3 deltaV, DVector3 centerDelta)
+        {
+            double v = DVector3.Dot(deltaV, normal);
+            double mag = deltaV.magnitude;
+            if (v < 0.0 || mag < 1e-9 || centerDelta.sqrMagnitude <= 1e-18) return v;   // 只放行"接近或静止"（v=0 正是退化情形，必须继续判）
+
+            var dir = centerDelta * (1.0 / centerDelta.magnitude);
+            double vc = DVector3.Dot(deltaV, dir);
+            if (v < 0.05 * mag && vc > v)
+            {
+                normal = dir;
+                return vc;
+            }
+            return v;
         }
 
         /// <summary>
@@ -2371,1244 +2314,254 @@ namespace PioneerFramework.Combat
         }
 
         /// <summary>
-        /// **船-船窄相：找最深重叠的 part 对**（批 3；碰1/碰3/碰8）。
-        /// 遍历两侧实体的全部部件（含损毁残骸，B5 / D-P7）、排除 `noCollide`，取 AABB 三轴重叠量的最小值（穿透深度）最大的一对；
-        /// 法线 = 该对的最小穿透轴（A→B 符号），接触点 = 重叠盒中心。找不到 ⇒ false（组级并集盒的缝隙）。
+        /// 体素盒路径：双方都有体素宿主时**完全接管**（含零接触）。
+        /// 返回 true = 已接管，调用方不要再跑旧路径。
+        /// 位姿口径：`pa`/`pb` 用调用方本步的组位置（含圆轨解析位置 + 扫掠口径），**不用** `a.Position`；
+        /// 姿态用 `CurrentOrbit.rotation`，与旧 part 窄相同源。
         /// </summary>
-        private bool TryFindDeepestPartPair(SpaceEntityGroup a, SpaceEntityGroup b,
-            GroupCollisionCache ca, GroupCollisionCache cb, SpaceGameComp spaceGame,
-            out DVector3 normal, out double depth, out DVector3 contact)
+        private static bool TryCollectVoxelContacts(SpaceEntityGroup a, SpaceEntityGroup b,
+            DVector3 pa, DVector3 pb, List<CollisionContactPoint> sink, bool count = true)
         {
-            // clip 负结果门实验已回退（2026-10-20 日志：256 稳态 60–81 → 128–287 µs）。
-            // 原因：clip 小列表嵌套判 true 后回退全量，而全量默认算法在同状态返回 false，
-            // 每步白付 clip+全量两次收集。保留原全量路径作为唯一权威。
-            // 2026-10-21：把"part 盒重组"从 `最深对` 里拆出来单独计时（256 旋转船每步都重建，
-            // 它和 SAP 候选枚举是两种完全不同性质的成本，混在一个读数里没法判断尖峰归谁）。
-            long colPartBoxClock = PerfProbe.CollisionStageStart();
-            EnsurePartBoxes(ca, a, spaceGame);
-            EnsurePartBoxes(cb, b, spaceGame);
-            PerfProbe.CollisionStageEnd(PerfProbe.ColStagePartBuild, colPartBoxClock);
+            var partA = VoxelPartRegistry.Get(a.GroupId);
+            var partB = VoxelPartRegistry.Get(b.GroupId);
+            if (partA?.Grid == null || partB?.Grid == null) return false;
 
-            DVector3 clipMin = DVector3.Max(ca.curMin, cb.curMin);
-            DVector3 clipMax = DVector3.Min(ca.curMax, cb.curMax);
-            return TryFindDeepestPartPair(ca.parts, cb.parts, clipMin, clipMax,
-                out normal, out depth, out contact);
-        }
+            var rotA = a.CurrentOrbit.rotation;
+            var rotB = b.CurrentOrbit.rotation;
+            var boxA = pa + DVector3.Rotate(partA.LocalOffset, rotA);
+            var boxB = pb + DVector3.Rotate(partB.LocalOffset, rotB);
 
-        /// <summary>按需构建本组的 part AABB 缓存（同一物理步内与多个对手窄相只构建一次）。
-        /// 跨步不复用：日志实测 256 旋转船 `相对缓存=复用0/重建368`，hoisted 全量重建更快。</summary>
-        internal static void EnsurePartBoxes(GroupCollisionCache cache, SpaceEntityGroup group, SpaceGameComp spaceGame)
-        {
-            int version = GroupPartsVersion(group, spaceGame);
-            if (cache.partsBuilt && cache.partsVersion == version)
-                return;   // 2026-10-21：不再在这里补建轴序（轴序只有 CCD 用，见 InvalidateAxisOrders）
-            CollectPartAabbs(group, cache.pos, spaceGame, cache.parts, cache.relParts);
-            cache.partsBuilt = true;
-            cache.partsVersion = version;
-            // 轴序惰性失效：交给 CCD（PartsOverlapCore / SweptAxisEarlyOut）按需重建。
-            cache.InvalidateAxisOrders();
-        }
+            Span<CollisionContactPoint> buf = stackalloc CollisionContactPoint[VoxelBoxCollision.MaxContacts];
+            int n = VoxelBoxCollision.Resolve(
+                VoxelBoxSet.Of(partA.Grid), boxA, rotA,
+                VoxelBoxSet.Of(partB.Grid), boxB, rotB, buf);
 
-        /// <summary>B1：部件集指纹（实体集版本 ⊕ 各实体 partSetVersion）。原地增删/改 part 都会变。</summary>
-        private static int GroupPartsVersion(SpaceEntityGroup group, SpaceGameComp spaceGame)
-        {
-            int stamp = group.entitySetVersion * 397;
-            foreach (int eid in group.GetEntityIds())
+            sink.Clear();
+            for (int i = 0; i < n; i++)
             {
-                var entity = spaceGame.GetEntityById(eid);
-                stamp = stamp * 31 + (entity?.partSetVersion ?? 0);
-                // P1.1：裸 parts 列表若被直接增删（绕开 OnPartsChanged），partSetVersion 不变；
-                // 把件数也纳入指纹，至少能发现“件数变了”这一类。
-                stamp = stamp * 31 + (entity?.Parts.Count ?? 0);
+                var c = buf[i];
+                c.Point = boxA + DVector3.Rotate(c.Point, rotA);
+                c.Normal = DVector3.Rotate(c.Normal, rotA);
+                sink.Add(c);
             }
-            return stamp;
-        }
-
-        /// <summary>把一个组的可碰撞 part（含损毁残骸）的世界 AABB 收集进缓存（每件只做一次姿态变换）。
-        /// `relOut` 非空时同时填充 P1 的实体系相对几何（同一次遍历、同一运算次序）。</summary>
-        internal static void CollectPartAabbs(SpaceEntityGroup group, DVector3 groupPos,
-            SpaceGameComp spaceGame, List<PartAabb> into, List<PartRelGeom>? relOut = null)
-        {
-            into.Clear();
-            relOut?.Clear();
-            foreach (int eid in group.GetEntityIds())
+            if (count && VoxelProbeEnabled)
             {
-                var entity = spaceGame.GetEntityById(eid);
-                if (entity == null || !entity.IsCollidable) continue;
-
-                DVector3 entityPos = groupPos + entity.Position;
-                // P1.2a：实体的旋转矩阵/投影矩阵每实体只建一次（旧路径每个 identity part
-                // 都在 WorldAabb 里重建一次 9 元素矩阵）。
-                DQuaternion entityRot = PartGeometry.EffectiveRotation(entity.Rotation);
-                AbsRotationMatrix(entityRot, out double a00, out double a01, out double a02,
-                    out double a10, out double a11, out double a12,
-                    out double a20, out double a21, out double a22);
-                var parts = CollectionsMarshal.AsSpan(entity.PartsList);   // 功能化 §2-A：热循环免接口派发
-                for (int i = 0; i < parts.Length; i++)
-                {
-                    var part = parts[i];
-                    // B5 / D-P7：损毁件仍参与碰撞（残骸可撞）；noCollide 仍豁免。
-                    if (part == null || part.noCollide) continue;
-                    if (PartGeometry.IsIdentityOrZero(part.rotationShip))
-                    {
-                        // identity part：与 PartGeometry.WorldAabb 同算式，但旋转矩阵已提到实体级。
-                        DVector3 half = part.boundsSizeShip * 0.5;
-                        DVector3 center = DVector3.Rotate(part.positionShip, entityRot);
-                        DVector3 rh = new(
-                            a00 * half.x + a01 * half.y + a02 * half.z,
-                            a10 * half.x + a11 * half.y + a12 * half.z,
-                            a20 * half.x + a21 * half.y + a22 * half.z);
-                        DVector3 relMin = center - rh;
-                        DVector3 relMax = center + rh;
-                        int order = into.Count;
-                        relOut?.Add(new PartRelGeom
-                        {
-                            EntityPosition = entity.Position,
-                            Identity = true,
-                            RelMin = relMin,
-                            RelMax = relMax,
-                            Order = order,
-                            Shape = part.shape,
-                        });
-                        into.Add(new PartAabb(entityPos + relMin, entityPos + relMax, order, part.shape));
-                    }
-                    else
-                    {
-                        // B3b：带自身姿态的 part 存世界 OBB；AABB 由投影得到（广播/裁剪仍用它）
-                        DVector3 centerOffset = DVector3.Rotate(part.positionShip, entityRot);
-                        DVector3 center = entityPos + centerOffset;
-                        DQuaternion worldRot = entityRot * PartGeometry.EffectiveRotation(part.rotationShip);
-                        DVector3 half = part.boundsSizeShip * 0.5;
-                        int order = into.Count;
-                        if (relOut != null)
-                        {
-                            DVector3 projectedHalf = PartGeometry.ProjectedHalfExtents(worldRot, half);
-                            relOut.Add(new PartRelGeom
-                            {
-                                EntityPosition = entity.Position,
-                                Identity = false,
-                                CenterOffset = centerOffset,
-                                Half = half,
-                                ProjectedHalf = projectedHalf,
-                                WorldRot = worldRot,
-                                Order = order,
-                                Shape = part.shape,
-                            });
-                            into.Add(new PartAabb(center, half, worldRot, projectedHalf, order, part.shape));
-                        }
-                        else
-                        {
-                            into.Add(new PartAabb(center, half, worldRot, order, part.shape));
-                        }
-                    }
-                }
+                VoxelProbePairs++;
+                VoxelProbeStepSerial++;
+                if (VoxelProbeContacts.Count == 0)
+                    for (int i = 0; i < n; i++) VoxelProbeContacts.Add(sink[i]);
+                VoxelProbeLastContacts.Clear();
+                for (int i = 0; i < sink.Count; i++) VoxelProbeLastContacts.Add(sink[i]);
             }
-        }
-
-        /// <summary>本组可用 part 数（collidable、非 noCollide）；只数件，不做几何。</summary>
-        private static int CountUsableParts(SpaceEntityGroup group, SpaceGameComp spaceGame)
-        {
-            int count = 0;
-            foreach (int eid in group.GetEntityIds())
-            {
-                var entity = spaceGame.GetEntityById(eid);
-                if (entity == null || !entity.IsCollidable) continue;
-                var parts = CollectionsMarshal.AsSpan(entity.PartsList);   // 功能化 §2-A
-                for (int i = 0; i < parts.Length; i++)
-                {
-                    var part = parts[i];
-                    if (part != null && !part.noCollide) count++;
-                }
-            }
-            return count;
-        }
-
-        /// <summary>
-        /// Clip-aware part 收集：先用保守球（part 半尺寸对角）剔除明显在组 AABB 交集外的件，
-        /// 再只对候选件构造世界 AABB。Order 仍按**完整列表**的收集顺序编号，保证并列裁决逐位不变。
-        /// 球预筛是 AABB 相交的必要条件 ⇒ 不会漏掉任何真实 part 对。
-        /// </summary>
-        internal static void CollectPartAabbsInClip(SpaceEntityGroup group, DVector3 groupPos,
-            SpaceGameComp spaceGame, DVector3 clipMin, DVector3 clipMax, List<PartAabb> into)
-        {
-            into.Clear();
-            if (clipMin.x >= clipMax.x || clipMin.y >= clipMax.y || clipMin.z >= clipMax.z) return;
-
-            int fullOrder = 0;
-            foreach (int eid in group.GetEntityIds())
-            {
-                var entity = spaceGame.GetEntityById(eid);
-                if (entity == null || !entity.IsCollidable) continue;
-
-                DVector3 entityPos = groupPos + entity.Position;
-                DQuaternion entityRot = PartGeometry.EffectiveRotation(entity.Rotation);
-                AbsRotationMatrix(entityRot, out double a00, out double a01, out double a02,
-                    out double a10, out double a11, out double a12,
-                    out double a20, out double a21, out double a22);
-                var parts = CollectionsMarshal.AsSpan(entity.PartsList);   // 功能化 §2-A
-                for (int i = 0; i < parts.Length; i++)
-                {
-                    var part = parts[i];
-                    if (part == null || part.noCollide) continue;
-
-                    DVector3 half = part.boundsSizeShip * 0.5;
-                    DVector3 centerLocal = DVector3.Rotate(part.positionShip, entityRot);
-                    double cx = entityPos.x + centerLocal.x;
-                    double cy = entityPos.y + centerLocal.y;
-                    double cz = entityPos.z + centerLocal.z;
-                    double radius = half.magnitude;   // 保守球：覆盖任意 OBB 投影
-                    int order = fullOrder++;
-                    if (cx + radius < clipMin.x || cx - radius > clipMax.x
-                        || cy + radius < clipMin.y || cy - radius > clipMax.y
-                        || cz + radius < clipMin.z || cz - radius > clipMax.z)
-                        continue;
-
-                    if (PartGeometry.IsIdentityOrZero(part.rotationShip))
-                    {
-                        DVector3 rh = new(
-                            a00 * half.x + a01 * half.y + a02 * half.z,
-                            a10 * half.x + a11 * half.y + a12 * half.z,
-                            a20 * half.x + a21 * half.y + a22 * half.z);
-                        // 与完整收集同样的运算次序：entityPos + (centerLocal ∓ rh)
-                        DVector3 relMin = centerLocal - rh;
-                        DVector3 relMax = centerLocal + rh;
-                        into.Add(new PartAabb(entityPos + relMin, entityPos + relMax, order, part.shape));
-                    }
-                    else
-                    {
-                        DVector3 center = entityPos + centerLocal;
-                        DQuaternion worldRot = entityRot * PartGeometry.EffectiveRotation(part.rotationShip);
-                        DVector3 projectedHalf = PartGeometry.ProjectedHalfExtents(worldRot, half);
-                        into.Add(new PartAabb(center, half, worldRot, projectedHalf, order, part.shape));
-                    }
-                }
-            }
-        }
-
-        /// <summary>实体旋转矩阵的绝对值（OBB→AABB 投影用）：每实体只建一次，identity part 共用。</summary>
-        private static void AbsRotationMatrix(DQuaternion rotation,
-            out double a00, out double a01, out double a02,
-            out double a10, out double a11, out double a12,
-            out double a20, out double a21, out double a22)
-        {
-            PartGeometry.Axes(rotation, out DVector3 ax, out DVector3 ay, out DVector3 az);
-            a00 = System.Math.Abs(ax.x); a10 = System.Math.Abs(ax.y); a20 = System.Math.Abs(ax.z);
-            a01 = System.Math.Abs(ay.x); a11 = System.Math.Abs(ay.y); a21 = System.Math.Abs(ay.z);
-            a02 = System.Math.Abs(az.x); a12 = System.Math.Abs(az.y); a22 = System.Math.Abs(az.z);
-        }
-
-        /// <summary>nA×nB 超过此值改走 sweep-and-prune（32×32 起实测更快；再小排序开销不划算）。</summary>
-        private const long SweepAndPruneThreshold = 512;
-
-        /// <summary>窄相核心（纯函数，可单测/台架）：取最深重叠 part 对，返回最小穿透轴/深度/接触点。
-        /// 小规模走两两比较；超阈值走 sweep-and-prune。此重载自行求两组 union 的交集作裁剪盒（测试/台架用）；
-        /// 生产走带 clip 的重载（组级 AABB 已缓存，省一次 union 扫描）。</summary>
-        internal static bool TryFindDeepestPartPair(List<PartAabb> boxesA, List<PartAabb> boxesB,
-            out DVector3 normal, out double depth, out DVector3 contact,
-            bool forceNested = false, bool forceSweep = false, bool forceBvh = false)
-        {
-            if (!TryGetUnion(boxesA, out DVector3 aMin, out DVector3 aMax)
-                || !TryGetUnion(boxesB, out DVector3 bMin, out DVector3 bMax))
-            {
-                normal = DVector3.zero;
-                depth = 0.0;
-                contact = DVector3.zero;
-                return false;
-            }
-            DVector3 clipMin = DVector3.Max(aMin, bMin);
-            DVector3 clipMax = DVector3.Min(aMax, bMax);
-            return TryFindDeepestPartPair(boxesA, boxesB, clipMin, clipMax,
-                out normal, out depth, out contact, forceNested, forceSweep, forceBvh);
-        }
-
-        /// <summary>带裁剪盒的窄相核心：只考虑与 clip 盒有正重叠的 part（clip = 组 AABB 交集）。</summary>
-        internal static bool TryFindDeepestPartPair(List<PartAabb> boxesA, List<PartAabb> boxesB,
-            DVector3 clipMin, DVector3 clipMax,
-            out DVector3 normal, out double depth, out DVector3 contact,
-            bool forceNested = false, bool forceSweep = false, bool forceBvh = false)
-        {
-            normal = DVector3.zero;
-            depth = 0.0;
-            contact = DVector3.zero;
-            if (boxesA.Count == 0 || boxesB.Count == 0) return false;
-            if (clipMin.x >= clipMax.x || clipMin.y >= clipMax.y || clipMin.z >= clipMax.z) return false;
-
-            long product = (long)boxesA.Count * boxesB.Count;
-            if (forceNested)
-                return DeepestNested(boxesA, boxesB, clipMin, clipMax, out normal, out depth, out contact);
-            if (forceBvh)
-                return DeepestByBvh(boxesA, boxesB, clipMin, clipMax, out normal, out depth, out contact);
-            if (forceSweep)
-                return DeepestBySweepAndPrune(boxesA, boxesB, clipMin, clipMax,
-                    out normal, out depth, out contact);
-            if (product > SweepAndPruneThreshold)
-            {
-                // 不要用双指针 sorted sweep：区间包含（一个长区间跨多个短区间）时会漏对，
-                // 已在 SortedSweep_ContainmentCase_MatchesNested 复现。SAP 是穷举的。
-                return DeepestBySweepAndPrune(boxesA, boxesB, clipMin, clipMax,
-                    out normal, out depth, out contact);
-            }
-            return DeepestNested(boxesA, boxesB, clipMin, clipMax, out normal, out depth, out contact);
-        }
-
-        /// <summary>
-        /// **第二刀：收集多接触点**（最多 `maxContacts` 个；只保留穿透最深的一批）。
-        /// 一个 part 对贡献一个接触点（法线 A→B）；AABB 路径取重叠盒中心，OBB 路径用 SAT 接触点。
-        /// 这是流形来源，不改变调用方是否使用单接触路径；接线由生产层决定。
-        /// </summary>
-        internal static void CollectPartContacts(List<PartAabb> boxesA, List<PartAabb> boxesB,
-            DVector3 clipMin, DVector3 clipMax, List<CollisionContactPoint> into, int maxContacts = 8)
-            => CollectPartContacts(boxesA, boxesB, clipMin, clipMax, into, maxContacts, null, null);
-
-        /// <summary>
-        /// 带预过滤缓存的版本（生产热路径）：先用组交集裁剪盒把 part 缩到少量，
-        /// 再对缩后的列表做窄相。256 件长堆叠的接触收集从 O(256²) 降到 O(k²)（k=裁剪盒内 part 数）。
-        /// 预过滤语义与逐对 `OverlapsClip` 完全等价，只是把同一判断从 n² 次降到 n 次。
-        /// </summary>
-        internal static void CollectPartContacts(List<PartAabb> boxesA, List<PartAabb> boxesB,
-            DVector3 clipMin, DVector3 clipMax, List<CollisionContactPoint> into, int maxContacts,
-            List<PartAabb>? filterA, List<PartAabb>? filterB, bool forceNested = false)
-        {
-            if (into == null) return;
-            into.Clear();
-            if (maxContacts <= 0 || boxesA.Count == 0 || boxesB.Count == 0) return;
-            if (clipMin.x >= clipMax.x || clipMin.y >= clipMax.y || clipMin.z >= clipMax.z) return;
-
-            bool filtered = filterA != null && filterB != null;
-            if (filtered)
-            {
-                filterA!.Clear();
-                for (int i = 0; i < boxesA.Count; i++)
-                    if (OverlapsClip(boxesA[i], clipMin, clipMax)) filterA.Add(boxesA[i]);
-                filterB!.Clear();
-                for (int j = 0; j < boxesB.Count; j++)
-                    if (OverlapsClip(boxesB[j], clipMin, clipMax)) filterB.Add(boxesB[j]);
-                boxesA = filterA;
-                boxesB = filterB;
-                if (boxesA.Count == 0 || boxesB.Count == 0) return;
-            }
-
-            // 大列表走 SAP（穷举）。双指针 sorted sweep 在区间包含时会漏接触，
-            // 已在 SortedSweep_ContainmentCase_MatchesNested 复现；小列表保持嵌套。
-            if (!forceNested && (long)boxesA.Count * boxesB.Count > SweepAndPruneThreshold)
-            {
-                CollectContactsBySweepAndPrune(boxesA, boxesB, clipMin, clipMax, filtered, into, maxContacts);
-                return;
-            }
-
-            for (int i = 0; i < boxesA.Count; i++)
-            {
-                PartAabb aBox = boxesA[i];
-                if (!filtered && !OverlapsClip(aBox, clipMin, clipMax)) continue;
-                for (int j = 0; j < boxesB.Count; j++)
-                {
-                    PartAabb bBox = boxesB[j];
-                    if (!filtered && !OverlapsClip(bBox, clipMin, clipMax)) continue;
-                    if (TryPartContact(aBox, bBox, out var contact))
-                        AddContact(into, maxContacts, contact);
-                }
-            }
-        }
-
-        /// <summary>单对 part 接触（形状解析 → OBB SAT → AABB），返回穿透深度 > 0 的接触点。</summary>
-        private static bool TryPartContact(in PartAabb aBox, in PartAabb bBox,
-            out CollisionContactPoint contact)
-        {
-            contact = default;
-            DVector3 normal = DVector3.zero;
-            double depth = 0.0;
-            DVector3 point = DVector3.zero;
-            bool handled = false;
-            bool specialShape = aBox.Shape != InertiaTensor.Shape.Box
-                || bBox.Shape != InertiaTensor.Shape.Box;
-            if (specialShape)
-                handled = TryShapeContact(aBox, bBox, out normal, out depth, out point);
-
-            if (!handled && (aBox.UseObb || bBox.UseObb))
-            {
-                // 2026-10-21：与 `ConsiderPartPair` 同一层前置排除（投影 AABB 是 OBB 的保守包围，
-                // 不相交 ⇒ SAT 必 false）。接触收集同样按扫掠轴出候选，接触帧上这一步省得更多。
-                if (!AabbOverlap(aBox.Min, aBox.Max, bBox.Min, bBox.Max, out _, out _, out _))
-                {
-                    if (PerfProbe.CollisionStagesEnabled) PerfProbe.ColObbAabbRejects++;
-                    return false;
-                }
-                if (PerfProbe.CollisionStagesEnabled) PerfProbe.ColObbSatCalls++;
-                if (!PartGeometry.ObbObbSat(aBox.Center, aBox.Half, aBox.Rotation,
-                        bBox.Center, bBox.Half, bBox.Rotation,
-                        out normal, out depth, out point))
-                    return false;
-            }
-            else if (!handled)
-            {
-                if (!AabbOverlap(aBox.Min, aBox.Max, bBox.Min, bBox.Max,
-                        out double ox, out double oy, out double oz))
-                    return false;
-                depth = Math.Min(ox, Math.Min(oy, oz));
-                normal = MinPenetrationAxis(ox, oy, oz, aBox.Center, bBox.Center, out _);
-                DVector3 oMin = DVector3.Max(aBox.Min, bBox.Min);
-                DVector3 oMax = DVector3.Min(aBox.Max, bBox.Max);
-                point = (oMin + oMax) * 0.5;
-            }
-
-            if (!(depth > 0.0)) return false;
-            contact = new CollisionContactPoint { Point = point, Normal = normal, Penetration = depth };
+            if (count) VoxelHandledCount++;
             return true;
         }
 
-        /// <summary>接触点入表：满后只保留更深的；同深度不替换（确定性）。</summary>
-        private static void AddContact(List<CollisionContactPoint> into, int maxContacts,
-            in CollisionContactPoint contact)
+        /// <summary>验收专用入口：把私有分派暴露给游戏内一键验收（不产生物理响应，不计数）。</summary>
+        internal static bool TryCollectVoxelContactsForAcceptance(SpaceEntityGroup a, SpaceEntityGroup b,
+            DVector3 pa, DVector3 pb, List<CollisionContactPoint> sink)
+            => TryCollectVoxelContacts(a, b, pa, pb, sink, count: false);
+
+        /// <summary>验收专用入口：体素×单盒（无网格船 part box）接管，不产生物理响应。</summary>
+        internal static bool TryCollectVoxelBoxContactsForAcceptance(SpaceEntityGroup a, SpaceEntityGroup b,
+            DVector3 pa, DVector3 pb, SpaceGameComp spaceGame, List<CollisionContactPoint> sink)
+            => TryCollectVoxelBoxContacts(a, b, pa, pb, spaceGame, sink, count: false);
+
+        private const int MaxMixedParts = 512;
+        private const double MaxMixedPartHalfExtent = 64.0;
+        private const long MaxMixedTotalCells = 2_000_000;
+
+        /// <summary>
+        /// 混合窄相（2026-11-29，授权件《体素盒窄相接线》）：体素宿主 × 无网格船的 part box。
+        /// 对无网格船的每个 part 调 `VoxelGridBoxQuery`（网格 × 单盒，15 轴 SAT），
+        /// 输出在网格局部系 ⇒ 变换到世界；体素侧是 B 时翻转法线保持 A→B。
+        /// 返回 true = 已接管（零接触也算，调用方 continue）；false = 护栏/无网格，
+        /// 调用方退回组 AABB。
+        /// </summary>
+        private static bool TryCollectVoxelBoxContacts(SpaceEntityGroup a, SpaceEntityGroup b,
+            DVector3 pa, DVector3 pb, SpaceGameComp spaceGame, List<CollisionContactPoint> sink, bool count = true)
         {
-            if (into.Count < maxContacts)
+            bool hasGridA = HasVoxelGrid(a);
+            bool hasGridB = HasVoxelGrid(b);
+            if (hasGridA == hasGridB) return false;   // 双方都有/都没有：不归本路径
+            if (spaceGame == null) return false;
+
+            var voxelGroup = hasGridA ? a : b;
+            var boxGroup = hasGridA ? b : a;
+            var voxelPos = hasGridA ? pa : pb;
+            var boxPos = hasGridA ? pb : pa;
+            var voxelPart = VoxelPartRegistry.Get(voxelGroup.GroupId);
+            var grid = voxelPart?.Grid;
+            if (grid == null) return false;
+
+            var voxelRot = voxelGroup.CurrentOrbit.rotation;
+            var gridPos = voxelPos + DVector3.Rotate(voxelPart.LocalOffset, voxelRot);
+
+            sink.Clear();
+            Span<CollisionContactPoint> buf = stackalloc CollisionContactPoint[VoxelBoxCollision.MaxContacts];
+            Span<CollisionContactPoint> best = stackalloc CollisionContactPoint[VoxelBoxCollision.MaxContacts];
+            int bestCount = 0;
+            int partCount = 0;
+            long estimatedCells = 0;
+
+            foreach (int eid in boxGroup.GetEntityIds())
             {
-                into.Add(contact);
+                var entity = spaceGame.GetEntityById(eid);
+                if (entity == null || !entity.IsCollidable || entity.Parts == null) continue;
+                var entityRot = PartGeometry.EffectiveRotation(entity.Rotation);
+
+                for (int i = 0; i < entity.Parts.Count; i++)
+                {
+                    var part = entity.Parts[i];
+                    if (part == null || part.noCollide) continue;
+                    partCount++;
+                    if (partCount > MaxMixedParts) return false;
+
+                    var half = new DVector3(
+                        Math.Abs(part.boundsSizeShip.x) * 0.5,
+                        Math.Abs(part.boundsSizeShip.y) * 0.5,
+                        Math.Abs(part.boundsSizeShip.z) * 0.5);
+                    if (half.magnitude > MaxMixedPartHalfExtent) return false;
+
+                    // 粗估扫描格数：大件/多件直接回组盒，避免一格一格的 SAT 爆掉物理步。
+                    estimatedCells += (long)((2.0 * half.x + 2.0) * (2.0 * half.y + 2.0) * (2.0 * half.z + 2.0));
+                    if (estimatedCells > MaxMixedTotalCells) return false;
+
+                    var partRot = PartGeometry.EffectiveRotation(part.rotationShip);
+                    // 2026-11-29：盒中心 = 零件世界位（唯一收口）；姿态仍用"实体绝对姿态 × 件姿态"。
+                    var boxCenter = PartWorld.PartWorldPos(boxPos,
+                        PartGeometry.EffectiveRotation(boxGroup.CurrentOrbit.rotation), entity, part);
+                    var boxRot = entityRot * partRot;
+
+                    int n = VoxelGridBoxQuery.Resolve(grid, gridPos, voxelRot,
+                        boxCenter, boxRot, half, buf);
+                    if (n <= 0) continue;
+
+                    // 每个 part 取最深接触；整对保留最深 8 个（与 VoxelBoxCollision.MaxContacts 同口径）。
+                    int deepest = 0;
+                    for (int k = 1; k < n; k++)
+                        if (buf[k].Penetration > buf[deepest].Penetration) deepest = k;
+
+                    var c = buf[deepest];
+                    // VoxelGridBoxQuery 的 Point = cellCenter + n*0.5，n 是 box→grid；
+                    // 减 n 把点从“背面”移到朝向 box 的那一面，再变换到世界。
+                    c.Point = c.Point - c.Normal;
+                    c.Point = gridPos + DVector3.Rotate(c.Point, voxelRot);
+                    c.Normal = DVector3.Rotate(c.Normal, voxelRot);
+                    // 原始法线是 box→grid（B→A）；体素侧是 A 时要翻成 A→B。
+                    if (hasGridA) c.Normal = -c.Normal;
+                    InsertTopContact(best, ref bestCount, c);
+                }
+            }
+
+            for (int i = 0; i < bestCount; i++) sink.Add(best[i]);
+            if (count) VoxelBoxHandledCount++;
+            return true;
+        }
+
+        private static void InsertTopContact(Span<CollisionContactPoint> best, ref int count, in CollisionContactPoint c)
+        {
+            if (count < best.Length)
+            {
+                best[count++] = c;
                 return;
             }
-
-            int minIndex = 0;
-            double minDepth = into[0].Penetration;
-            for (int k = 1; k < into.Count; k++)
-            {
-                if (into[k].Penetration < minDepth)
-                {
-                    minDepth = into[k].Penetration;
-                    minIndex = k;
-                }
-            }
-            if (contact.Penetration > minDepth)
-                into[minIndex] = contact;
+            int worst = 0;
+            for (int i = 1; i < count; i++)
+                if (best[i].Penetration < best[worst].Penetration) worst = i;
+            if (c.Penetration > best[worst].Penetration) best[worst] = c;
         }
 
-        /// <summary>接触收集的 SAP 版（与 `DeepestBySweepAndPrune` 同一事件序）：只在 X/Y/Z 中跨距最大的轴扫掠，
-        /// 活跃集内配对；`filtered=true` 时列表已按裁剪盒过滤，不再逐对做裁剪检查。</summary>
-        private static void CollectContactsBySweepAndPrune(List<PartAabb> boxesA, List<PartAabb> boxesB,
-            DVector3 clipMin, DVector3 clipMax, bool filtered,
-            List<CollisionContactPoint> into, int maxContacts)
+        /// <summary>
+        /// **2b：单 Mappart 船的船-船精确体素**（2026-11-30）。任一方是“有块的单 Mappart 船”且双方宿主就绪
+        /// ⇒ 用体素×体素（地图块 × 对方 parts 盒网格）接管；否则返回 false 走原 part 窄相。
+        /// 多 part 船里的 Mappart 不在此列（仍是外 box）。
+        /// </summary>
+        private static bool TryCollectMapHullContacts(SpaceEntityGroup a, SpaceEntityGroup b,
+            DVector3 pa, DVector3 pb, SpaceGameComp? spaceGame, List<CollisionContactPoint> sink)
         {
-            int nA = boxesA.Count;
-            int nB = boxesB.Count;
-            int axis = PickSweepAxis(boxesA, boxesB);
-            SapEvent[] events = ArrayPool<SapEvent>.Shared.Rent(2 * (nA + nB));
-            int[] activeA = ArrayPool<int>.Shared.Rent(nA);
-            int[] activeB = ArrayPool<int>.Shared.Rent(nB);
-            int[] posA = ArrayPool<int>.Shared.Rent(nA);
-            int[] posB = ArrayPool<int>.Shared.Rent(nB);
-            // SAP 只负责找“轴重叠”的候选；接触按 (A.Order,B.Order) 顺序结算，
-            // 才能与嵌套穷举的接触列表逐位一致（事件序不是嵌套序）。
-            long pairCapacityLong = (long)nA * nB;
-            int pairCapacity = pairCapacityLong > int.MaxValue ? int.MaxValue : (int)pairCapacityLong;
-            if (pairCapacity < 1) pairCapacity = 1;
-            long[] pairKeys = ArrayPool<long>.Shared.Rent(pairCapacity);
-            long[] pairIds = ArrayPool<long>.Shared.Rent(pairCapacity);
-            int pairCount = 0;
-            try
-            {
-                int e = 0;
-                for (int i = 0; i < nA; i++)
-                {
-                    if (!filtered && !OverlapsClip(boxesA[i], clipMin, clipMax)) continue;
-                    events[e++] = new SapEvent(AxisMin(boxesA[i], axis), true, false, i);
-                    events[e++] = new SapEvent(AxisMax(boxesA[i], axis), false, false, i);
-                }
-                for (int j = 0; j < nB; j++)
-                {
-                    if (!filtered && !OverlapsClip(boxesB[j], clipMin, clipMax)) continue;
-                    events[e++] = new SapEvent(AxisMin(boxesB[j], axis), true, true, j);
-                    events[e++] = new SapEvent(AxisMax(boxesB[j], axis), false, true, j);
-                }
-                if (e == 0) return;
-                Array.Sort(events, 0, e, SapEventComparer.Instance);
-
-                Array.Fill(posA, -1, 0, nA);
-                Array.Fill(posB, -1, 0, nB);
-                int countA = 0, countB = 0;
-
-                for (int k = 0; k < e; k++)
-                {
-                    SapEvent ev = events[k];
-                    if (ev.IsStart)
-                    {
-                        if (!ev.IsB)
-                        {
-                            int i = ev.Index;
-                            for (int q = 0; q < countB; q++)
-                            {
-                                int j = activeB[q];
-                                if (pairCount >= pairCapacity) continue;
-                                pairKeys[pairCount] = ((long)boxesA[i].Order << 32) | (uint)boxesB[j].Order;
-                                pairIds[pairCount] = ((long)i << 32) | (uint)j;
-                                pairCount++;
-                            }
-                            posA[i] = countA;
-                            activeA[countA++] = i;
-                        }
-                        else
-                        {
-                            int j = ev.Index;
-                            for (int q = 0; q < countA; q++)
-                            {
-                                int i = activeA[q];
-                                if (pairCount >= pairCapacity) continue;
-                                pairKeys[pairCount] = ((long)boxesA[i].Order << 32) | (uint)boxesB[j].Order;
-                                pairIds[pairCount] = ((long)i << 32) | (uint)j;
-                                pairCount++;
-                            }
-                            posB[j] = countB;
-                            activeB[countB++] = j;
-                        }
-                    }
-                    else if (!ev.IsB)
-                    {
-                        int p = posA[ev.Index];
-                        if (p < 0) continue;
-                        int last = activeA[--countA];
-                        activeA[p] = last;
-                        posA[last] = p;
-                        posA[ev.Index] = -1;
-                    }
-                    else
-                    {
-                        int p = posB[ev.Index];
-                        if (p < 0) continue;
-                        int last = activeB[--countB];
-                        activeB[p] = last;
-                        posB[last] = p;
-                        posB[ev.Index] = -1;
-                    }
-                }
-
-                // 候选按 (A.Order,B.Order) 排序后再结算接触 ⇒ 与嵌套穷举同序。
-                Array.Sort(pairKeys, pairIds, 0, pairCount);
-                for (int p = 0; p < pairCount; p++)
-                {
-                    int i = (int)(pairIds[p] >> 32);
-                    int j = (int)(pairIds[p] & 0xFFFFFFFF);
-                    if (TryPartContact(boxesA[i], boxesB[j], out var contact))
-                        AddContact(into, maxContacts, contact);
-                }
-            }
-            finally
-            {
-                ArrayPool<SapEvent>.Shared.Return(events);
-                ArrayPool<int>.Shared.Return(activeA);
-                ArrayPool<int>.Shared.Return(activeB);
-                ArrayPool<int>.Shared.Return(posA);
-                ArrayPool<int>.Shared.Return(posB);
-                ArrayPool<long>.Shared.Return(pairKeys);
-                ArrayPool<long>.Shared.Return(pairIds);
-            }
+            if (!VoxelShipSource.IsMapHullGroup(a, spaceGame) && !VoxelShipSource.IsMapHullGroup(b, spaceGame))
+                return false;
+            // 宿主还没就绪（pending/退化）：退回 part 窄相（Mappart 用外 box，保守，不产生假空当）。
+            if (!HasVoxelGrid(a) || !HasVoxelGrid(b)) return false;
+            return TryCollectVoxelContacts(a, b, pa, pb, sink, count: false);
         }
 
-        /// <summary>形状解析接触：Sphere/Sphere、Sphere/Box、Cylinder(胶囊近似)/Cylinder/Box/Sphere。
-        /// 圆柱按胶囊（轴 = 局部 Z）近似；没有形状分支的组合由调用方回退 OBB。</summary>
-        private static bool TryShapeContact(in PartAabb a, in PartAabb b,
-            out DVector3 normal, out double depth, out DVector3 point)
+        /// <summary>投影重取：双方网格 → 体素盒；混合 → 体素×单盒；否则 false。</summary>
+        private bool TryCollectAnyContacts(SpaceEntityGroup a, SpaceEntityGroup b,
+            DVector3 pa, DVector3 pb, List<CollisionContactPoint> sink)
         {
-            bool aSphere = a.Shape == InertiaTensor.Shape.Sphere;
-            bool bSphere = b.Shape == InertiaTensor.Shape.Sphere;
-            bool aCyl = a.Shape == InertiaTensor.Shape.Cylinder;
-            bool bCyl = b.Shape == InertiaTensor.Shape.Cylinder;
-
-            if (aSphere && bSphere)
-                return SphereSphere(a, b, out normal, out depth, out point);
-            if (aSphere && bCyl)
-                return SphereCapsule(a, b, out normal, out depth, out point);
-            if (aCyl && bSphere)
-            {
-                if (!SphereCapsule(b, a, out normal, out depth, out point)) return false;
-                normal = -normal;
-                return true;
-            }
-            if (aCyl && bCyl)
-                return CapsuleCapsule(a, b, out normal, out depth, out point);
-            if (aCyl)
-                return CapsuleBox(a, b, out normal, out depth, out point);
-            if (bCyl)
-            {
-                if (!CapsuleBox(b, a, out normal, out depth, out point)) return false;
-                normal = -normal;
-                return true;
-            }
-            if (aSphere)
-                return SphereBox(a, b, out normal, out depth, out point);
-            if (bSphere)
-            {
-                if (!SphereBox(b, a, out normal, out depth, out point)) return false;
-                normal = -normal;
-                return true;
-            }
-
-            normal = DVector3.zero;
-            depth = 0.0;
-            point = DVector3.zero;
+            bool hasGridA = HasVoxelGrid(a);
+            bool hasGridB = HasVoxelGrid(b);
+            if (hasGridA && hasGridB)
+                return TryCollectVoxelContacts(a, b, pa, pb, sink, count: false);
+            if (hasGridA || hasGridB)
+                return TryCollectVoxelBoxContacts(a, b, pa, pb, GetSpaceGameComp(), sink, count: false);
             return false;
         }
 
-        private static double SphereRadius(in PartAabb box)
-            => Math.Min(box.Half.x, Math.Min(box.Half.y, box.Half.z));
+        /// <summary>该组是否有体素网格（无副作用）。</summary>
+        private static bool HasVoxelGrid(SpaceEntityGroup group)
+            => VoxelPartRegistry.Get(group.GroupId)?.Grid != null;
 
-        private static bool SphereSphere(in PartAabb a, in PartAabb b,
-            out DVector3 normal, out double depth, out DVector3 point)
-        {
-            double ra = SphereRadius(a), rb = SphereRadius(b);
-            DVector3 delta = b.Center - a.Center;
-            double dist = delta.magnitude;
-            normal = dist > 1e-12 ? delta / dist : DVector3.right;
-            depth = ra + rb - dist;
-            point = a.Center + normal * ra;
-            return depth > 0.0;
-        }
-
-        private static bool SphereBox(in PartAabb sphere, in PartAabb box,
-            out DVector3 normal, out double depth, out DVector3 point)
-        {
-            double r = SphereRadius(sphere);
-            DQuaternion inv = DQuaternion.Inverse(box.Rotation);
-            DVector3 local = DVector3.Rotate(sphere.Center - box.Center, inv);
-            DVector3 closest = new(
-                Math.Max(-box.Half.x, Math.Min(box.Half.x, local.x)),
-                Math.Max(-box.Half.y, Math.Min(box.Half.y, local.y)),
-                Math.Max(-box.Half.z, Math.Min(box.Half.z, local.z)));
-            DVector3 diff = local - closest;
-            double dist2 = diff.sqrMagnitude;
-
-            if (dist2 > 1e-18)
-            {
-                if (dist2 > r * r)
-                {
-                    normal = DVector3.zero; depth = 0.0; point = DVector3.zero;
-                    return false;
-                }
-                double dist = Math.Sqrt(dist2);
-                normal = DVector3.Rotate(-diff / dist, box.Rotation);   // sphere → box
-                depth = r - dist;
-                point = box.Center + DVector3.Rotate(closest, box.Rotation);
-                return depth > 0.0;
-            }
-
-            // 球心在盒内：取最近面外法线，normal = 反向（sphere → box），把球沿外法线推出。
-            double dx = box.Half.x - Math.Abs(local.x);
-            double dy = box.Half.y - Math.Abs(local.y);
-            double dz = box.Half.z - Math.Abs(local.z);
-            DVector3 outward;
-            if (dx <= dy && dx <= dz) outward = new DVector3(local.x >= 0 ? 1 : -1, 0, 0);
-            else if (dy <= dz) outward = new DVector3(0, local.y >= 0 ? 1 : -1, 0);
-            else outward = new DVector3(0, 0, local.z >= 0 ? 1 : -1);
-
-            DVector3 face = new(
-                local.x + outward.x * dx,
-                local.y + outward.y * dy,
-                local.z + outward.z * dz);
-            normal = DVector3.Rotate(-outward, box.Rotation);
-            depth = r + Math.Min(dx, Math.Min(dy, dz));
-            point = box.Center + DVector3.Rotate(face, box.Rotation);
-            return depth > 0.0;
-        }
-
-        private static bool SphereCapsule(in PartAabb sphere, in PartAabb capsule,
-            out DVector3 normal, out double depth, out DVector3 point)
-        {
-            double rs = SphereRadius(sphere);
-            if (!CapsuleSegment(capsule, out DVector3 p0, out DVector3 p1, out double rc))
-            {
-                normal = DVector3.zero; depth = 0.0; point = DVector3.zero;
-                return false;
-            }
-
-            ClosestSegments(p0, p1, sphere.Center, sphere.Center, out DVector3 closest, out _);
-            DVector3 delta = closest - sphere.Center;
-            double dist = delta.magnitude;
-            normal = dist > 1e-12 ? delta / dist : DVector3.right;
-            depth = rs + rc - dist;
-            point = sphere.Center + normal * rs;
-            return depth > 0.0;
-        }
-
-        private static bool CapsuleCapsule(in PartAabb a, in PartAabb b,
-            out DVector3 normal, out double depth, out DVector3 point)
-        {
-            if (!CapsuleSegment(a, out DVector3 ap0, out DVector3 ap1, out double ra)
-                || !CapsuleSegment(b, out DVector3 bp0, out DVector3 bp1, out double rb))
-            {
-                normal = DVector3.zero; depth = 0.0; point = DVector3.zero;
-                return false;
-            }
-
-            ClosestSegments(ap0, ap1, bp0, bp1, out DVector3 ca, out DVector3 cb);
-            DVector3 delta = cb - ca;
-            double dist = delta.magnitude;
-            normal = dist > 1e-12 ? delta / dist : DVector3.right;
-            depth = ra + rb - dist;
-            point = ca + normal * ra;
-            return depth > 0.0;
-        }
-
-        /// <summary>Cylinder → 胶囊近似：**轴 = part 局部 Z**（2026-10-29 从 Y 改过来，与
-        /// `InertiaTensor.PartSelfInertia` / `PartShapeMeshes` 同口径），半径 = min(half.x, half.y)。</summary>
-        private static bool CapsuleSegment(in PartAabb box, out DVector3 p0, out DVector3 p1, out double radius)
-        {
-            radius = Math.Min(box.Half.x, box.Half.y);
-            p0 = p1 = box.Center;
-            if (!(radius > 0.0)) return false;
-            DVector3 axis = DVector3.Rotate(DVector3.forward, box.Rotation);
-            double halfLen = Math.Max(0.0, box.Half.z - radius);
-            p0 = box.Center - axis * halfLen;
-            p1 = box.Center + axis * halfLen;
-            return true;
-        }
-
-        /// <summary>Cylinder(胶囊) vs Box：沿胶囊轴取 5 个球心，对盒取最近点，取最深接触。
-        /// 是解析近似（不是精确圆柱面），但比整件 OBB 更贴近圆柱外形。</summary>
-        private static bool CapsuleBox(in PartAabb capsule, in PartAabb box,
-            out DVector3 normal, out double depth, out DVector3 point)
+        /// <summary>盒流形最深接触 → 组级 `nDir/contactPoint`（盒法线已是 A→B；并列取先出现者）。</summary>
+        internal static bool TryTakeDeepestContact(List<CollisionContactPoint> contacts,
+            out DVector3 normal, out DVector3 point)
         {
             normal = DVector3.zero;
-            depth = 0.0;
             point = DVector3.zero;
-            if (!CapsuleSegment(capsule, out DVector3 p0, out DVector3 p1, out double r))
-                return false;
-
-            bool found = false;
-            double best = 0.0;
-            DVector3 bestN = DVector3.zero, bestP = DVector3.zero;
-            const int samples = 5;
-            for (int i = 0; i < samples; i++)
-            {
-                double u = samples == 1 ? 0.0 : i / (double)(samples - 1);
-                DVector3 c = p0 + (p1 - p0) * u;
-                var sphere = new PartAabb(c, new DVector3(r, r, r), DQuaternion.identity, 0,
-                    InertiaTensor.Shape.Sphere);
-                if (!SphereBox(sphere, box, out DVector3 n, out double d, out DVector3 p))
-                    continue;
-                if (!found || d > best)
-                {
-                    found = true;
-                    best = d;
-                    bestN = n;
-                    bestP = p;
-                }
-            }
-
-            if (!found) return false;
-            normal = bestN;
-            depth = best;
-            point = bestP;
+            if (contacts == null || contacts.Count == 0) return false;
+            int best = 0;
+            for (int i = 1; i < contacts.Count; i++)
+                if (contacts[i].Penetration > contacts[best].Penetration) best = i;
+            normal = contacts[best].Normal;
+            point = contacts[best].Point;
             return true;
         }
 
-        /// <summary>两个线段最近点（Ericson）；退化线段自然退化为点。</summary>
-        private static void ClosestSegments(DVector3 p1, DVector3 q1, DVector3 p2, DVector3 q2,
-            out DVector3 c1, out DVector3 c2)
+        /// <summary>船-船碰撞分派结果（P1：旧窄相退场后只剩这三条路）。</summary>
+        internal enum ShipCollisionPath
         {
-            DVector3 d1 = q1 - p1;
-            DVector3 d2 = q2 - p2;
-            DVector3 r = p1 - p2;
-            double a = DVector3.Dot(d1, d1);
-            double e = DVector3.Dot(d2, d2);
-            double f = DVector3.Dot(d2, r);
-            const double eps = 1e-12;
-            double s, t;
-
-            if (a <= eps && e <= eps)
-            {
-                s = t = 0.0;
-            }
-            else if (a <= eps)
-            {
-                s = 0.0;
-                t = Clamp01(f / e);
-            }
-            else
-            {
-                double c = DVector3.Dot(d1, r);
-                if (e <= eps)
-                {
-                    t = 0.0;
-                    s = Clamp01(-c / a);
-                }
-                else
-                {
-                    double b = DVector3.Dot(d1, d2);
-                    double denom = a * e - b * b;
-                    s = denom > eps ? Clamp01((b * f - c * e) / denom) : 0.0;
-                    t = (b * s + f) / e;
-                    if (t < 0.0) { t = 0.0; s = Clamp01(-c / a); }
-                    else if (t > 1.0) { t = 1.0; s = Clamp01((b - c) / a); }
-                }
-            }
-
-            c1 = p1 + d1 * s;
-            c2 = p2 + d2 * t;
+            Voxel,
+            VoxelBox,
+            PendingHost,
+            NoGridGroupFallback,
         }
 
-        private static double Clamp01(double v) => v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
-
-        private static bool TryGetUnion(List<PartAabb> boxes, out DVector3 min, out DVector3 max)
+        /// <summary>
+        /// 纯分派判定（headless 可测）：双方都有网格 ⇒ 体素；任一方有网格 ⇒ 体素×单盒；
+        /// 双方都无网格且宿主未就绪 ⇒ 本步跳过；其余（永久无网格）⇒ 组盒回退。
+        /// 顺序必须与生产一致：网格判定优先于 pending。
+        /// </summary>
+        internal static ShipCollisionPath ClassifyShipCollisionPath(
+            bool hasGridA, bool hasGridB, bool pendingA, bool pendingB)
         {
-            if (boxes.Count == 0)
-            {
-                min = max = DVector3.zero;
+            if (hasGridA && hasGridB) return ShipCollisionPath.Voxel;
+            if (hasGridA || hasGridB) return ShipCollisionPath.VoxelBox;
+            if (pendingA || pendingB) return ShipCollisionPath.PendingHost;
+            return ShipCollisionPath.NoGridGroupFallback;
+        }
+
+        /// <summary>
+        /// 组盒回退接触（headless 可测）：当前盒必须重叠；法线取 `MinPenetrationAxis`（组心符号），
+        /// 接触点取重叠盒中心。与 `CheckShipCollisions` 的 no-grid 分支同一算式/次序。
+        /// </summary>
+        internal static bool TryBuildGroupFallbackContact(
+            DVector3 curAMin, DVector3 curAMax, DVector3 curBMin, DVector3 curBMax,
+            DVector3 pa, DVector3 pb,
+            out DVector3 normal, out DVector3 point, out double depth)
+        {
+            normal = DVector3.zero;
+            point = DVector3.zero;
+            depth = 0.0;
+            if (!AabbOverlap(curAMin, curAMax, curBMin, curBMax, out double ox, out double oy, out double oz))
                 return false;
-            }
-            min = boxes[0].Min;
-            max = boxes[0].Max;
-            for (int i = 1; i < boxes.Count; i++)
-            {
-                min = DVector3.Min(min, boxes[i].Min);
-                max = DVector3.Max(max, boxes[i].Max);
-            }
+            depth = Math.Min(ox, Math.Min(oy, oz));
+            normal = MinPenetrationAxis(ox, oy, oz, pa, pb, out _);
+            DVector3 oMin = DVector3.Max(curAMin, curBMin);
+            DVector3 oMax = DVector3.Min(curAMax, curBMax);
+            point = (oMin + oMax) * 0.5;
             return true;
-        }
-
-        /// <summary>part 盒与裁剪盒是否有正重叠（交集外的 part 不可能参与任何 part 对重叠）。</summary>
-        private static bool OverlapsClip(in PartAabb box, in DVector3 clipMin, in DVector3 clipMax)
-            => box.Max.x > clipMin.x && box.Min.x < clipMax.x
-            && box.Max.y > clipMin.y && box.Min.y < clipMax.y
-            && box.Max.z > clipMin.z && box.Min.z < clipMax.z;
-
-        private static bool DeepestNested(List<PartAabb> boxesA, List<PartAabb> boxesB,
-            DVector3 clipMin, DVector3 clipMax,
-            out DVector3 normal, out double depth, out DVector3 contact)
-        {
-            normal = DVector3.zero;
-            depth = 0.0;
-            contact = DVector3.zero;
-            double best = 0.0;
-            int bestA = int.MaxValue, bestB = int.MaxValue;
-
-            for (int i = 0; i < boxesA.Count; i++)
-            {
-                PartAabb aBox = boxesA[i];
-                if (!OverlapsClip(aBox, clipMin, clipMax)) continue;
-                for (int j = 0; j < boxesB.Count; j++)
-                {
-                    PartAabb bBox = boxesB[j];
-                    if (!OverlapsClip(bBox, clipMin, clipMax)) continue;
-                    ConsiderPartPair(aBox, bBox, ref best, ref bestA, ref bestB,
-                        ref normal, ref depth, ref contact);
-                }
-            }
-            return best > 0.0;
-        }
-
-        /// <summary>X 轴 sweep-and-prune：按 Min.X 排序起止事件，活跃集内配对（只对 X 重叠的对验 Y/Z）。
-        /// 事件/活跃下标数组走 ArrayPool ⇒ 每对零 GC。并列深度按 (A.Order,B.Order) 取最小，
-        /// 与嵌套循环的 A 主序/B 次序结果逐位一致。</summary>
-        private static bool DeepestBySweepAndPrune(List<PartAabb> boxesA, List<PartAabb> boxesB,
-            DVector3 clipMin, DVector3 clipMax,
-            out DVector3 normal, out double depth, out DVector3 contact)
-        {
-            normal = DVector3.zero;
-            depth = 0.0;
-            contact = DVector3.zero;
-            double best = 0.0;
-            int bestA = int.MaxValue, bestB = int.MaxValue;
-
-            int nA = boxesA.Count;
-            int nB = boxesB.Count;
-            int axis = PickSweepAxis(boxesA, boxesB);
-            int maxEvents = 2 * (nA + nB);
-            SapEvent[] events = ArrayPool<SapEvent>.Shared.Rent(maxEvents);
-            int[] activeA = ArrayPool<int>.Shared.Rent(nA);
-            int[] activeB = ArrayPool<int>.Shared.Rent(nB);
-            int[] posA = ArrayPool<int>.Shared.Rent(nA);
-            int[] posB = ArrayPool<int>.Shared.Rent(nB);
-            // 2026-10-21：SAP 段单独计时 + 候选计数（候选 = 扫掠轴区间重叠、但另外两轴还没验的对）。
-            long sapClock = PerfProbe.CollisionStageStart();
-            int sapCandidates = 0;
-            try
-            {
-                int e = 0;
-                for (int i = 0; i < nA; i++)
-                {
-                    PartAabb aBox = boxesA[i];
-                    if (!OverlapsClip(aBox, clipMin, clipMax)) continue;
-                    events[e++] = new SapEvent(AxisMin(aBox, axis), true, false, i);
-                    events[e++] = new SapEvent(AxisMax(aBox, axis), false, false, i);
-                }
-                for (int j = 0; j < nB; j++)
-                {
-                    PartAabb bBox = boxesB[j];
-                    if (!OverlapsClip(bBox, clipMin, clipMax)) continue;
-                    events[e++] = new SapEvent(AxisMin(bBox, axis), true, true, j);
-                    events[e++] = new SapEvent(AxisMax(bBox, axis), false, true, j);
-                }
-                if (e == 0) return false;
-                Array.Sort(events, 0, e, SapEventComparer.Instance);
-
-                Array.Fill(posA, -1, 0, nA);
-                Array.Fill(posB, -1, 0, nB);
-                int countA = 0, countB = 0;
-
-                for (int k = 0; k < e; k++)
-                {
-                    SapEvent ev = events[k];
-                    if (ev.IsStart)
-                    {
-                        if (!ev.IsB)
-                        {
-                            PartAabb aBox = boxesA[ev.Index];
-                            for (int q = 0; q < countB; q++)
-                            {
-                                ConsiderPartPair(aBox, boxesB[activeB[q]], ref best, ref bestA, ref bestB,
-                                    ref normal, ref depth, ref contact);
-                                if (PerfProbe.CollisionStagesEnabled) sapCandidates++;
-                            }
-                            posA[ev.Index] = countA;
-                            activeA[countA++] = ev.Index;
-                        }
-                        else
-                        {
-                            PartAabb bBox = boxesB[ev.Index];
-                            for (int q = 0; q < countA; q++)
-                            {
-                                ConsiderPartPair(boxesA[activeA[q]], bBox, ref best, ref bestA, ref bestB,
-                                    ref normal, ref depth, ref contact);
-                                if (PerfProbe.CollisionStagesEnabled) sapCandidates++;
-                            }
-                            posB[ev.Index] = countB;
-                            activeB[countB++] = ev.Index;
-                        }
-                    }
-                    else if (!ev.IsB)
-                    {
-                        int p = posA[ev.Index];
-                        if (p < 0) continue;
-                        int last = activeA[--countA];
-                        activeA[p] = last;
-                        posA[last] = p;
-                        posA[ev.Index] = -1;
-                    }
-                    else
-                    {
-                        int p = posB[ev.Index];
-                        if (p < 0) continue;
-                        int last = activeB[--countB];
-                        activeB[p] = last;
-                        posB[last] = p;
-                        posB[ev.Index] = -1;
-                    }
-                }
-            }
-            finally
-            {
-                ArrayPool<SapEvent>.Shared.Return(events);
-                ArrayPool<int>.Shared.Return(activeA);
-                ArrayPool<int>.Shared.Return(activeB);
-                ArrayPool<int>.Shared.Return(posA);
-                ArrayPool<int>.Shared.Return(posB);
-                PerfProbe.NoteSapPairs(sapCandidates);
-                PerfProbe.CollisionStageEnd(PerfProbe.ColStageSap, sapClock);
-            }
-            return best > 0.0;
-        }
-
-        // ── BVH（大件数窄相）────────────────────────────────────────────
-        // 判过不接（2026-10-17）：512×512 稀疏 SAP 49.7µs vs BVH 60.2µs；1024² SAP 118.6 vs 134.2；
-        // 稠密 512² SAP 112.0 vs BVH 158.7 ⇒ BVH 建树/查询在本工作负载下始终慢于 SAP。
-        // 保留实现仅供 `forceBvh` 台架复测；**生产默认不选它**。
-        private const int BvhLeafSize = 4;
-
-        private struct BvhNode
-        {
-            public DVector3 Min, Max;
-            public int Left, Right;   // -1 = 叶
-            public int Start, Count;  // 叶子在 idx 数组中的区间
-            public bool IsLeaf => Left < 0;
-        }
-
-        private static bool DeepestByBvh(List<PartAabb> boxesA, List<PartAabb> boxesB,
-            DVector3 clipMin, DVector3 clipMax,
-            out DVector3 normal, out double depth, out DVector3 contact)
-        {
-            normal = DVector3.zero;
-            depth = 0.0;
-            contact = DVector3.zero;
-
-            int[] idxA = ArrayPool<int>.Shared.Rent(boxesA.Count);
-            int[] idxB = ArrayPool<int>.Shared.Rent(boxesB.Count);
-            try
-            {
-                int nA = FillClipIndices(boxesA, clipMin, clipMax, idxA);
-                int nB = FillClipIndices(boxesB, clipMin, clipMax, idxB);
-                if (nA == 0 || nB == 0) return false;
-
-                BvhNode[] nodesA = ArrayPool<BvhNode>.Shared.Rent(2 * nA);
-                BvhNode[] nodesB = ArrayPool<BvhNode>.Shared.Rent(2 * nB);
-                try
-                {
-                    int countA = 0, countB = 0;
-                    int rootA = BuildBvh(boxesA, idxA, 0, nA, nodesA, ref countA, 0);
-                    int rootB = BuildBvh(boxesB, idxB, 0, nB, nodesB, ref countB, 0);
-
-                    double best = 0.0;
-                    int bestA = int.MaxValue, bestB = int.MaxValue;
-                    QueryBvh(rootA, rootB, nodesA, nodesB, idxA, idxB, boxesA, boxesB,
-                        ref best, ref bestA, ref bestB, ref normal, ref depth, ref contact);
-                    return best > 0.0;
-                }
-                finally
-                {
-                    ArrayPool<BvhNode>.Shared.Return(nodesA);
-                    ArrayPool<BvhNode>.Shared.Return(nodesB);
-                }
-            }
-            finally
-            {
-                ArrayPool<int>.Shared.Return(idxA);
-                ArrayPool<int>.Shared.Return(idxB);
-            }
-        }
-
-        private static int FillClipIndices(List<PartAabb> boxes, DVector3 clipMin, DVector3 clipMax, int[] idx)
-        {
-            int n = 0;
-            for (int i = 0; i < boxes.Count; i++)
-                if (OverlapsClip(boxes[i], clipMin, clipMax)) idx[n++] = i;
-            return n;
-        }
-
-        private static int BuildBvh(List<PartAabb> boxes, int[] idx, int start, int count,
-            BvhNode[] nodes, ref int nodeCount, int depth)
-        {
-            int node = nodeCount++;
-            ComputeBounds(boxes, idx, start, count, out DVector3 min, out DVector3 max);
-            nodes[node] = new BvhNode
-            {
-                Min = min, Max = max,
-                Left = -1, Right = -1,
-                Start = start, Count = count
-            };
-            if (count <= BvhLeafSize || depth >= 24) return node;
-
-            DVector3 ext = max - min;
-            int axis = ext.x >= ext.y && ext.x >= ext.z ? 0 : (ext.y >= ext.z ? 1 : 2);
-            int mid = start + (count >> 1);
-            NthElement(boxes, idx, start, start + count - 1, mid, axis);
-
-            int left = BuildBvh(boxes, idx, start, mid - start, nodes, ref nodeCount, depth + 1);
-            int right = BuildBvh(boxes, idx, mid, start + count - mid, nodes, ref nodeCount, depth + 1);
-            BvhNode n = nodes[node];
-            n.Left = left;
-            n.Right = right;
-            n.Start = 0;
-            n.Count = 0;
-            nodes[node] = n;
-            return node;
-        }
-
-        private static void ComputeBounds(List<PartAabb> boxes, int[] idx, int start, int count,
-            out DVector3 min, out DVector3 max)
-        {
-            min = boxes[idx[start]].Min;
-            max = boxes[idx[start]].Max;
-            for (int k = start + 1; k < start + count; k++)
-            {
-                PartAabb b = boxes[idx[k]];
-                min = DVector3.Min(min, b.Min);
-                max = DVector3.Max(max, b.Max);
-            }
-        }
-
-        /// <summary>按 part 中心第 axis 轴的 quickselect（就地重排 idx[start..end]，使 nth 落位）。</summary>
-        private static void NthElement(List<PartAabb> boxes, int[] idx, int left, int right, int nth, int axis)
-        {
-            while (left < right)
-            {
-                double pivot = Center(boxes[idx[(left + right) >> 1]], axis);
-                int i = left, j = right;
-                while (i <= j)
-                {
-                    while (Center(boxes[idx[i]], axis) < pivot) i++;
-                    while (Center(boxes[idx[j]], axis) > pivot) j--;
-                    if (i <= j)
-                    {
-                        int t = idx[i];
-                        idx[i] = idx[j];
-                        idx[j] = t;
-                        i++;
-                        j--;
-                    }
-                }
-                if (nth <= j) right = j;
-                else if (nth >= i) left = i;
-                else break;
-            }
-        }
-
-        private static double Center(in PartAabb box, int axis)
-            => axis == 0 ? (box.Min.x + box.Max.x) * 0.5
-             : axis == 1 ? (box.Min.y + box.Max.y) * 0.5
-             : (box.Min.z + box.Max.z) * 0.5;
-
-        private static void QueryBvh(int ai, int bi, BvhNode[] nodesA, BvhNode[] nodesB,
-            int[] idxA, int[] idxB, List<PartAabb> boxesA, List<PartAabb> boxesB,
-            ref double best, ref int bestA, ref int bestB,
-            ref DVector3 normal, ref double depth, ref DVector3 contact)
-        {
-            BvhNode a = nodesA[ai];
-            BvhNode b = nodesB[bi];
-            if (!AabbOverlap(a.Min, a.Max, b.Min, b.Max, out _, out _, out _)) return;
-
-            if (a.IsLeaf && b.IsLeaf)
-            {
-                int endA = a.Start + a.Count;
-                int endB = b.Start + b.Count;
-                for (int i = a.Start; i < endA; i++)
-                    for (int j = b.Start; j < endB; j++)
-                        ConsiderPartPair(boxesA[idxA[i]], boxesB[idxB[j]],
-                            ref best, ref bestA, ref bestB, ref normal, ref depth, ref contact);
-                return;
-            }
-            if (a.IsLeaf)
-            {
-                QueryBvh(ai, b.Left, nodesA, nodesB, idxA, idxB, boxesA, boxesB,
-                    ref best, ref bestA, ref bestB, ref normal, ref depth, ref contact);
-                QueryBvh(ai, b.Right, nodesA, nodesB, idxA, idxB, boxesA, boxesB,
-                    ref best, ref bestA, ref bestB, ref normal, ref depth, ref contact);
-                return;
-            }
-            if (b.IsLeaf)
-            {
-                QueryBvh(a.Left, bi, nodesA, nodesB, idxA, idxB, boxesA, boxesB,
-                    ref best, ref bestA, ref bestB, ref normal, ref depth, ref contact);
-                QueryBvh(a.Right, bi, nodesA, nodesB, idxA, idxB, boxesA, boxesB,
-                    ref best, ref bestA, ref bestB, ref normal, ref depth, ref contact);
-                return;
-            }
-            // 两边都是内部节点：下钻 A（树平衡，深度 O(log n)）
-            QueryBvh(a.Left, bi, nodesA, nodesB, idxA, idxB, boxesA, boxesB,
-                ref best, ref bestA, ref bestB, ref normal, ref depth, ref contact);
-            QueryBvh(a.Right, bi, nodesA, nodesB, idxA, idxB, boxesA, boxesB,
-                ref best, ref bestA, ref bestB, ref normal, ref depth, ref contact);
-        }
-
-        /// <summary>选扫描轴：取两侧 part 总包围盒**跨度最大**的轴，最小化活跃集（细长船沿长轴扫）。</summary>
-        private static int PickSweepAxis(List<PartAabb> boxesA, List<PartAabb> boxesB)
-        {
-            double minX = double.MaxValue, maxX = double.MinValue;
-            double minY = double.MaxValue, maxY = double.MinValue;
-            double minZ = double.MaxValue, maxZ = double.MinValue;
-
-            Accumulate(boxesA);
-            Accumulate(boxesB);
-
-            double spanX = maxX - minX;
-            double spanY = maxY - minY;
-            double spanZ = maxZ - minZ;
-            if (spanX >= spanY && spanX >= spanZ) return 0;
-            return spanY >= spanZ ? 1 : 2;
-
-            void Accumulate(List<PartAabb> boxes)
-            {
-                for (int i = 0; i < boxes.Count; i++)
-                {
-                    PartAabb box = boxes[i];
-                    if (box.Min.x < minX) minX = box.Min.x;
-                    if (box.Max.x > maxX) maxX = box.Max.x;
-                    if (box.Min.y < minY) minY = box.Min.y;
-                    if (box.Max.y > maxY) maxY = box.Max.y;
-                    if (box.Min.z < minZ) minZ = box.Min.z;
-                    if (box.Max.z > maxZ) maxZ = box.Max.z;
-                }
-            }
-        }
-
-        private static double AxisMin(in PartAabb box, int axis)
-            => axis == 0 ? box.Min.x : axis == 1 ? box.Min.y : box.Min.z;
-
-        private static double AxisMax(in PartAabb box, int axis)
-            => axis == 0 ? box.Max.x : axis == 1 ? box.Max.y : box.Max.z;
-
-        /// <summary>比较一对 part：更新最深重叠（并列深度按 (A.Order,B.Order) 字典序取最小，复现嵌套顺序）。</summary>
-        private static void ConsiderPartPair(in PartAabb aBox, in PartAabb bBox,
-            ref double best, ref int bestA, ref int bestB,
-            ref DVector3 normal, ref double depth, ref DVector3 contact)
-        {
-            // B3b：任一侧带自身姿态 ⇒ 精确 OBB-SAT；两侧都无姿态 ⇒ 旧 AABB 路径逐位不变。
-            if (aBox.UseObb || bBox.UseObb)
-            {
-                // 2026-10-21：**OBB 分支前置 AABB 排除**。`PartAabb.Min/Max` 是 OBB 的投影包围盒
-                // （构造器里 center ∓ ProjectedHalfExtents）⇒ AABB 不相交则 OBB 必不相交（SAT 完备），
-                // 结果逐位不变；但省掉一次 15 轴 SAT（台架 340.8ns/对）。
-                // 动因：SAP 只按**扫掠轴**出候选（其余两轴没验），带姿态的 256 件场景里这些假候选
-                // 全都要付 SAT —— 2026-10-21 游戏日志 `最深对` 平均 73.8µs、24/54 个窗口出现
-                // 1–2.9ms 尖峰（≈8,500 个候选 × 340ns），此前无姿态路径本来就有这层粗筛。
-                if (!AabbOverlap(aBox.Min, aBox.Max, bBox.Min, bBox.Max, out _, out _, out _))
-                {
-                    if (PerfProbe.CollisionStagesEnabled) PerfProbe.ColObbAabbRejects++;
-                    return;
-                }
-                if (PerfProbe.CollisionStagesEnabled) PerfProbe.ColObbSatCalls++;
-                if (!PartGeometry.ObbObbSat(aBox.Center, aBox.Half, aBox.Rotation,
-                        bBox.Center, bBox.Half, bBox.Rotation,
-                        out DVector3 obbNormal, out double obbDepth, out DVector3 obbContact))
-                    return;
-                if (obbDepth < best) return;
-                if (obbDepth == best)
-                {
-                    bool earlierObb = aBox.Order < bestA || (aBox.Order == bestA && bBox.Order < bestB);
-                    if (!earlierObb) return;
-                }
-                best = obbDepth;
-                bestA = aBox.Order;
-                bestB = bBox.Order;
-                normal = obbNormal;
-                depth = obbDepth;
-                contact = obbContact;
-                return;
-            }
-
-            if (!AabbOverlap(aBox.Min, aBox.Max, bBox.Min, bBox.Max,
-                    out double ox, out double oy, out double oz))
-                return;
-            double d = Math.Min(ox, Math.Min(oy, oz));
-            if (d < best) return;
-            if (d == best)
-            {
-                bool earlier = aBox.Order < bestA || (aBox.Order == bestA && bBox.Order < bestB);
-                if (!earlier) return;
-            }
-
-            DVector3 ca = (aBox.Min + aBox.Max) * 0.5;
-            DVector3 cb = (bBox.Min + bBox.Max) * 0.5;
-            DVector3 axis = MinPenetrationAxis(ox, oy, oz, ca, cb, out _);
-            best = d;
-            bestA = aBox.Order;
-            bestB = bBox.Order;
-            normal = axis;
-            depth = d;
-            DVector3 oMin = DVector3.Max(aBox.Min, bBox.Min);
-            DVector3 oMax = DVector3.Min(aBox.Max, bBox.Max);
-            contact = (oMin + oMax) * 0.5;
-        }
-
-        private readonly struct SapEvent
-        {
-            public readonly double X;
-            public readonly bool IsStart;
-            public readonly bool IsB;
-            public readonly int Index;
-
-            public SapEvent(double x, bool isStart, bool isB, int index)
-            {
-                X = x; IsStart = isStart; IsB = isB; Index = index;
-            }
-        }
-
-        private sealed class SapEventComparer : IComparer<SapEvent>
-        {
-            public static readonly SapEventComparer Instance = new();
-            public int Compare(SapEvent x, SapEvent y)
-            {
-                int c = x.X.CompareTo(y.X);
-                if (c != 0) return c;
-                // 同一 X：起点先于终点（零重叠会在 AabbOverlap 里被 ox>0 拒掉，顺序不影响正确性，只求确定）
-                if (x.IsStart != y.IsStart) return x.IsStart ? -1 : 1;
-                if (x.IsB != y.IsB) return x.IsB ? 1 : -1;
-                return x.Index.CompareTo(y.Index);
-            }
         }
 
         private void SeparatePositions(SpaceEntityGroup a, SpaceEntityGroup b, DVector3 n, double depth)
@@ -3777,23 +2730,13 @@ namespace PioneerFramework.Combat
         }
 
         /// <summary>
-        /// 多接触点求解（第二刀）：用 `CollisionSolver` 处理同一 part 对集合上的 1–8 个接触点；
-        /// 相对速度含 ω×r、含摩擦；位置分离仍沿接触法线/组盒深度。生产仅在 part 窄相成功时走这里，
-        /// 组级回退/爆炸分支保持原路径。
+        /// 多接触点求解：`CollisionSolver` 处理盒流形的 1–8 个接触点；位置投影也重取盒流形。
+        /// 2026-11-28 P2：旧 part 投影分支已删（旧路径废弃）；组级回退/爆炸分支仍走 `ResolveImpact`。
         /// </summary>
         private void ResolveContacts(SpaceEntityGroup a, SpaceEntityGroup b,
-            GroupCollisionCache ca, GroupCollisionCache cb,
             DVector3 pa, DVector3 pb, DVector3 va, DVector3 vb, DVector3 nDir, double vRel,
-            DVector3 contactPoint)
+            DVector3 contactPoint, bool exactPartPair)
         {
-            // 检测走 clip-aware 候选；位置投影需要本步完整 relParts，接触帧在这里补一次
-            // 全量构建（负结果帧不付这笔）。
-            var cacheGame = GetSpaceGameComp();
-            if (cacheGame != null)
-            {
-                EnsurePartBoxes(ca, a, cacheGame);
-                EnsurePartBoxes(cb, b, cacheGame);
-            }
             double ma = GetGroupMass(a);
             double mb = GetGroupMass(b);
             DVector3 wA0 = a.angularVelocity;
@@ -3831,43 +2774,66 @@ namespace PioneerFramework.Combat
             a.angularVelocity = bodyA.AngularVelocity;
             b.angularVelocity = bodyB.AngularVelocity;
 
-            // 流形位置投影：同一 tick 内重收集接触 → 推 → 再收集，最多 8 轮。
-            // P1：组位置每轮只变平移 ⇒ 用 epoch 内的相对几何平移，不重算四元数/投影。
+            // 流形位置投影：第 0 轮复用 solver 前的初始流形（solver 只读接触、不改位置），
+            // 从第 1 轮起重收集 → 推 → 再收集，最多 8 轮；最深 ≤1 mm 即收敛。
             int posIters = 0;
+            int manifoldFetches = 0;
+            double lastDepth = 0.0;
             long colProjectionClock = PerfProbe.CollisionStageStart();
             for (; posIters < 8; posIters++)
             {
-                DVector3 qa = GetGroupPos(a);
-                DVector3 qb = GetGroupPos(b);
-                ca.CollectPartsAt(qa, iterPartsA);
-                cb.CollectPartsAt(qb, iterPartsB);
-                if (!TryGetUnion(iterPartsA, out DVector3 amin, out DVector3 amax)
-                    || !TryGetUnion(iterPartsB, out DVector3 bmin, out DVector3 bmax))
-                    break;
-                DVector3 clipMin = DVector3.Max(amin, bmin);
-                DVector3 clipMax = DVector3.Min(amax, bmax);
-                if (clipMin.x >= clipMax.x || clipMin.y >= clipMax.y || clipMin.z >= clipMax.z)
-                    break;
-
-                CollectPartContacts(iterPartsA, iterPartsB, clipMin, clipMax, contactScratch, maxContacts: 8,
-                    contactFilterA, contactFilterB);
-                if (contactScratch.Count == 0) break;
-
-                for (int i = 0; i < contactScratch.Count; i++)
+                if (posIters == 0)
                 {
-                    var c = contactScratch[i];
-                    SeparatePositions(a, b, c.Normal, Math.Max(c.Penetration, 0.001));
+                    if (contactScratch.Count == 0) break;   // 初始流形为空（防御）
+                }
+                else
+                {
+                    // 精确 part 窄相：流形是当前步的 part OBB；不再重算 part 盒，位置投影只做一轮。
+                    if (exactPartPair) break;
+                    // 投影重取盒流形：零接触 = 已分开，停；验收调用不计数。
+                    if (!TryCollectAnyContacts(a, b, GetGroupPos(a), GetGroupPos(b), contactScratch))
+                        break;
+                    manifoldFetches++;
+                    VoxelProjectionResolves++;
+                    if (contactScratch.Count == 0) break;
+                }
+
+                // 流形投影：一个接触斑只按**最深**推一次。
+                // ⚠ 2026-11-28 实测：逐点推会把同一深度推 N 次（4 点 × 4 m = 16 m，日志 4 条 [分离诊断]）。
+                int deepest = 0;
+                for (int i = 1; i < contactScratch.Count; i++)
+                    if (contactScratch[i].Penetration > contactScratch[deepest].Penetration) deepest = i;
+                var pc = contactScratch[deepest];
+                lastDepth = pc.Penetration;
+                if (pc.Penetration <= ProjectionDepthEpsilonMeters)
+                {
+                    // 残余 ≤1 mm：不再按 1 mm 推、不再重取、跳过末轮组盒补推（留给下一物理步）。
+                    contactScratch.Clear();
+                    break;
+                }
+                SeparatePositions(a, b, pc.Normal, Math.Max(pc.Penetration, 0.001));
+                if (exactPartPair)
+                {
+                    posIters++;
+                    break;
                 }
             }
             PerfProbe.CollisionStageEnd(PerfProbe.ColStageProjection, colProjectionClock);
 
+            projectionEvents++;
+            projectionRoundsTotal += posIters;
+            if (posIters > projectionRoundsMax) projectionRoundsMax = posIters;
+            projectionManifoldFetches += manifoldFetches;
+            if (lastDepth > projectionLastDepthMax) projectionLastDepthMax = lastDepth;
+
             // 仍有 part 接触但单接触法线已推完：清组盒残余（侧靠多 part 船）。
-            if (contactScratch.Count > 0)
+            // 精确 part 路径只推一轮，残余留给下一物理步，不再用组盒全轴补推。
+            if (!exactPartPair && contactScratch.Count > 0)
                 SeparateByGroupAabbAllAxes(a, b);
 
             if (DebugDetailedCollision)
             {
-                Log.Message($"[ShipCollision] 多接触求解 G{a.GroupId} vs G{b.GroupId} 初始接触={initialContacts} 末接触={contactScratch.Count} 位置迭代={posIters} " +
+                Log.Message($"[ShipCollision] 多接触求解 G{a.GroupId} vs G{b.GroupId} 初始接触={initialContacts} 末接触={contactScratch.Count} 位置迭代={posIters} 重取={manifoldFetches} 末推={lastDepth:F3}m " +
                     $"接近速度={vRel:F1}m/s 质量={ma:F0}/{mb:F0}kg e={e:F2} " +
                     $"首接触=({firstPoint.x:F0},{firstPoint.y:F0},{firstPoint.z:F0}) 首法线=({firstN.x:F2},{firstN.y:F2},{firstN.z:F2})");
             }
@@ -3992,6 +2958,7 @@ namespace PioneerFramework.Combat
                 if (excludeGroupId >= 0 && group.GroupId == excludeGroupId) continue;
 
                 DVector3 gpos = GetGroupPos(group);
+                DQuaternion groupRot = PartGeometry.EffectiveRotation(group.CurrentOrbit.rotation);
 
                 // C：导弹群才做"击毁即脱队"收集（普通船部件全毁维持现语义）
                 var missileRec = avm != null ? avm.GetRecord(group.GroupId) : null;
@@ -4004,7 +2971,10 @@ namespace PioneerFramework.Combat
                     foreach (var part in entity.Parts)
                     {
                         if (part.isDestroyed) continue;
-                        DVector3 pw = gpos + entity.Position + part.positionShip;
+                        // 2026-11-29：爆炸判定落点 = 零件**世界位**（唯一收口）。
+                        // 旧写法 `gpos + entity.Position + part.positionShip` 漏了组旋转与实体相对旋转
+                        // ⇒ 旋转过的/多实体船会"炸空气"。
+                        DVector3 pw = PartWorld.PartWorldPos(gpos, groupRot, entity, part);
                         double dist = (pw - center).magnitude;
                         if (dist > R) continue;
                         double dmg = D0 * (1.0 - dist / R);
@@ -4076,6 +3046,7 @@ namespace PioneerFramework.Combat
                 oldOnly++;
 
                 bool partInRange = false;
+                DQuaternion groupRot = PartGeometry.EffectiveRotation(group.CurrentOrbit.rotation);
                 foreach (int eid in group.GetEntityIds())
                 {
                     var entity = spaceGame.GetEntityById(eid);
@@ -4083,7 +3054,7 @@ namespace PioneerFramework.Combat
                     foreach (var part in entity.Parts)
                     {
                         if (part.isDestroyed) continue;
-                        if ((gpos + entity.Position + part.positionShip - center).magnitude <= R) { partInRange = true; break; }
+                        if ((PartWorld.PartWorldPos(gpos, groupRot, entity, part) - center).magnitude <= R) { partInRange = true; break; }
                     }
                     if (partInRange) break;
                 }
@@ -5154,12 +4125,13 @@ namespace PioneerFramework.Combat
         {
             // 整群自毁：逐枚各自爆心（2026-09-08 统一：单实体 = 单次循环，等价原位引爆；多实体覆盖散布）
             DVector3 gpos = GetGroupPos(missileGroup);
+            DQuaternion groupRot = PartGeometry.EffectiveRotation(missileGroup.CurrentOrbit.rotation);
             int n = 0;
             foreach (int eid in missileGroup.GetEntityIds())
             {
                 var e = spaceGame.GetEntityById(eid);
                 if (e == null) continue;
-                ExplodeAtPointSystem(missileGroup, rec, spaceGame, gpos + e.Position,
+                ExplodeAtPointSystem(missileGroup, rec, spaceGame, PartWorld.EntityWorldPos(gpos, groupRot, e),
                     n == 0 ? "[导弹引爆]" : "[导弹群自毁]", missileGroup.GroupId, eid);
                 n++;
             }
@@ -5489,6 +4461,8 @@ namespace PioneerFramework.Combat
             SpaceEntity? hitEntity = null;
             SpaceEntityGroup? hitGroup = null;
             int hitPartIndex = -1;
+            bool hitVoxel = false;
+            int hitVoxelX = 0, hitVoxelY = 0, hitVoxelZ = 0, hitVoxelMapId = -1;
             DVector3 hitShip = DVector3.zero;     // 命中点（船体局部系，含旋转）
             DVector3 entryShip = DVector3.zero;   // 船壳入口（船体局部系，贯通视觉弹入口）
 
@@ -5498,32 +4472,27 @@ namespace PioneerFramework.Combat
                 if (targetGroup.GroupId == groupId) continue;
 
                 DVector3 targetGroupPos = GetGroupPos(targetGroup);
+                DQuaternion targetGroupRot = PartGeometry.EffectiveRotation(targetGroup.CurrentOrbit.rotation);
 
                 foreach (int entityId in targetGroup.GetEntityIds())
                 {
                     var entity = spaceGame.GetEntityById(entityId);
                     if (entity == null || !entity.IsCollidable) continue;
 
-                    DVector3 entityPosSystem = targetGroupPos + entity.Position;
-                    DVector3 halfSize = entity.AabbHalfSize;
+                    // 2026-11-29：世界线段 → 实体局部走唯一收口（entity.Position 是组体系、entity.Rotation 是系统系）。
+                    // 激光是瞬时命中 ⇒ 起点/终点用同一个组位置。
+                    WorldSegmentToEntityLocal(startPos, endPos, targetGroupPos, targetGroupPos, targetGroupRot, entity,
+                        out DVector3 startShip, out DVector3 endShip);
 
-                    // 旋转正确版：世界线段 → 船体局部系（含逆旋转）→ 局部轴对齐盒 slab。
-                    // 旧版"世界方向在局部系延伸"（localOrigin + dir*maxDist）在船无旋转时恰好成立，
-                    // 旋转时失效；且旧版起点漏乘 maxRange，part 检测从炮口扫 0~1 米必然错位。
-                    // 照 CheckSegmentGroupHit 的完整旋转处理写（第 16 条：逆四元数同走实体 per-tick 缓存）。
-                    DQuaternion rotInv = entity.RotationInverse();
-                    DVector3 startShip = DVector3.Rotate(startPos - entityPosSystem, rotInv);
-                    DVector3 endShip = DVector3.Rotate(endPos - entityPosSystem, rotInv);
-
-                    DVector3 min = -halfSize;
-                    DVector3 max = halfSize;
+                    // 粗筛盒 = 体坐标系局部包围盒（含件偏移）；`±AabbHalfSize` 会漏掉偏置布局的件。
+                    entity.GetLocalBounds(out DVector3 min, out DVector3 max);
                     bool slabHit = CombatGrid.RaySlabIntersection(startShip, endShip, min, max,
                         out double tEntry, out double tExit, out _);
-                    // slab 详情（详细日志）：局部系线段 + 盒半长 + tEntry/tExit，逐候选逐实体打印
+                    // slab 详情（详细日志）：局部系线段 + 盒范围 + tEntry/tExit，逐候选逐实体打印
                     // （命中距离 = tEntry × beamLength，验证"局部系 t = 世界系 t"的旋转保持长度前提）
                     if (DebugDetailedCombat)
                     {
-                        Log.Message($"[激光slab] G{groupId}→G{targetGroup.GroupId} E{entityId} 局部线段=({startShip.x:F0},{startShip.y:F0},{startShip.z:F0})→({endShip.x:F0},{endShip.y:F0},{endShip.z:F0}) 盒半长=({halfSize.x:F0},{halfSize.y:F0},{halfSize.z:F0}) {(slabHit ? "HIT" : "MISS")} tEntry={tEntry:F3} tExit={tExit:F3} 命中距离={(slabHit ? (tEntry * beamLength) / 1000.0 : 0.0):F1}km");
+                        Log.Message($"[激光slab] G{groupId}→G{targetGroup.GroupId} E{entityId} 局部线段=({startShip.x:F0},{startShip.y:F0},{startShip.z:F0})→({endShip.x:F0},{endShip.y:F0},{endShip.z:F0}) 盒=({min.x:F0},{min.y:F0},{min.z:F0})..({max.x:F0},{max.y:F0},{max.z:F0}) {(slabHit ? "HIT" : "MISS")} tEntry={tEntry:F3} tExit={tExit:F3} 命中距离={(slabHit ? (tEntry * beamLength) / 1000.0 : 0.0):F1}km");
                     }
                     if (!slabHit)
                         continue;
@@ -5538,27 +4507,44 @@ namespace PioneerFramework.Combat
                     //   全是残骸的实体不遮挡光束（光束穿过去找后面的船），等价于"该实体未命中"。
                     int pickedIndex = -1;
                     DVector3 pickedShip = DVector3.zero, pickedEntry = DVector3.zero;
+                    bool pickedVoxel = false;
+                    int pickedCellX = 0, pickedCellY = 0, pickedCellZ = 0, pickedMapId = -1;
                     if (entity.Parts.Count > 0)
                     {
                         DVector3 dirShip = (endShip - startShip).normalized;
                         DVector3 boxEntry = startShip + dirShip * (tEntry * beamLength);
                         double maxDistShip = (tExit - tEntry) * beamLength;
-                        if (TryPickHitPart(entity, boxEntry, dirShip, maxDistShip,
-                                out int idx, out _, out double partEnterT))
+                        if (TryFindNearestPart(entity, boxEntry, boxEntry + dirShip * maxDistShip,
+                                skipDestroyed: true, out var nearest))
                         {
-                            pickedIndex = idx;
-                            // 注意：partEnterT 是归一化参数（0..1 对应 part 线段），命中距离 = partEnterT × maxDistShip
-                            pickedShip = boxEntry + dirShip * (partEnterT * maxDistShip);
+                            pickedIndex = nearest.PartIndex;
+                            double partEnterT = nearest.TEntry < 0.0 ? 0.0 : nearest.TEntry;
+                            if (nearest.IsVoxel)
+                            {
+                                // 2026-11-30 Map 体素：命中格中心作为落点；伤害给该格建筑。
+                                pickedVoxel = true;
+                                pickedCellX = nearest.VoxelX;
+                                pickedCellY = nearest.VoxelY;
+                                pickedCellZ = nearest.VoxelZ;
+                                pickedMapId = nearest.MapId;
+                                pickedShip = MappartVoxelRegistry.CellCenterEntityLocal(nearest.Part, nearest.MapId,
+                                    nearest.VoxelX, nearest.VoxelY, nearest.VoxelZ);
+                            }
+                            else
+                            {
+                                // partEnterT 是归一化参数（0..1 对应 part 线段），命中距离 = partEnterT × maxDistShip
+                                pickedShip = boxEntry + dirShip * (partEnterT * maxDistShip);
+                            }
                             // 船壳入口（贯通视觉弹）：命中点沿入射方向反方向延长到 AABB 六面
                             // （RayExitAabb 反向复用，与出膛点几何对称；命中点必在盒内 → 恒出射）
                             pickedEntry = (DVector3)MapCoordMapper.RayExitAabb(
                                 new Vector3((float)pickedShip.x, (float)pickedShip.y, (float)pickedShip.z),
                                 new Vector3((float)(-dirShip.x), (float)(-dirShip.y), (float)(-dirShip.z)),
-                                (Vector3)(-halfSize), (Vector3)halfSize, out _);
+                                (Vector3)min, (Vector3)max, out _);
                             // part 详情（详细日志）：盒入口 / part 命中参数 / 命中局部点 / 船壳入口
                             if (DebugDetailedCombat)
                             {
-                                Log.Message($"[激光part] G{groupId}→G{targetGroup.GroupId} E{entityId} Part[{idx}] 盒入口=({boxEntry.x:F1},{boxEntry.y:F1},{boxEntry.z:F1})m partT={partEnterT:F3} 命中局部=({pickedShip.x:F1},{pickedShip.y:F1},{pickedShip.z:F1})m 船壳入口=({pickedEntry.x:F1},{pickedEntry.y:F1},{pickedEntry.z:F1})m 入射局部方向=({dirShip.x:F3},{dirShip.y:F3},{dirShip.z:F3})");
+                                Log.Message($"[激光part] G{groupId}→G{targetGroup.GroupId} E{entityId} Part[{pickedIndex}] 盒入口=({boxEntry.x:F1},{boxEntry.y:F1},{boxEntry.z:F1})m partT={partEnterT:F3} 命中局部=({pickedShip.x:F1},{pickedShip.y:F1},{pickedShip.z:F1})m 船壳入口=({pickedEntry.x:F1},{pickedEntry.y:F1},{pickedEntry.z:F1})m 入射局部方向=({dirShip.x:F3},{dirShip.y:F3},{dirShip.z:F3}) voxel={pickedVoxel}");
                             }
                         }
                         if (pickedIndex < 0)
@@ -5573,16 +4559,26 @@ namespace PioneerFramework.Combat
                     hitPartIndex = pickedIndex;
                     hitShip = pickedShip;
                     entryShip = pickedEntry;
+                    hitVoxel = pickedVoxel;
+                    hitVoxelX = pickedCellX;
+                    hitVoxelY = pickedCellY;
+                    hitVoxelZ = pickedCellZ;
+                    hitVoxelMapId = pickedMapId;
                 }
             }
 
             if (hit && hitEntity != null)
             {
                 DVector3 hitPoint = startPos + dir * (closestT * beamLength);
-                DVector3 targetCenter = GetGroupPos(hitGroup) + hitEntity.Position;
+                DVector3 targetCenter = PartWorld.EntityWorldPos(GetGroupPos(hitGroup),
+                    PartGeometry.EffectiveRotation(hitGroup.CurrentOrbit.rotation), hitEntity);
                 DVector3 impactLocal = hitPartIndex >= 0 ? hitShip : DVector3.Rotate(hitPoint - targetCenter, hitEntity.RotationInverse());
-                DVector3 impactPoint = targetCenter + DVector3.Rotate(impactLocal, hitEntity.Rotation);
-                lastHitPosition = hitPoint;
+                // 体素命中的落点是格中心（件局部 → 世界）；普通 part 命中点本来就在世界线上。
+                DVector3 impactPoint = hitVoxel
+                    ? PartWorld.EntityLocalToWorld(hitShip, GetGroupPos(hitGroup),
+                        PartGeometry.EffectiveRotation(hitGroup.CurrentOrbit.rotation), hitEntity)
+                    : hitPoint;
+                lastHitPosition = impactPoint;
                 lastHitGroupId = hitGroup.GroupId;
                 lastHitTick = Find.TickManager.TicksGame;
                 lastHitWeaponType = weapon.def.weaponType;
@@ -5590,6 +4586,27 @@ namespace PioneerFramework.Combat
                 if (hitPartIndex >= 0 && hitPartIndex < hitEntity.Parts.Count)
                 {
                     var hitPart = hitEntity.Parts[hitPartIndex];
+                    if (hitVoxel)
+                    {
+                        // 2026-11-30 Map 体素：Mappart 不吃 part HP，伤害给命中格建筑。
+                        Map? voxelMap = SpaceMapGenerator.FindPocketMap(hitVoxelMapId);
+                        bool hitBuilding = false;
+                        if (voxelMap != null && MappartVoxelRegistry.TryGetBuildingAt(
+                                hitVoxelMapId, hitVoxelX, hitVoxelZ, out var building))
+                        {
+                            hitBuilding = true;
+                            building.TakeDamage(new DamageInfo(DamageDefOf.Bullet, weapon.def.damagePerShot, weapon.def.armorPenetration));
+                        }
+                        if (DebugDetailedCombat)
+                        {
+                            Log.Message($"[激光体素] Tick={lastHitTick} Group{groupId}→Group{hitGroup.GroupId} E{hitEntity.EntityId} Part[{hitPartIndex}] " +
+                                        $"cell=({hitVoxelX},{hitVoxelY},{hitVoxelZ}) layer={hitVoxelY + 1} 建筑={(hitBuilding ? "命中" : "地板/屋顶(无伤害)")} map={hitVoxelMapId}");
+                        }
+                        if (voxelMap != null)
+                            SpawnPenetrationMote(hitEntity, voxelMap, hitShip, entryShip);
+                    }
+                    else
+                    {
                     float preHP = hitPart.hp;
                     // 应用伤害（§11.2 双通道：结构走装甲、维护不吃装甲；走组件回调 OnDamaged/OnDestroyed）
                     hitPart.ApplyProjectileDamage(weapon.def.damagePerShot, weapon.def.armorPenetration);
@@ -5615,6 +4632,7 @@ namespace PioneerFramework.Combat
                         if (targetMap != null)
                             SpawnPenetrationMote(hitEntity, targetMap, hitShip, entryShip);
                     }
+                    }
                 }
                 else
                 {
@@ -5627,7 +4645,7 @@ namespace PioneerFramework.Combat
                 activeLaserBeams.Add(new LaserBeamInstance
                 {
                     startPos = startPos,
-                    endPos = hitPoint,
+                    endPos = impactPoint,
                     remainingTicks = 60,
                     totalTicks = 60,
                     systemBodyId = systemBodyId
@@ -5693,6 +4711,7 @@ namespace PioneerFramework.Combat
             groupWeapons.Remove(groupId);
             shipLastPositions.Remove(groupId);
             shipPrevPositions.Remove(groupId);
+            shipPrevAabbs.Remove(groupId);
             groupCollisionCache.Remove(groupId);
             // 射弹继续飞行，不清理
         }
