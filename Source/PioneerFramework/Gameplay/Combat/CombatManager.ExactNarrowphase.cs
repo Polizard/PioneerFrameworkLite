@@ -156,7 +156,8 @@ namespace PioneerFramework.Combat
         private static int GroupPartsVersion(SpaceEntityGroup group, SpaceGameComp spaceGame,
             DQuaternion groupRot)
         {
-            DQuaternion invGroup = DQuaternion.Inverse(PartGeometry.EffectiveRotation(groupRot));
+            DQuaternion groupEffective = PartGeometry.EffectiveRotation(groupRot);
+            DQuaternion invGroup = DQuaternion.Inverse(groupEffective);
             int stamp = group.entitySetVersion * 397;
             foreach (int eid in group.GetEntityIds())
             {
@@ -166,7 +167,14 @@ namespace PioneerFramework.Combat
                 stamp = stamp * 31 + ((entity?.IsCollidable ?? false) ? 1 : 0);
                 if (entity == null) continue;
 
-                DQuaternion entityLocal = invGroup * PartGeometry.EffectiveRotation(entity.Rotation);
+                // B（2026-12-11）：**近似单位姿态必须归为 identity**。
+                // 生产每步 `UpdateGroupOrbit` 把 entity.Rotation 逐位写成组姿态 ⇒ 数学上 entityLocal ≡ I；
+                // 但 `invGroup · entityRot` 的浮点残差（~1e-17，随姿态变化）会改变哈希 ⇒ 旋转船偶发重建树
+                // （实测 256 part 旋转 10°/步：重建步 [2,1,0,0,1]）。先比精确相等，再退相对旋转。
+                DQuaternion entityEffective = PartGeometry.EffectiveRotation(entity.Rotation);
+                DQuaternion entityLocal = entityEffective == groupEffective
+                    ? DQuaternion.identity
+                    : invGroup * entityEffective;
                 stamp = stamp * 31 + entity.Position.x.GetHashCode();
                 stamp = stamp * 31 + entity.Position.y.GetHashCode();
                 stamp = stamp * 31 + entity.Position.z.GetHashCode();
@@ -191,6 +199,7 @@ namespace PioneerFramework.Combat
                 return;
 
             CollectLocalParts(group, spaceGame, groupRot, cache.exactParts);
+            ExactLocalPartsBuilds++;
             cache.exactVersion = version;
             cache.exactNodes = null;
             cache.exactIdx = null;
