@@ -222,7 +222,9 @@ namespace PioneerFramework.Combat
                         }
                         else if (hit.Part != null && !hit.IsVoxel)
                         {
-                            hit.Part.ApplyDamage(partDamage);
+                            // 2026-12-11：§11.2 战斗侧唯一入口 = ApplyProjectileDamage（结构走装甲、维护不吃装甲）。
+                            // 旧写法 ApplyDamage 绕过装甲 ⇒ 配置化射弹（PF_Weapon_ProjectileCannon/PF_Shot_AP）对装甲件满伤。
+                            hit.Part.ApplyProjectileDamage(partDamage, ap);
                             if (hit.Part.isDestroyed) hit.Entity.MarkPartDestroyed(hit.Part.partId);
                         }
                     },
@@ -336,7 +338,11 @@ namespace PioneerFramework.Combat
                     }
                 }
                 foreach (var victim in victims)
-                { victim.part.ApplyDamage(victim.damage); if (victim.part.isDestroyed) victim.entity.MarkPartDestroyed(victim.part.partId); }
+                {
+                    // 2026-12-11：同上，爆炸也走 §11.2 的装甲通道（properties.armorPenetration）。
+                    victim.part.ApplyProjectileDamage(victim.damage, properties.armorPenetration);
+                    if (victim.part.isDestroyed) victim.entity.MarkPartDestroyed(victim.part.partId);
+                }
                 foreach (var victim in victims) CleanupShotMissile(victim.entity);
                 activeExplosions.Add(new ExplosionInstance { position = hit.PointSystem, maxRadius = properties.spaceRadiusMeters,
                     remainingTicks = 60, totalTicks = 60, systemBodyId = projectile.systemBodyId,
