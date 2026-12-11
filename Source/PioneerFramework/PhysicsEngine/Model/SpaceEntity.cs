@@ -68,6 +68,15 @@ namespace PioneerFramework
         /// </summary>
         public void GetLocalBounds(out DVector3 min, out DVector3 max)
         {
+            // 2026-12-11 C：命中粗筛必须含 part.rotationShip。
+            // broadphaseLocal 已在 OnPartsChanged 里按 WorldAabb(identity, rotationShip) 算好；
+            // 旧路径返回的 localAabb 是未旋转 extents，倾斜件会漏检（TiltedPartTests 实证）。
+            if (broadphaseLocalValid)
+            {
+                min = broadphaseLocalMin;
+                max = broadphaseLocalMax;
+                return;
+            }
             if (localAabbValid)
             {
                 min = localAabbMin;
