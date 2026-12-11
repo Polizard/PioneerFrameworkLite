@@ -43,6 +43,8 @@ namespace PioneerFramework
             // 跑不完/还没判据的**逐条显式登记**（不许用沉默冒充全覆盖）
             AddAction("大气/悬浮/档位判据", "00 验收", 58, AtmosphereAcceptanceRunner.Run, null);
             AddAction("【08】一键测试（全覆盖）", "00 验收", 35, FullTestRunner.Run, null);
+            AddAction("【降落】验收（只跑降落/撞击；不弹其他窗口）", "00 验收", 36,
+                RunLandingAcceptanceOnly, null);
             // 2026-11-01（用户要求）：单按钮专项自检 —— 只跑"合并态聚合器"阶段，3 秒后自动出结论并清场。
             AddAction("【09】2PC 专项自检（单阶段·自动清场·自动判定）", "00 验收", 34,
                 () => PerfAcceptanceRunner.RunFocusedSelfTest(1, 180),
@@ -276,6 +278,9 @@ namespace PioneerFramework
                 "07 场景 · 多part", 93, DebugShipSpawner.SpawnCompact256CcdDemo, null);
             AddAction("CCD part 细化·一键（单件 40m ×2 · 自动等一拍点火 · 相对 49.5m/s）",
                 "07 场景 · 多part", 92, DebugShipSpawner.RunSimpleCcdDemoOneClick, null);
+            AddAction("★ 物理动刀验收·一键（C 倾斜粗筛 / A 旋转 CCD / B 缓存失效）",
+                "07 场景 · 多part", 98, PhysicsChangeAcceptanceRunner.Run,
+                () => PhysicsChangeAcceptanceRunner.IsRunning ? "物理动刀验收（运行中…）" : null);
             AddAction("CCD part 性能·一键（不开详细日志；两发，读 CCD= 稳态）",
                 "07 场景 · 多part", 95, DebugShipSpawner.RunSimpleCcdPerfOneClick, null);
             AddAction("多part 交会·一键（3 件追击 → 3 件目标，同轨 30° 相位）",
@@ -627,6 +632,16 @@ namespace PioneerFramework
         private static void ToggleProjectileProbe()
         {
             CombatManager.DebugProjectileProbeInterval = CombatManager.DebugProjectileProbeInterval > 0 ? 0 : 30;
+        }
+
+        private static void RunLandingAcceptanceOnly()
+        {
+            // 只跑降落/撞击：不碰 FullTestRunner 里会开窗口/暂停的电池（规划器、星座等）。
+            PflTestKit.Reset();
+            LandingAcceptanceRunner.RunSync();
+            LandingAcceptanceRunner.StageImpact();
+            PflTestKit.PrintVerdict("降落/撞击（单独）");
+            Log.Message("[降落/撞击] 只跑了降落/撞击；异步段约 10–20s，别暂停、别关游戏。");
         }
 
         /// <summary>

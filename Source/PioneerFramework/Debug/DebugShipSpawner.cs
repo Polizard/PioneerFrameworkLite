@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using RimWorld;
 using RimWorld.Planet;   // PlanetTile（降落探针：tile 自带 layer ⇒ 跨层错配从类型上就挡得住）
 using UnityEngine;
@@ -853,7 +854,15 @@ namespace PioneerFramework
             // 纬度改用 **RimWorld 自己的 `LongLatOf`**（`Asin(c.y / layer.Radius)`）挑赤道附近的 tile ——
             // 那是游戏自己的纬度定义，与"网格是否以原点为心"无关（后者是另一条判据在查的事）。
             double rE = earth.radius + 500_000.0;
-            int eTile = PickEquatorialTile(GetSurfaceState.GetLayerForBody(mgr, EARTH_BODY_ID));
+            var eLayer = GetSurfaceState.GetLayerForBody(mgr, EARTH_BODY_ID);
+            int eTile = PickEquatorialTile(eLayer);
+            if (eTile < 0)
+            {
+                Log.Error("[降落探针] 地球没有可落的赤道格（无地表层 / 无 landable tile）");
+                return false;
+            }
+            // 地球探针要放在**当前 tick 自转后**的 tile 正上方：TryQuoteLanding 采样的是当前地表，
+            // 用固连方向会差出 705 km（2026-12-09 实测）。
             DVector3 eUp = GetSurfaceState.TileToEci(eTile, mgr, EARTH_BODY_ID, physicsTick).normalized;
             DVector3 eEast = SurfaceFrame.SurfaceVelocity(eUp * earth.radius,
                 GetSurfaceState.RotationOmega(mgr, EARTH_BODY_ID)).normalized;
@@ -863,17 +872,37 @@ namespace PioneerFramework
             if (eShip != null) eShip.CelestialBodyId = EARTH_BODY_ID;
 
             // ── 绕月圆轨：月球某赤道 tile 正上方 1800 km，速度 = 月球绕地平动 + 月球相对圆轨速度（东向）──
-            double omegaM = GetSurfaceState.RotationOmega(mgr, MOON_BODY_ID);
-            DVector3 moonPos = mgr.GetBodyPositionParent(MOON_BODY_ID, physicsTick);   // 月球的父系（= 系统系）偏移
-            DVector3 moonVel = mgr.GetBodyVelocityParent(MOON_BODY_ID, physicsTick);
+            // ⚠ 参考系必须同系：TryQuoteLanding 用 BodyFrameOffset/GetBodyOffsetSystem（系统系）；
+            //   原来这里拿 GetBodyPositionParent（月球相对地球）当系统系，星下点会差整个地月距离 ⇒ 报价 4606 km。
+            bool runtimeFrame = mgr.TryGetCelestialRuntime(out _);
+            var moonOffset = runtimeFrame ? mgr.BodyFrameOffset(MOON_BODY_ID, physicsTick) : default;
+            DVector3 moonPos = runtimeFrame ? moonOffset.Position : mgr.GetBodyPositionParent(MOON_BODY_ID, physicsTick);
+            DVector3 moonVel = runtimeFrame ? moonOffset.Velocity : mgr.GetBodyVelocityParent(MOON_BODY_ID, physicsTick);
             double rM = moon.radius + 1_800_000.0;
-            int mTile = PickEquatorialTile(GetSurfaceState.GetLayerForBody(mgr, MOON_BODY_ID));
-            DVector3 mUp = GetSurfaceState.TileToEci(mTile, mgr, MOON_BODY_ID, physicsTick).normalized;
-            DVector3 mEast = SurfaceFrame.SurfaceVelocity(mUp * moon.radius, omegaM).normalized;
-            mShip = CreateShipNoMap(sg, Faction.OfPlayer.loadID, moonPos + mUp * rM,
+            var mLayer = GetSurfaceState.GetLayerForBody(mgr, MOON_BODY_ID);
+            int mTile = PickEquatorialTile(mLayer);
+            if (mTile < 0)
+            {
+                Log.Error("[降落探针] 月球没有可落的赤道格（无地表层 / 无 landable tile）");
+                return false;
+            }
+            // 用报价同一个 `FixedSurfaceState`（当前 tick 的地表状态）摆船；手工方向会差 40 km/半圈。
+            DVector3 mTileFixed = GetSurfaceState.TileToFixedPosition(mLayer, mTile, moon.radius);
+            var mSurface = GetSurfaceState.FixedSurfaceState(mgr, MOON_BODY_ID, mTileFixed, physicsTick);
+            DVector3 mEast = mSurface.vel.normalized;
+            mShip = CreateShipNoMap(sg, Faction.OfPlayer.loadID, moonPos + mSurface.pos,
                 new DVector3(6f, 6f, 12f), Quaternion.identity, "降落探针·绕月",
                 moonVel + mEast * System.Math.Sqrt(moon.gravitationalParameter / rM));
-            if (mShip != null) mShip.CelestialBodyId = MOON_BODY_ID;
+            if (mShip != null)
+            {
+                mShip.CelestialBodyId = MOON_BODY_ID;
+                var sgOff = sg.GetBodyOffsetSystem(MOON_BODY_ID, physicsTick).v;
+                var shipPos = mShip.CurrentOrbit.positionSystem.v;
+                Log.Message($"[降落探针] moonPos=({moonPos.x:F0},{moonPos.y:F0},{moonPos.z:F0}) " +
+                    $"surface=({mSurface.pos.x:F0},{mSurface.pos.y:F0},{mSurface.pos.z:F0}) " +
+                    $"sgOff=({sgOff.x:F0},{sgOff.y:F0},{sgOff.z:F0}) " +
+                    $"ship=({shipPos.x:F0},{shipPos.y:F0},{shipPos.z:F0}) tile={mTile}");
+            }
 
             LastEarthProbeTile = eTile;
             LastMoonProbeTile = mTile;
@@ -887,20 +916,30 @@ namespace PioneerFramework
         }
 
         /// <summary>
-        /// 挑一个**赤道附近**的 tile（判据要"船正对哪个 tile"这个事实由构造给出）。纬度用 RimWorld 自己的
-        /// `LongLatOf`（`Asin(c.y / layer.Radius)`）×57.3 转度 ⇒ 与"网格以原点为心"那个假设无关。
-        /// 无 layer 或挑不出来 ⇒ 返回 0（调用方按 tile 0 处理；赤道性只是为了让 Δv 落在登记区间，不是正确性前提）。
+        /// 挑一个**赤道附近、且能落**的 tile（判据要"船正对哪个 tile"这个事实由构造给出）。
+        /// 2026-12-09：执行探针原来只按纬度挑，tile 3 正好是海/被占格 ⇒
+        /// `LandingDestinationService.Check` 以"此地块…不支持和平降落"拒绝，执行三件事假红。
+        /// 现在优先挑 `PrimaryBiome` 非 Impassable、`hilliness` 非 Impassable、且无 WorldObject 的赤道格；
+        /// **挑不到返回 -1**，调用方必须失败/UNCHECKED，不许退回 tile 0 或坏格（2026-12-09 禁止兜底）。
         /// </summary>
         internal static int PickEquatorialTile(PlanetLayer? layer)
         {
-            if (layer == null || layer.TilesCount <= 0) return 0;
+            if (layer == null || layer.TilesCount <= 0) return -1;
             int n = layer.TilesCount;
             for (int i = 0; i < n; i++)
             {
                 float lat = layer.LongLatOf(i).y;   // 度
-                if (lat > -5f && lat < 5f) return i;
+                if (lat <= -5f || lat >= 5f) continue;
+                var pt = new PlanetTile(i, layer);
+                Tile tile = pt.Tile;
+                if (tile == null) continue;
+                if (tile.PrimaryBiome == null || tile.PrimaryBiome.impassable ||
+                    tile.hilliness == Hilliness.Impassable) continue;
+                if (Find.World != null && Find.WorldObjects != null &&
+                    Find.WorldObjects.ObjectsAt(pt).Any()) continue;
+                return i;
             }
-            return 0;
+            return -1;
         }
 
         /// <summary>最近一次 <see cref="TrySpawnLandingProbeShips"/> 两颗探针**正对着的 tile**（判据/探针共用）。</summary>
@@ -1995,6 +2034,8 @@ namespace PioneerFramework
         /// <summary>物理步钩子（`SpaceGameComp.Time` 调用；空闲时第一行返回）。</summary>
         public static void TickSimpleCcdDemoOneClick()
         {
+            // 2026-12-11：物理动刀一键验收挂在这条既有每步钩子上（不新增后端调用点；空闲第一行返回）。
+            PhysicsChangeAcceptanceRunner.Tick();
             if (ccdOneClickStage == 0) return;
             var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
             if (ccdOneClickStage == 1)
