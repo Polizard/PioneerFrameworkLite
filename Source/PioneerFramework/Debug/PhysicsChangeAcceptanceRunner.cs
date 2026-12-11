@@ -54,6 +54,7 @@ namespace PioneerFramework
         private static DQuaternion prevRodRot;
         private static DVector3 prevVel;     // 目标的本步起始绝对速度
         private static DVector3 prevVelA;    // 长杆的本步起始绝对速度（引力场里不能假设为 0）
+        private static DVector3 prevOmegaA;  // 长杆本步起始角速度（还原多圈转角，720° 不能读成 0°）
         private static double prevStepTick;
         // 基线
         private static int sweepBaseline, respBaseline, refineBaseline;
@@ -178,7 +179,8 @@ namespace PioneerFramework
                 prevStepTick = spaceGame.LastPhysicsStepTick;   // 本步结束 tick = 下一步起点
                 target.CurrentOrbit.velocitySystem = (SystemVec3)prevVel;
                 target.OrbitDirty = true;
-                rod.angularVelocity = new DVector3(0, 0, Math.PI / 2.0);   // 90°/步
+                rod.angularVelocity = new DVector3(0, 0, Math.PI / 2.0);   // 90°/s（本步时长决定总角）
+                prevOmegaA = rod.angularVelocity;
                 sweepBaseline = CombatManager.RotatingCcdSweeps;
                 respBaseline = CombatManager.RespImpactCcd + CombatManager.RespExplosionCcd;
                 refineBaseline = CombatManager.CcdRefineEvents;
@@ -222,6 +224,7 @@ namespace PioneerFramework
             prevRodRot = curRot;
             prevVel = curVel;
             prevVelA = curVelA;
+            prevOmegaA = rodNow.angularVelocity;
             prevStepTick = stepEnd;
 
             // B 场景持续推进：每步给小速度，保证接触帧不断
@@ -322,10 +325,10 @@ namespace PioneerFramework
                 return;
             }
 
-            RotationDelta(prevRodRot, curRot, out _, out double angle);
+            StepRotation(prevRodRot, curRot, dt, out DVector3 stepAxis, out double angle);
             DVector3 vRel0 = prevVel - prevVelA;              // 相对速度（引力场里绝不能用目标的绝对速度）
             DVector3 curFree = prevRel + vRel0 * dt;
-            double truthX = TruthFirstHitX(prevRel, curFree, prevRodRot, curRot);
+            double truthX = TruthFirstHitX(prevRel, curFree, prevRodRot, stepAxis, angle);
             double err = curRel.x - truthX;
 
             // 旧路径回放：用“终点姿态”的组盒算停点（A 之前的做法）
@@ -369,11 +372,10 @@ namespace PioneerFramework
             aDone = true;
         }
 
-        /// <summary>真值：杆从 prevRot 线性转到 curRot（世界系增量、角度线性），目标直线运动；件级 OBB 首触。</summary>
+        /// <summary>真值：杆从 prevRot 起、绕 axis 线性转 angle（可多圈），目标直线运动；件级 OBB 首触。</summary>
         private static double TruthFirstHitX(DVector3 prevRel, DVector3 curRel,
-            DQuaternion prevRot, DQuaternion curRot)
+            DQuaternion prevRot, DVector3 axis, double angle)
         {
-            RotationDelta(prevRot, curRot, out DVector3 axis, out double angle);
             var delta = curRel - prevRel;
             bool Hit(double t)
             {
@@ -401,6 +403,28 @@ namespace PioneerFramework
                 if (Hit(mid)) firstYes = mid; else lastNo = mid;
             }
             return prevRel.x + delta.x * firstYes;
+        }
+
+        /// <summary>本步转角：优先 |ω|·dt（保留多圈；720° 的四元数最小角是 0°），与终点姿态核对后采用。</summary>
+        private static void StepRotation(DQuaternion prev, DQuaternion cur, double dt,
+            out DVector3 axis, out double angle)
+        {
+            double w = prevOmegaA.magnitude;
+            if (w > 1e-3 && dt > 0.0)
+            {
+                double theta = w * dt;
+                DVector3 ax = prevOmegaA / w;
+                DQuaternion predicted = DQuaternion.AngleAxis(theta, ax) * prev;
+                double dot = predicted.x * cur.x + predicted.y * cur.y
+                             + predicted.z * cur.z + predicted.w * cur.w;
+                if (Math.Abs(dot) > 0.9999)
+                {
+                    axis = ax;
+                    angle = theta;
+                    return;
+                }
+            }
+            RotationDelta(prev, cur, out axis, out angle);
         }
 
         private static void RotationDelta(DQuaternion from, DQuaternion to,

@@ -299,6 +299,19 @@ namespace PioneerFramework.Tests
         }
 
         [Fact]
+        public void S1c_Rotate90PerSecond_Dt8_ProductionStopError()
+        {
+            // Fast 档：8 s/步 ⇒ 90°/s × 8 s = 720°（两整圈）、200 m/s × 8 s = 1600 m。
+            // 关键风险：RotationDelta 求四元数最小角，720° ≡ 0° ⇒ 扫掠会以为“没转”。
+            var r = Run(aPartTiltDeg: 0.0, spinDegPerStep: 90.0, bSpeed: 200.0,
+                bStartX: -100.0, bStartY: 0.0, dtTicks: 8);
+            Dump("P0-S1c 旋转90°/s·dt=8s", r, -100.0, 200.0, dtTicks: 8);
+
+            Assert.True(r.TruthX > -200.0 && r.TruthX < 1600.0, "P0-S1c 台架失效：真值异常");
+            AssertStopError("P0-S1c", r);
+        }
+
+        [Fact]
         public void S2_Rotate10PerStep_ProductionStopError()
         {
             // 现实转速量级（10°/s）：一步转 10°，B 一步 200 m。

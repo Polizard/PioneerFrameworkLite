@@ -171,6 +171,10 @@ namespace PioneerFramework.Combat
         /// <summary>最近一次 CCD 处理对的**绝对**起止中心 X（区分“目标多走”与“长杆反向动”）。</summary>
         internal static double RotatingCcdLastPrevAX, RotatingCcdLastPrevBX;
         internal static double RotatingCcdLastCurAX, RotatingCcdLastCurBX;
+        /// <summary>本物理步时长（秒）：由 `LastPhysicsStepTick` 差得出，供旋转扫掠还原**多圈**转角
+        ///（四元数最小角会把 720° 读成 0°）。</summary>
+        private double lastStepEndTick = double.NaN;
+        private double stepDurationSeconds;
         /// <summary>旋转扫掠入口调用次数 / 因件为空跳过次数（诊断）。</summary>
         internal static int RotatingCcdCalls, RotatingCcdNoParts;
         /// <summary>最近一次 CCD 体素细化耗时（µs，含采样+二分；一键第二发即稳态）。</summary>
@@ -461,6 +465,16 @@ namespace PioneerFramework.Combat
         /// </summary>
         internal void OnPhysicsStepCompleted()
         {
+            // 2026-12-11（A）：本步时长 = 上一步结束 tick → 本步结束 tick。旋转扫掠用它还原多圈转角
+            //（四元数最小角把 720° 读成 0°；游戏内 Normal=2 s/步、Fast=8 s/步）。
+            var spaceComp = GetSpaceGameComp();
+            if (spaceComp != null)
+            {
+                double endTick = spaceComp.LastPhysicsStepTick;
+                if (double.IsFinite(lastStepEndTick) && endTick > lastStepEndTick)
+                    stepDurationSeconds = endTick - lastStepEndTick;
+                lastStepEndTick = endTick;
+            }
             int currentTick = Find.TickManager.TicksGame;
             bool chainReport = Prefs.DevMode;
             PerfProbe.CollisionStagesEnabled = chainReport && !PerfProbe.CollisionStagesForceOff;   // 子段钟只在 DevMode 开（生产零成本）；可强制关掉量生产口径
@@ -1903,6 +1917,31 @@ namespace PioneerFramework.Combat
                 : DQuaternion.AngleAxis(totalAngle * t, axis) * from;
 
         /// <summary>
+        /// 本步转角：优先用 `|ω|·dt`（**保留多圈**：720° 不能读成 0°），并与终点姿态核对；
+        /// 只有两者一致才采用（防止外部改姿态/换系导致 ω·dt 与真实转角不符），否则退回四元数最小角。
+        /// </summary>
+        private void RotationDeltaForStep(SpaceEntityGroup group, DQuaternion prev, DQuaternion cur,
+            out DVector3 axis, out double angle)
+        {
+            double w = group.angularVelocity.magnitude;
+            if (w > RotatingCcdMinAngularSpeed && stepDurationSeconds > 0.0)
+            {
+                double theta = w * stepDurationSeconds;
+                DVector3 ax = group.angularVelocity / w;
+                DQuaternion predicted = DQuaternion.AngleAxis(theta, ax) * prev;
+                double dot = predicted.x * cur.x + predicted.y * cur.y
+                             + predicted.z * cur.z + predicted.w * cur.w;
+                if (System.Math.Abs(dot) > 0.9999)
+                {
+                    axis = ax;
+                    angle = theta;
+                    return;
+                }
+            }
+            RotationDelta(prev, cur, out axis, out angle);
+        }
+
+        /// <summary>
         /// A（2026-12-11）：旋转对的**件级 OBB 扫掠**停点（相对 A 群原点）。
         /// 与 `RefineTunneledStopToParts` 的区别：
         ///   ① 从 t=0 起扫（终点组盒不是中间姿态的超集，不能拿组停点当下界）；
@@ -1953,8 +1992,8 @@ namespace PioneerFramework.Combat
             }
             DQuaternion rotAPrev = PartGeometry.EffectiveRotation(rotAHist.Prev);
             DQuaternion rotBPrev = PartGeometry.EffectiveRotation(rotBHist.Prev);
-            RotationDelta(rotAPrev, rotACur, out DVector3 axisA, out double angleA);
-            RotationDelta(rotBPrev, rotBCur, out DVector3 axisB, out double angleB);
+            RotationDeltaForStep(a, rotAPrev, rotACur, out DVector3 axisA, out double angleA);
+            RotationDeltaForStep(b, rotBPrev, rotBCur, out DVector3 axisB, out double angleB);
             if (angleA < 1e-4 && angleB < 1e-4)
             {
                 RotatingCcdZeroAngle++;
