@@ -191,14 +191,14 @@ namespace PioneerFramework.Tests
         /// 每个场景先跑一遍丢弃（JIT/首帧），第二遍才是读数——与 `CcdRefineLastMicros` 的“第二发即稳态”同口径。
         /// </summary>
         private static Reading Run(double aPartTiltDeg, double spinDegPerStep, double bSpeed,
-            double bStartX, double bStartY)
+            double bStartX, double bStartY, int dtTicks = 1)
         {
-            RunOnce(aPartTiltDeg, spinDegPerStep, bSpeed, bStartX, bStartY);
-            return RunOnce(aPartTiltDeg, spinDegPerStep, bSpeed, bStartX, bStartY);
+            RunOnce(aPartTiltDeg, spinDegPerStep, bSpeed, bStartX, bStartY, dtTicks);
+            return RunOnce(aPartTiltDeg, spinDegPerStep, bSpeed, bStartX, bStartY, dtTicks);
         }
 
         private static Reading RunOnce(double aPartTiltDeg, double spinDegPerStep, double bSpeed,
-            double bStartX, double bStartY)
+            double bStartX, double bStartY, int dtTicks)
         {
             Reading result = default;
             TimeScaleProtocolTests.WithClock((host, _) =>
@@ -224,13 +224,14 @@ namespace PioneerFramework.Tests
                 CombatManager.ResetVoxelProbe();          // 同时清 CcdRefineEvents
                 CombatManager.ResetResponseBranches();
 
-                TimeScaleProtocolTests.SetTick(102);
-                host.Space.AdvancePhysics(102);
+                int executeTick = 101 + dtTicks;
+                TimeScaleProtocolTests.SetTick(executeTick);
+                host.Space.AdvancePhysics(executeTick);
 
                 var prevRel = bStart - aStart;
-                var curRel = prevRel + new DVector3(bSpeed, 0, 0);
+                var curRel = prevRel + new DVector3(bSpeed * dtTicks, 0, 0);
                 double truthX = TruthFirstHitX(prevRel, curRel, LongHalf, tilt,
-                    spinDegPerStep * Math.PI / 180.0);
+                    spinDegPerStep * Math.PI / 180.0 * dtTicks);
 
                 // 只读回放：生产同一对纯函数（组盒停点 + 件级细化），分开看两段误差。
                 a.Entity.GetBroadphaseAabb(out DVector3 aMinRel, out DVector3 aMaxRel);
@@ -249,7 +250,7 @@ namespace PioneerFramework.Tests
             return result;
         }
 
-        private void Dump(string tag, Reading r, double bStartX, double bSpeed)
+        private void Dump(string tag, Reading r, double bStartX, double bSpeed, int dtTicks = 1)
         {
             _out.WriteLine($"[{tag}] 真值首触 x={r.TruthX:F3}；组盒停点 x={r.GroupStopX:F3}；" +
                            $"件级细化停点 x={r.RefineX:F3}；生产落点 x={r.ProdX:F3} y={r.ProdY:F3}");
@@ -259,7 +260,7 @@ namespace PioneerFramework.Tests
                            $"（{r.RotatingMicros:F1}µs / SAT {r.RotatingHitTests} 次）CCD 响应={r.RespCcd} " +
                            $"细化耗时={r.CcdMicros:F1}µs；扫掠入口={CombatManager.RotatingCcdCalls} " +
                            $"无件={CombatManager.RotatingCcdNoParts} 无历史={CombatManager.RotatingCcdNoHistory} " +
-                           $"ω门控={CombatManager.RotatingCcdSpinGate}；自由飞行终点 x={bStartX + bSpeed:F1}");
+                           $"ω门控={CombatManager.RotatingCcdSpinGate}；自由飞行终点 x={bStartX + bSpeed * dtTicks:F1}");
         }
 
         /// <summary>P0 判据：生产停点误差 ≤0.1 m（交接件 §3）。A 之后三条场景都必须满足。</summary>
@@ -281,6 +282,20 @@ namespace PioneerFramework.Tests
             Assert.True(r.RotatingSweeps > 0, "P0-S1 台架失效：A 的件级旋转扫掠没进入");
             Assert.True(r.RespCcd > 0, "P0-S1 台架失效：生产链没走 CCD 响应分支");
             AssertStopError("P0-S1", r);
+        }
+
+        [Fact]
+        public void S1b_Rotate90PerSecond_Dt2_ProductionStopError()
+        {
+            // 游戏内 Normal 是 2 s/步（in-game 实测 dt=2.00s）：90°/s × 2 s = 180°、200 m/s × 2 s = 400 m。
+            // 判据与 dt=1 相同（≤0.1 m）——算法按 t 参数化，dt 不应影响首触 x。
+            var r = Run(aPartTiltDeg: 0.0, spinDegPerStep: 90.0, bSpeed: 200.0,
+                bStartX: -100.0, bStartY: 0.0, dtTicks: 2);
+            Dump("P0-S1b 旋转90°/s·dt=2s", r, -100.0, 200.0, dtTicks: 2);
+
+            Assert.True(r.RotatingSweeps > 0, "P0-S1b 台架失效：A 的件级旋转扫掠没进入");
+            Assert.True(r.RespCcd > 0, "P0-S1b 台架失效：生产链没走 CCD 响应分支");
+            AssertStopError("P0-S1b", r);
         }
 
         [Fact]

@@ -160,6 +160,17 @@ namespace PioneerFramework.Combat
         internal static int RotatingCcdSpinGate;
         /// <summary>旋转扫掠因“本步姿态没变”跳过次数（诊断）。</summary>
         internal static int RotatingCcdZeroAngle;
+        /// <summary>旋转扫掠最近一次输入的只读诊断（in-game 与台架口径对照用）。</summary>
+        internal static bool RotatingCcdLastFound;
+        internal static double RotatingCcdLastPrevRelX, RotatingCcdLastDeltaX, RotatingCcdLastStopRelX;
+        internal static double RotatingCcdLastAngleDeg, RotatingCcdLastFirstYes;
+        internal static int RotatingCcdLastSweepSamples;
+        /// <summary>最近一次 CCD 停位实际写入的世界 X / 是否有件接触（区分“扫掠错”与“停后被推走”）。</summary>
+        internal static double RotatingCcdLastAppliedWorldX;
+        internal static bool RotatingCcdLastHasPartContact;
+        /// <summary>最近一次 CCD 处理对的**绝对**起止中心 X（区分“目标多走”与“长杆反向动”）。</summary>
+        internal static double RotatingCcdLastPrevAX, RotatingCcdLastPrevBX;
+        internal static double RotatingCcdLastCurAX, RotatingCcdLastCurBX;
         /// <summary>旋转扫掠入口调用次数 / 因件为空跳过次数（诊断）。</summary>
         internal static int RotatingCcdCalls, RotatingCcdNoParts;
         /// <summary>最近一次 CCD 体素细化耗时（µs，含采样+二分；一键第二发即稳态）。</summary>
@@ -206,6 +217,14 @@ namespace PioneerFramework.Combat
             RotatingCcdCalls = 0;
             RotatingCcdNoParts = 0;
             RotatingCcdZeroAngle = 0;
+            RotatingCcdLastFound = false;
+            RotatingCcdLastPrevRelX = RotatingCcdLastDeltaX = RotatingCcdLastStopRelX = 0.0;
+            RotatingCcdLastAngleDeg = RotatingCcdLastFirstYes = 0.0;
+            RotatingCcdLastSweepSamples = 0;
+            RotatingCcdLastAppliedWorldX = 0.0;
+            RotatingCcdLastHasPartContact = false;
+            RotatingCcdLastPrevAX = RotatingCcdLastPrevBX = 0.0;
+            RotatingCcdLastCurAX = RotatingCcdLastCurBX = 0.0;
             ExactLocalPartsBuilds = 0;
         }
 
@@ -1947,6 +1966,12 @@ namespace PioneerFramework.Combat
             int samples = RotatingCcdMaxSamples;
             double stride = delta.magnitude / samples;
             double inflate = 0.5 * stride;
+            // 2026-12-11 只读诊断：记录扫掠到底吃了什么（in-game 与 headless 对不上时用来定因）。
+            RotatingCcdLastFound = false;
+            RotatingCcdLastPrevRelX = prevRel.x;
+            RotatingCcdLastDeltaX = delta.x;
+            RotatingCcdLastAngleDeg = angleA * 180.0 / System.Math.PI;
+            RotatingCcdLastSweepSamples = samples;
             // 二分次数按"步长/1 cm"自适应：粗扫步长 6.25 m 只需 10 次（→6 mm）；
             // 20 km 步长才需要 24 次（→1.2 m…上限处仍按相对精度收敛）。下限 8 次。
             int bisectIters = (int)System.Math.Ceiling(
@@ -2046,6 +2071,9 @@ namespace PioneerFramework.Combat
             }
             stopRel = prevRel + delta * firstYes;
             HitAt(firstYes, 0.0, out contact);
+            RotatingCcdLastFirstYes = firstYes;
+            RotatingCcdLastStopRelX = stopRel.x;
+            RotatingCcdLastFound = true;
             RotatingCcdLastMicros = (System.Diagnostics.Stopwatch.GetTimestamp() - ccdSweepTicks)
                 * (1_000_000.0 / System.Diagnostics.Stopwatch.Frequency);
             return true;
@@ -2062,6 +2090,8 @@ namespace PioneerFramework.Combat
         {
             DVector3 curA = GetGroupPos(a);
             DVector3 curB = GetGroupPos(b);
+            RotatingCcdLastPrevAX = prevA.x; RotatingCcdLastPrevBX = prevB.x;
+            RotatingCcdLastCurAX = curA.x;  RotatingCcdLastCurBX = curB.x;
             DVector3 prevRel = prevB - prevA;
             DVector3 curRel = curB - curA;
             if (!TryComputeRotatingPartStop(a, b, prevRel, curRel, curA,
@@ -2099,6 +2129,8 @@ namespace PioneerFramework.Combat
             }
 
             ApplyTunneledStop(b, curA + stopRel, a.GroupId);
+            RotatingCcdLastAppliedWorldX = curA.x + stopRel.x;
+            RotatingCcdLastHasPartContact = hasPartContact;
 
             if (hasPartContact)
             {
@@ -2248,6 +2280,8 @@ namespace PioneerFramework.Combat
             // **相对** TOI（与相对扫掠同一口径）：B 相对 A 的位移，而不是 B 的绝对位移。
             DVector3 curA = GetGroupPos(a);
             DVector3 curB = GetGroupPos(b);
+            RotatingCcdLastPrevAX = prevA.x; RotatingCcdLastPrevBX = prevB.x;
+            RotatingCcdLastCurAX = curA.x;  RotatingCcdLastCurBX = curB.x;
             DVector3 prevCenterRel = prevB - prevA;
             DVector3 curCenterRel = curB - curA;
             DVector3 bMinRel = curBMin - curB;
