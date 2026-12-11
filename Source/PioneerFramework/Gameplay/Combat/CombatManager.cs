@@ -104,6 +104,10 @@ namespace PioneerFramework.Combat
         private readonly Dictionary<int, DVector3> shipPrevPositions = new();
         /// <summary>上一步最终组 AABB（复用 CombatGrid 已算的 bounds + 碰撞后位移；O(1) 字典，无额外 AABB）。</summary>
         private readonly Dictionary<int, (DVector3 Min, DVector3 Max)> shipPrevAabbs = new();
+        /// <summary>A（2026-12-11）：组姿态历史 `(本步起始, 本步终点)`，供旋转 CCD 插值。
+        /// 与 `shipPrevPositions` 同源同生命周期（Sync 时推进），但**只在姿态真的变了才写**：
+        /// 非旋转组稳态下每步只多一次字典读，不产生写入/分配。</summary>
+        private readonly Dictionary<int, (DQuaternion Prev, DQuaternion Last)> shipStepRotations = new();
         /// <summary>组形状戳（组旋转 + entity.Position/partSetVersion/IsCollidable），用于原地旋转时也更新 CombatGrid 格登记。</summary>
         private readonly Dictionary<int, int> shipLastShapeStamps = new();
 
@@ -142,6 +146,22 @@ namespace PioneerFramework.Combat
         internal static int NoGridPendingSkips;
         /// <summary>CCD 体素细化进入次数（诊断/一键验收用）。</summary>
         internal static int CcdRefineEvents;
+        /// <summary>A（2026-12-11）：件级旋转 CCD 扫掠进入次数 / 因件对超上限跳过次数 / 最近一次耗时（µs）。</summary>
+        internal static int RotatingCcdSweeps, RotatingCcdPairCapSkips;
+        internal static double RotatingCcdLastMicros;
+        /// <summary>B（2026-12-11）：组局部 part 几何实际重建次数（`CollectLocalParts` 调用）。
+        /// 证据用：每步每组应 ≤1（版本未变则 0）。缓存实现 = `EnsureExactLocalParts`。</summary>
+        internal static int ExactLocalPartsBuilds;
+        /// <summary>最近一次旋转扫掠的 SAT 调用次数（诊断：成本归因用）。</summary>
+        internal static int RotatingCcdHitTests;
+        /// <summary>旋转扫掠因“无上一步姿态”跳过次数（诊断；正常只在新组/被 prune 后出现）。</summary>
+        internal static int RotatingCcdNoHistory;
+        /// <summary>旋转扫掠因 |ω| 门控跳过次数（诊断）。</summary>
+        internal static int RotatingCcdSpinGate;
+        /// <summary>旋转扫掠因“本步姿态没变”跳过次数（诊断）。</summary>
+        internal static int RotatingCcdZeroAngle;
+        /// <summary>旋转扫掠入口调用次数 / 因件为空跳过次数（诊断）。</summary>
+        internal static int RotatingCcdCalls, RotatingCcdNoParts;
         /// <summary>最近一次 CCD 体素细化耗时（µs，含采样+二分；一键第二发即稳态）。</summary>
         internal static double CcdRefineLastMicros;
 
@@ -177,6 +197,16 @@ namespace PioneerFramework.Combat
             NoGridFallbackPairs = 0;
             NoGridPendingSkips = 0;
             CcdRefineEvents = 0;
+            RotatingCcdSweeps = 0;
+            RotatingCcdPairCapSkips = 0;
+            RotatingCcdLastMicros = 0.0;
+            RotatingCcdHitTests = 0;
+            RotatingCcdNoHistory = 0;
+            RotatingCcdSpinGate = 0;
+            RotatingCcdCalls = 0;
+            RotatingCcdNoParts = 0;
+            RotatingCcdZeroAngle = 0;
+            ExactLocalPartsBuilds = 0;
         }
 
         /// <summary>船对碰撞检测的组级缓存条目（跨 tick 复用；epoch 标记本步是否已刷新）。</summary>
@@ -690,6 +720,13 @@ namespace PioneerFramework.Combat
                 }
 
                 shipLastPositions[gid] = currentPos;
+                // A（2026-12-11）：姿态历史 = (本步起始, 本步终点)。Sync 跑在本步碰撞之前，
+                // 所以这里推进后 `Prev` 恰好是本步起始姿态。只在姿态变化时写（稳态非旋转组零写入）。
+                DQuaternion rotationNow = group.CurrentOrbit.rotation;
+                if (!shipStepRotations.TryGetValue(gid, out var rot))
+                    shipStepRotations[gid] = (rotationNow, rotationNow);      // 新组：本步不扫
+                else if (rot.Last != rotationNow || rot.Prev != rot.Last)
+                    shipStepRotations[gid] = (rot.Last, rotationNow);        // 转到停也要把两值收敛
             }
 
             List<int>? toRemove = null;
@@ -712,6 +749,7 @@ namespace PioneerFramework.Combat
                     shipLastPositions.Remove(gid);
                     shipPrevPositions.Remove(gid);
                     shipPrevAabbs.Remove(gid);
+                    shipStepRotations.Remove(gid);
                     shipLastShapeStamps.Remove(gid);
                 }
             }
@@ -1395,6 +1433,19 @@ namespace PioneerFramework.Combat
                     continue;
                 }
 
+                // A（2026-12-11）：**终点盒重叠 ≠ 没扫过**。一步内转过大角时（P0-S1：90°/步），
+                // 终点组盒已把对方罩住 ⇒ 旧逻辑直接走精确窄相，B 被侧向弹出、沿路径穿过 114 m 不停。
+                // 闸门：任一方 |ω| 超阈 + **上一步盒不重叠**（真正的新扫掠，排除贴靠/静置对）。
+                if ((GroupIsSpinning(a) || GroupIsSpinning(b))
+                    && !AabbOverlap(ca.prevMin, ca.prevMax, cb.prevMin, cb.prevMax, out _, out _, out _)
+                    && TryResolveRotatingSweepOverlap(a, b, prevPa, prevPb,
+                        curAMin, curAMax, curBMin, curBMax, destroyedMissiles))
+                {
+                    InvalidateCollisionCache(a, b);
+                    RecordRestingPair(a, b, CenterDir(pa, pb));
+                    continue;
+                }
+
                 // 2026-11-29：恢复精确 part 窄相（旧路径 git HEAD e527e84 + BVH）。
                 // 体素只保留给 CCD/巨型组/验收，不再决定船-船接触。
                 DVector3 nDir;
@@ -1722,6 +1773,10 @@ namespace PioneerFramework.Combat
         /// 抛级把原点移到质心 ⇒ 组位置一次跳 20–60 m；不清历史的话，下一趟会把这段人造位移
         /// 当成真实扫掠（旁边的船可能被误判成"隧穿"）。删掉两个字典 + 从粗网格摘掉，
         /// 下一趟按"首次见到"重新登记（那一步不做扫掠）。
+        ///
+        /// A（2026-12-11）：**姿态历史 `shipStepRotations` 一并清**。它和位置历史是同一件事的两半
+        ///（"上一步的位姿"），任何带外改位姿的入口都必须走本方法；否则那一步的起始姿态不是真的起始姿态。
+        /// 全库当前唯一调用点 = `SpaceGameComp.FinishSeparation`（抛级原点重定）。
         /// </summary>
         internal void ResetSweepHistory(SpaceEntityGroup group)
         {
@@ -1729,6 +1784,7 @@ namespace PioneerFramework.Combat
             shipPrevPositions.Remove(group.GroupId);
             shipPrevAabbs.Remove(group.GroupId);
             shipLastPositions.Remove(group.GroupId);
+            shipStepRotations.Remove(group.GroupId);
             GetCombatGrid()?.RemoveShip(group);   // 粗网格也摘掉：下一趟 AddShip 按新位置重加
             InvalidateCollisionCacheEntry(group.GroupId);
 
@@ -1779,6 +1835,316 @@ namespace PioneerFramework.Combat
                 for (int i = 0; i < restingPruneScratch.Count; i++)
                     restingPairs.Remove(restingPruneScratch[i]);
             }
+        }
+
+        // ── A（2026-12-11）：旋转感知 CCD（件级 OBB 扫掠 + 姿态插值）────────────────
+        // 证据：DesignNotes/P0结果-生产路径停点-20261211.md
+        //   · 10°/步：组盒 −34.570 m；现有细化（终点姿态、不插值旋转）仍 −0.222 m（>0.1）；
+        //   · 90°/步：终点盒已重叠 ⇒ 根本不进 tunneling 分支，沿路径穿过 114.562 m。
+        // 做法：|ω| 门控（非旋转对零额外成本）；对旋转对的**件级 OBB** 按 t 采样 + 二分，
+        //       姿态按生产同一规则插值（世界系增量 AngleAxis(Δθ·t) · R0）。
+        /// <summary>|ω| 门控（rad/s，≈1.15°/s）。低于此值走现状，零额外成本。</summary>
+        private const double RotatingCcdMinAngularSpeed = 0.02;
+        private const int RotatingCcdMaxSamples = 32;
+        private const int RotatingCcdMinBisectIters = 8;
+        private const int RotatingCcdMaxBisectIters = 24;
+        /// <summary>件对上限：直接 SAT 扫掠只对 ≤ 此值（64×64）生效；超过回既有组盒+细化路径。</summary>
+        private const int RotatingCcdDirectPairCap = 4096;
+
+        private static bool GroupIsSpinning(SpaceEntityGroup group)
+            => group.angularVelocity.sqrMagnitude
+               > RotatingCcdMinAngularSpeed * RotatingCcdMinAngularSpeed;
+
+        /// <summary>旋转增量：q = to · from⁻¹（世界系增量），返回轴角。</summary>
+        private static void RotationDelta(DQuaternion from, DQuaternion to,
+            out DVector3 axis, out double angle)
+        {
+            DQuaternion q = to * DQuaternion.Inverse(from);
+            double n = System.Math.Sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+            if (!(n > 1e-9))
+            {
+                axis = new DVector3(0, 0, 1);
+                angle = 0.0;
+                return;
+            }
+            q = new DQuaternion(q.x / n, q.y / n, q.z / n, q.w / n);
+            if (q.w < 0.0) q = new DQuaternion(-q.x, -q.y, -q.z, -q.w);
+            double w = q.w > 1.0 ? 1.0 : q.w;
+            angle = 2.0 * System.Math.Acos(w);
+            double s = System.Math.Sqrt(System.Math.Max(0.0, 1.0 - w * w));
+            axis = s < 1e-9 ? new DVector3(0, 0, 1) : new DVector3(q.x / s, q.y / s, q.z / s);
+            if (angle < 1e-9) angle = 0.0;
+        }
+
+        /// <summary>姿态插值：与生产 `stepRot * rot` 同一规则（世界系增量、角度线性）。</summary>
+        private static DQuaternion RotationAt(DQuaternion from, DVector3 axis,
+            double totalAngle, double t)
+            => totalAngle <= 0.0
+                ? from
+                : DQuaternion.AngleAxis(totalAngle * t, axis) * from;
+
+        /// <summary>
+        /// A（2026-12-11）：旋转对的**件级 OBB 扫掠**停点（相对 A 群原点）。
+        /// 与 `RefineTunneledStopToParts` 的区别：
+        ///   ① 从 t=0 起扫（终点组盒不是中间姿态的超集，不能拿组停点当下界）；
+        ///   ② 每 t 用**插值姿态** `rg(t)` 合成件级 OBB（不再整段用终点姿态）；
+        ///   ③ 粗扫时把 B 件半尺寸膨胀半个采样步长，降低薄件穿越漏检。
+        /// 返回 false = 没扫到（或件对超上限）；调用方回既有路径。
+        /// </summary>
+        private bool TryComputeRotatingPartStop(SpaceEntityGroup a, SpaceEntityGroup b,
+            DVector3 prevRel, DVector3 curRel, DVector3 curA,
+            out DVector3 stopRel, out CollisionContactPoint contact)
+        {
+            stopRel = default;
+            contact = default;
+            RotatingCcdCalls++;
+            if (!GroupIsSpinning(a) && !GroupIsSpinning(b))
+            {
+                RotatingCcdSpinGate++;
+                return false;
+            }
+            var spaceGame = GetSpaceGameComp();
+            if (spaceGame == null) return false;
+            DVector3 delta = curRel - prevRel;
+            if (delta.sqrMagnitude < 1e-12) return false;
+
+            var ca = GetOrBuildCollisionCache(a, spaceGame);
+            var cb = GetOrBuildCollisionCache(b, spaceGame);
+            DQuaternion rotACur = PartGeometry.EffectiveRotation(a.CurrentOrbit.rotation);
+            DQuaternion rotBCur = PartGeometry.EffectiveRotation(b.CurrentOrbit.rotation);
+            EnsureExactLocalParts(ca, a, spaceGame, rotACur, collisionCacheEpoch);
+            EnsureExactLocalParts(cb, b, spaceGame, rotBCur, collisionCacheEpoch);
+            if (ca.exactParts.Count == 0 || cb.exactParts.Count == 0)
+            {
+                RotatingCcdNoParts++;
+                return false;
+            }
+            if (ca.exactParts.Count * cb.exactParts.Count > RotatingCcdDirectPairCap)
+            {
+                RotatingCcdPairCapSkips++;
+                return false;
+            }
+
+            // 起始姿态来自 Sync 维护的每步姿态历史；没有历史（新组）⇒ 不猜，直接回既有路径。
+            if (!shipStepRotations.TryGetValue(a.GroupId, out var rotAHist)
+                || !shipStepRotations.TryGetValue(b.GroupId, out var rotBHist))
+            {
+                RotatingCcdNoHistory++;
+                return false;
+            }
+            DQuaternion rotAPrev = PartGeometry.EffectiveRotation(rotAHist.Prev);
+            DQuaternion rotBPrev = PartGeometry.EffectiveRotation(rotBHist.Prev);
+            RotationDelta(rotAPrev, rotACur, out DVector3 axisA, out double angleA);
+            RotationDelta(rotBPrev, rotBCur, out DVector3 axisB, out double angleB);
+            if (angleA < 1e-4 && angleB < 1e-4)
+            {
+                RotatingCcdZeroAngle++;
+                return false;
+            }
+
+            var partsA = ca.exactParts;
+            var partsB = cb.exactParts;
+            int samples = RotatingCcdMaxSamples;
+            double stride = delta.magnitude / samples;
+            double inflate = 0.5 * stride;
+            // 二分次数按"步长/1 cm"自适应：粗扫步长 6.25 m 只需 10 次（→6 mm）；
+            // 20 km 步长才需要 24 次（→1.2 m…上限处仍按相对精度收敛）。下限 8 次。
+            int bisectIters = (int)System.Math.Ceiling(
+                System.Math.Log2(System.Math.Max(1.0, stride / 0.01)));
+            if (bisectIters < RotatingCcdMinBisectIters) bisectIters = RotatingCcdMinBisectIters;
+            else if (bisectIters > RotatingCcdMaxBisectIters) bisectIters = RotatingCcdMaxBisectIters;
+
+            bool HitAt(double t, double pad, out CollisionContactPoint hit)
+            {
+                RotatingCcdHitTests++;
+                hit = default;
+                DQuaternion rgA = RotationAt(rotAPrev, axisA, angleA, t);
+                DQuaternion rgB = RotationAt(rotBPrev, axisB, angleB, t);
+                DVector3 bRel = prevRel + delta * t;
+                double bestDepth = double.NegativeInfinity;
+                bool any = false;
+                for (int i = 0; i < partsA.Count; i++)
+                {
+                    PartLocal pa = partsA[i];
+                    DVector3 ac = DVector3.Rotate(pa.Center, rgA);
+                    DQuaternion ar = rgA * pa.Rotation;
+                    double aRad = pa.Half.magnitude;
+                    for (int j = 0; j < partsB.Count; j++)
+                    {
+                        PartLocal pb = partsB[j];
+                        DVector3 halfB = pad > 0.0
+                            ? pb.Half + new DVector3(pad, pad, pad)
+                            : pb.Half;
+                        DVector3 bc = bRel + DVector3.Rotate(pb.Center, rgB);
+                        double rSum = aRad + halfB.magnitude;
+                        if ((bc - ac).sqrMagnitude > rSum * rSum) continue;
+                        DQuaternion br = rgB * pb.Rotation;
+                        if (!PartGeometry.ObbObbSat(ac, pa.Half, ar, bc, halfB, br,
+                                out DVector3 n, out double depth, out DVector3 pt)) continue;
+                        any = true;
+                        if (depth <= bestDepth) continue;
+                        bestDepth = depth;
+                        hit = new CollisionContactPoint
+                        {
+                            Point = curA + pt,
+                            Normal = n,
+                            Penetration = depth,
+                        };
+                    }
+                }
+                return any;
+            }
+
+            RotatingCcdSweeps++;
+            RotatingCcdHitTests = 0;
+            long ccdSweepTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            double lastNo = 0.0, firstYes = -1.0;
+            for (int k = 1; k <= samples; k++)
+            {
+                double t = k / (double)samples;
+                if (!HitAt(t, 0.0, out _))
+                {
+                    // 膨胀命中但精确未命中 ⇒ 只是"靠近"，仍算未命中（二分必须用精确命中维持不变式）。
+                    lastNo = t;
+                    continue;
+                }
+                firstYes = t;
+                break;
+            }
+            // 粗扫全部落空：用膨胀扫一遍兜"采样点之间的薄件穿越"（命中后从 t=0 密化二分）。
+            if (firstYes < 0.0)
+            {
+                for (int k = 1; k <= samples; k++)
+                {
+                    double t = k / (double)samples;
+                    if (!HitAt(t, inflate, out _)) { lastNo = t; continue; }
+                    // 在 [lastNo, t] 内用精确命中做 12 次细分找首个精确命中；
+                    // 找不到 ⇒ 只是邻域接近，继续。
+                    double lo = lastNo, hi = t;
+                    bool found = false;
+                    for (int it = 0; it < bisectIters; it++)
+                    {
+                        double mid = 0.5 * (lo + hi);
+                        if (HitAt(mid, 0.0, out _)) { hi = mid; found = true; }
+                        else lo = mid;
+                    }
+                    if (found) { lastNo = lo; firstYes = hi; break; }
+                    lastNo = t;
+                }
+            }
+            if (firstYes < 0.0)
+            {
+                RotatingCcdLastMicros = (System.Diagnostics.Stopwatch.GetTimestamp() - ccdSweepTicks)
+                    * (1_000_000.0 / System.Diagnostics.Stopwatch.Frequency);
+                return false;
+            }
+
+            for (int it = 0; it < bisectIters; it++)
+            {
+                double mid = 0.5 * (lastNo + firstYes);
+                if (HitAt(mid, 0.0, out _)) firstYes = mid; else lastNo = mid;
+            }
+            stopRel = prevRel + delta * firstYes;
+            HitAt(firstYes, 0.0, out contact);
+            RotatingCcdLastMicros = (System.Diagnostics.Stopwatch.GetTimestamp() - ccdSweepTicks)
+                * (1_000_000.0 / System.Diagnostics.Stopwatch.Frequency);
+            return true;
+        }
+
+        /// <summary>
+        /// A（2026-12-11）：**终点盒重叠**分支里的旋转扫掠。返回 true = 已经停位并按 CCD 语义响应
+        /// （调用方跳过精确窄相）；false = 没扫到 / 正在分离 / 不适用，调用方维持原逻辑。
+        /// </summary>
+        private bool TryResolveRotatingSweepOverlap(SpaceEntityGroup a, SpaceEntityGroup b,
+            DVector3 prevA, DVector3 prevB,
+            DVector3 curAMin, DVector3 curAMax, DVector3 curBMin, DVector3 curBMax,
+            HashSet<int>? destroyedMissiles)
+        {
+            DVector3 curA = GetGroupPos(a);
+            DVector3 curB = GetGroupPos(b);
+            DVector3 prevRel = prevB - prevA;
+            DVector3 curRel = curB - curA;
+            if (!TryComputeRotatingPartStop(a, b, prevRel, curRel, curA,
+                    out DVector3 stopRel, out CollisionContactPoint contact))
+                return false;
+            return RespondTunneled(a, b, stopRel, contact.Normal, true, contact,
+                prevRel, curRel, curBMin, curBMax, destroyedMissiles);
+        }
+
+        /// <summary>
+        /// CCD 命中后的统一响应（原 `ResolveTunneled` 命中体，A 抽出来给两条停点路径复用）。
+        /// `hasPartContact` 时把件接触写进 `contactScratch`：否则 `SeparateByContacts` 会拿
+        /// 空/陈旧的接触集回退组盒分离，把刚停好的 B 沿最小重叠轴推走（P0-S3 实测 −0.977 m）。
+        /// 返回 true = 已停位并响应；false = 正在分离（不改变任何状态）。
+        /// </summary>
+        private bool RespondTunneled(SpaceEntityGroup a, SpaceEntityGroup b,
+            DVector3 stopRel, DVector3 normal, bool hasPartContact,
+            in CollisionContactPoint partContact,
+            DVector3 prevCenterRel, DVector3 curCenterRel,
+            DVector3 curBMin, DVector3 curBMax,
+            HashSet<int>? destroyedMissiles)
+        {
+            DVector3 curA = GetGroupPos(a);
+            DVector3 va = GetGroupVelocity(a);
+            DVector3 vb = GetGroupVelocity(b);
+            double vRel = ResolveImpactSpeed(ref normal, va - vb, stopRel);
+            if (vRel <= 0.0)
+            {
+                // 已在分离：绝不能再 ApplyTunneledStop（会把 B 拖到 A 的新表面，形成黏着）。
+                if (DebugDetailedCollision)
+                {
+                    Log.Message($"[TOI诊断] G{a.GroupId}→G{b.GroupId} prevRel=({prevCenterRel.x:F1},{prevCenterRel.y:F1},{prevCenterRel.z:F1}) curRel=({curCenterRel.x:F1},{curCenterRel.y:F1},{curCenterRel.z:F1}) stopRel=({stopRel.x:F1},{stopRel.y:F1},{stopRel.z:F1}) n=({normal.x:F2},{normal.y:F2},{normal.z:F2}) vRel={vRel:F2} ⇒ 分离中，跳过停位");
+                }
+                return false;
+            }
+
+            ApplyTunneledStop(b, curA + stopRel, a.GroupId);
+
+            if (hasPartContact)
+            {
+                // 停位后的位置分离必须用真实件接触；否则退组盒分离（见方法注释）。
+                contactScratch.Clear();
+                contactScratch.Add(new CollisionContactPoint
+                {
+                    Point = partContact.Point,
+                    Normal = normal,
+                    Penetration = partContact.Penetration > 0.0 ? partContact.Penetration : 0.0,
+                });
+            }
+
+            if (DebugDetailedCollision)
+            {
+                Log.Message($"[TOI诊断] G{a.GroupId}→G{b.GroupId} prevRel=({prevCenterRel.x:F1},{prevCenterRel.y:F1},{prevCenterRel.z:F1}) curRel=({curCenterRel.x:F1},{curCenterRel.y:F1},{curCenterRel.z:F1}) stopRel=({stopRel.x:F1},{stopRel.y:F1},{stopRel.z:F1}) n=({normal.x:F2},{normal.y:F2},{normal.z:F2}) vRel={vRel:F2} ⇒ {(vRel >= CollisionExplosionSpeedThreshold ? "爆炸" : "撞击")}");
+            }
+
+            DVector3 contact;
+            if (hasPartContact)
+            {
+                contact = partContact.Point;
+            }
+            else
+            {
+                DVector3 halfB = (curBMax - curBMin) * 0.5;
+                double support = System.Math.Abs(normal.x) * halfB.x
+                               + System.Math.Abs(normal.y) * halfB.y
+                               + System.Math.Abs(normal.z) * halfB.z;
+                contact = curA + stopRel - normal * support;
+            }
+            DVector3 pa = GetGroupPos(a);
+            DVector3 pb = GetGroupPos(b);
+            if (vRel >= CollisionExplosionSpeedThreshold)
+            {
+                RespExplosionCcd++;   // 只读分支计数（CCD 入口，A 不影响；分开记免得混淆）
+                long colExplosionClock = PerfProbe.CollisionStageStart();
+                TriggerExplosion(a, b, pa, pb, va, vb, normal, vRel, contact, destroyedMissiles);
+                PerfProbe.CollisionStageEnd(PerfProbe.ColStageExplosion, colExplosionClock);
+            }
+            else
+            {
+                RespImpactCcd++;
+                ResolveImpact(a, b, pa, pb, va, vb, normal, vRel, contact, false);
+            }
+            return true;
         }
 
         /// <summary>
@@ -1889,6 +2255,16 @@ namespace PioneerFramework.Combat
             DVector3 aMinRel = curAMin - curA;
             DVector3 aMaxRel = curAMax - curA;
 
+            // A（2026-12-11）：旋转对优先走**件级 OBB 扫掠**（插值姿态）。
+            // |ω| 门控：非旋转对只多一次 sqrMagnitude 判断，零额外成本；扫到了就跳过组盒停点与旧细化。
+            if (TryComputeRotatingPartStop(a, b, prevCenterRel, curCenterRel, curA,
+                    out DVector3 rotStopRel, out CollisionContactPoint rotContact))
+            {
+                RespondTunneled(a, b, rotStopRel, rotContact.Normal, true, rotContact,
+                    prevCenterRel, curCenterRel, curBMin, curBMax, destroyedMissiles);
+                return;
+            }
+
             if (TryComputeTunneledStopWithNormal(prevCenterRel, curCenterRel, bMinRel, bMaxRel,
                     aMinRel, aMaxRel, out var stopRel, out var normal))
             {
@@ -1899,55 +2275,8 @@ namespace PioneerFramework.Combat
                     out var partContact, out bool hasPartContact);
                 // 精确 part 命中时，法向/接触点用 part 的；否则回组盒法向。
                 if (hasPartContact) normal = partContact.Normal;
-                // 碰6（2026-10-17）：TOI 命中点**也要走碰撞响应**——只停位置不反速度会让 B 每步重新撞进来，
-                // 形成"靠近→被停→再靠近"的锯齿（用户看到的"一段一段地远离"即此）。
-                DVector3 va = GetGroupVelocity(a);
-                DVector3 vb = GetGroupVelocity(b);
-                double vRel = ResolveImpactSpeed(ref normal, va - vb, stopRel);
-                if (vRel <= 0.0)
-                {
-                    // 已在分离：绝不能再 ApplyTunneledStop（会把 B 拖到 A 的新表面，形成黏着）。
-                    if (DebugDetailedCollision)
-                    {
-                        Log.Message($"[TOI诊断] G{a.GroupId}→G{b.GroupId} prevRel=({prevCenterRel.x:F1},{prevCenterRel.y:F1},{prevCenterRel.z:F1}) curRel=({curCenterRel.x:F1},{curCenterRel.y:F1},{curCenterRel.z:F1}) stopRel=({stopRel.x:F1},{stopRel.y:F1},{stopRel.z:F1}) n=({normal.x:F2},{normal.y:F2},{normal.z:F2}) vRel={vRel:F2} ⇒ 分离中，跳过停位");
-                    }
-                    return;
-                }
-
-                ApplyTunneledStop(b, curA + stopRel, a.GroupId);
-
-                if (DebugDetailedCollision)
-                {
-                    Log.Message($"[TOI诊断] G{a.GroupId}→G{b.GroupId} prevRel=({prevCenterRel.x:F1},{prevCenterRel.y:F1},{prevCenterRel.z:F1}) curRel=({curCenterRel.x:F1},{curCenterRel.y:F1},{curCenterRel.z:F1}) stopRel=({stopRel.x:F1},{stopRel.y:F1},{stopRel.z:F1}) n=({normal.x:F2},{normal.y:F2},{normal.z:F2}) vRel={vRel:F2} ⇒ {(vRel >= CollisionExplosionSpeedThreshold ? "爆炸" : "撞击")}");
-                }
-
-                DVector3 contact;
-                if (hasPartContact)
-                {
-                    contact = partContact.Point;
-                }
-                else
-                {
-                    DVector3 halfB = (curBMax - curBMin) * 0.5;
-                    double support = System.Math.Abs(normal.x) * halfB.x
-                                   + System.Math.Abs(normal.y) * halfB.y
-                                   + System.Math.Abs(normal.z) * halfB.z;
-                    contact = curA + stopRel - normal * support;
-                }
-                DVector3 pa = GetGroupPos(a);
-                DVector3 pb = GetGroupPos(b);
-                if (vRel >= CollisionExplosionSpeedThreshold)
-                {
-                    RespExplosionCcd++;   // 只读分支计数（CCD 入口，A 不影响；分开记免得混淆）
-                    long colExplosionClock = PerfProbe.CollisionStageStart();
-                    TriggerExplosion(a, b, pa, pb, va, vb, normal, vRel, contact, destroyedMissiles);
-                    PerfProbe.CollisionStageEnd(PerfProbe.ColStageExplosion, colExplosionClock);
-                }
-                else
-                {
-                    RespImpactCcd++;
-                    ResolveImpact(a, b, pa, pb, va, vb, normal, vRel, contact, false);
-                }
+                RespondTunneled(a, b, stopRel, normal, hasPartContact, partContact,
+                    prevCenterRel, curCenterRel, curBMin, curBMax, destroyedMissiles);
                 return;
             }
             else if (DebugDetailedCollision)
@@ -4712,6 +5041,7 @@ namespace PioneerFramework.Combat
             shipLastPositions.Remove(groupId);
             shipPrevPositions.Remove(groupId);
             shipPrevAabbs.Remove(groupId);
+            shipStepRotations.Remove(groupId);
             groupCollisionCache.Remove(groupId);
             // 射弹继续飞行，不清理
         }
@@ -4728,6 +5058,7 @@ namespace PioneerFramework.Combat
             if (!shipLastPositions.ContainsKey(gid))
                 shipLastPositions[gid] = GetGroupPos(group);
             shipPrevPositions.Remove(gid);
+            shipStepRotations.Remove(gid);
             groupCollisionCache.Remove(gid);
         }
 
