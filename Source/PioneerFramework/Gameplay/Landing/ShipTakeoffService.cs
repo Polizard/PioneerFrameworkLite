@@ -598,26 +598,32 @@ namespace PioneerFramework.Landing
             foreach (IntVec3 cell in area.ActiveCells)
             {
                 LandingCellTerrainSnapshot? snapshot = vessel.OriginalTerrain.FirstOrDefault(s => s.Cell == cell);
-                if (snapshot == null)
-                    throw new InvalidOperationException($"没有落地前地形快照：{cell}");
-                TerrainDef terrain = DefDatabase<TerrainDef>.GetNamedSilentFail(snapshot.TerrainDefName)
-                    ?? throw new InvalidOperationException($"地形 Def 缺失：{snapshot.TerrainDefName}");
-                if (string.IsNullOrEmpty(snapshot.FoundationDefName))
+                TerrainDef terrain;
+                TerrainDef? foundation = null;
+                RoofDef? roof = null;
+
+                if (snapshot != null)
                 {
-                    if (source.terrainGrid.FoundationAt(cell) != null)
-                        source.terrainGrid.RemoveFoundation(cell, false);
+                    terrain = DefDatabase<TerrainDef>.GetNamedSilentFail(snapshot.TerrainDefName)
+                        ?? throw new InvalidOperationException($"地形 Def 缺失：{snapshot.TerrainDefName}");
+                    if (!string.IsNullOrEmpty(snapshot.FoundationDefName))
+                        foundation = DefDatabase<TerrainDef>.GetNamedSilentFail(snapshot.FoundationDefName)
+                            ?? throw new InvalidOperationException($"地基 Def 缺失：{snapshot.FoundationDefName}");
+                    if (!string.IsNullOrEmpty(snapshot.RoofDefName))
+                        roof = DefDatabase<RoofDef>.GetNamedSilentFail(snapshot.RoofDefName)
+                            ?? throw new InvalidOperationException($"屋顶 Def 缺失：{snapshot.RoofDefName}");
                 }
                 else
                 {
-                    TerrainDef foundation = DefDatabase<TerrainDef>.GetNamedSilentFail(snapshot.FoundationDefName)
-                        ?? throw new InvalidOperationException($"地基 Def 缺失：{snapshot.FoundationDefName}");
-                    source.terrainGrid.SetFoundation(cell, foundation);
+                    // 扩建格没有落地快照：优先 underGrid，其次地图基础地形；绝不把 PFL 甲板留在源图。
+                    terrain = source.terrainGrid.UnderTerrainAt(cell) ?? source.terrainGrid.BaseTerrainAt(cell);
                 }
+
+                if (foundation != null)
+                    source.terrainGrid.SetFoundation(cell, foundation);
+                else if (source.terrainGrid.FoundationAt(cell) != null)
+                    source.terrainGrid.RemoveFoundation(cell, false);
                 source.terrainGrid.SetTerrain(cell, terrain);
-                RoofDef? roof = string.IsNullOrEmpty(snapshot.RoofDefName)
-                    ? null : DefDatabase<RoofDef>.GetNamedSilentFail(snapshot.RoofDefName);
-                if (!string.IsNullOrEmpty(snapshot.RoofDefName) && roof == null)
-                    throw new InvalidOperationException($"屋顶 Def 缺失：{snapshot.RoofDefName}");
                 source.roofGrid.SetRoof(cell, roof);
             }
         }

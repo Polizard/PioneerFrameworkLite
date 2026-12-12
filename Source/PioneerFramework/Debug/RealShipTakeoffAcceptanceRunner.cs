@@ -32,7 +32,7 @@ namespace PioneerFramework
                 return;
             }
 
-            CellRect rect = FindClearRect(map, 3, 3);
+            CellRect rect = FindClearRect(map, 3, 3, registry);
             if (rect.IsEmpty) { PflTestKit.Check(PflTestKit.Kind.Value, false, "前置：3×3 空地", "none"); return; }
 
             ShipRecord? record = null;
@@ -138,7 +138,7 @@ namespace PioneerFramework
             }
         }
 
-        private static CellRect FindClearRect(Map map, int w, int h)
+        private static CellRect FindClearRect(Map map, int w, int h, GameComponent_ShipRegistry registry)
         {
             for (int r = 0; r < 30; r++)
                 for (int dz = -r; dz <= r; dz++)
@@ -151,7 +151,8 @@ namespace PioneerFramework
                         {
                             if (!c.InBounds(map) || !c.Standable(map) || c.GetFirstBuilding(map) != null ||
                                 c.GetFirstItem(map) != null || c.GetFirstPawn(map) != null ||
-                                map.terrainGrid.UnderTerrainAt(c) != null) { ok = false; break; }
+                                map.terrainGrid.UnderTerrainAt(c) != null ||
+                                registry.GetShipAt(map, c) != null) { ok = false; break; }
                         }
                         if (ok) return rect;
                     }

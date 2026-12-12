@@ -26,7 +26,7 @@ namespace PioneerFramework
                 return;
             }
 
-            CellRect rect = FindClearRect(map, 3, 3);
+            CellRect rect = FindClearRect(map, 3, 3, registry);
             if (rect.IsEmpty)
             {
                 Messages.Message("找不到 3×3 空地。", MessageTypeDefOf.RejectInput, false);
@@ -91,7 +91,7 @@ namespace PioneerFramework
             Log.Message($"[PFL TestShip] craft={record.CraftId} area={area.ID} anchor={anchorCell} core={coreCell} rect={rect}");
         }
 
-        private static CellRect FindClearRect(Map map, int w, int h)
+        private static CellRect FindClearRect(Map map, int w, int h, GameComponent_ShipRegistry registry)
         {
             for (int r = 0; r < 30; r++)
                 for (int dz = -r; dz <= r; dz++)
@@ -105,6 +105,7 @@ namespace PioneerFramework
                             if (!c.InBounds(map) || !c.Standable(map) || c.GetFirstBuilding(map) != null ||
                                 c.GetFirstItem(map) != null || c.GetFirstPawn(map) != null ||
                                 map.terrainGrid.UnderTerrainAt(c) != null ||
+                                registry.GetShipAt(map, c) != null ||
                                 map.zoneManager.AllZones.Any(z => z.Cells.Contains(c)) ||
                                 map.haulDestinationManager.SlotGroupAt(c) != null) { ok = false; break; }
                         }
