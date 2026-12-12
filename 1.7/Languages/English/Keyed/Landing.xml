@@ -52,4 +52,16 @@
   <PFL_TouchdownRequestMap>Generate and enter landing site map</PFL_TouchdownRequestMap>
   <PFL_TouchdownUnsupported>This touchdown test supports one entity with one loaded ship map on a valid Earth tile. The original cabin and touchdown records are retained.</PFL_TouchdownUnsupported>
   <PFL_TouchdownCrashLanding>Group {0} crash-landed on a tile unsuitable for a safe landing. The original cabin and touchdown records are retained.</PFL_TouchdownCrashLanding>
+  <PFL_LandingCannotPlace>Can't place</PFL_LandingCannotPlace>
+  <PFL_LandingCannotPlaceNow>Cannot abandon now: every source map must still be pending.</PFL_LandingCannotPlaceNow>
+  <PFL_LandingNoSite>No usable landing site nearby ({0} rings searched; {1}).</PFL_LandingNoSite>
+  <PFL_LandingDeleteAbandonedMap>Delete this map</PFL_LandingDeleteAbandonedMap>
+  <PFL_LandingDeleteAbandonedMapDesc>This is an abandoned temporary landing site. Deleting it is permanent.</PFL_LandingDeleteAbandonedMapDesc>
+  <PFL_LandingDeleteAbandonedMapConfirm>Delete this abandoned map?</PFL_LandingDeleteAbandonedMapConfirm>
+  <PFL_LandingWreckInspect>A burned-out spacecraft wreck. It cannot be salvaged or entered.</PFL_LandingWreckInspect>
+  <PFL_LandingNoSourceMap>This ship has no source map, so it cannot use select-tile landing. Use physical touchdown, or give the ship a map first.</PFL_LandingNoSourceMap>
+  <PFL_LandingActualSite>Actual site: tile {0} ({1}), Δv {2} m/s, surface distance {3} km</PFL_LandingActualSite>
+  <PFL_LandingActualSiteNoQuote>Actual site: tile {0}; no quote available for this tile (the selected tile's reading is not reused).</PFL_LandingActualSiteNoQuote>
+  <PFL_LandingSiteAdjusted>Site expanded: actual tile {0} ({1}), originally selected tile {2}.</PFL_LandingSiteAdjusted>
+  <PFL_LandingQuoteChanged>After site expansion the Δv quote is {0} m/s (originally charged {1} m/s); notification only, no extra debit or refund.</PFL_LandingQuoteChanged>
 </LanguageData>

@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using HarmonyLib;
 using PioneerFramework.Celestial;
 using PioneerFramework.TestSupport.Celestial;
 using PioneerFramework.Landing;
+using RimWorld;
 using RimWorld.Planet;
 using Verse;
 using Xunit;
@@ -17,7 +19,9 @@ public class CelestialSurfaceConsumerTests
     private static double currentSeconds;
     private static double? capturedImpact;
     private static bool destroyed;
+    private static Faction Player;
     private static bool ReadSeconds(ref double __result) { __result = currentSeconds; return false; }
+    private static bool SupplyPlayer(ref Faction __result) { __result = Player; return false; }
     private static bool CaptureTouchdown(double groundSpeed, ref bool __result)
     { capturedImpact = groundSpeed; __result = true; return false; }
     private static bool RejectDestruction() { destroyed = true; return false; }
@@ -179,6 +183,10 @@ public class CelestialSurfaceConsumerTests
         public Fixture()
         {
             currentSeconds = 0.6;
+            Player = (Faction)RuntimeHelpers.GetUninitializedObject(typeof(Faction));
+            Player.loadID = 9;
+            clock.Patch(AccessTools.PropertyGetter(typeof(Faction), nameof(Faction.OfPlayer)),
+                prefix: new HarmonyMethod(typeof(CelestialSurfaceConsumerTests), nameof(SupplyPlayer)));
             clock.Patch(AccessTools.Method(typeof(TimeScaleManager), nameof(TimeScaleManager.GetPhysicsTickSafe)),
                 prefix: new HarmonyMethod(typeof(CelestialSurfaceConsumerTests), nameof(ReadSeconds)));
             var atmosphere = new CompProperties_Atmosphere { key = "air", rho0 = new() { value = 1.2 },
@@ -204,6 +212,6 @@ public class CelestialSurfaceConsumerTests
             Space = new SpaceGameComp(world.Native.Game);
             world.Native.Game.components.Add(Space);
         }
-        public void Dispose() { clock.UnpatchAll(clock.Id); Scope.Dispose(); world.Dispose(); }
+        public void Dispose() { clock.UnpatchAll(clock.Id); Player = null; Scope.Dispose(); world.Dispose(); }
     }
 }

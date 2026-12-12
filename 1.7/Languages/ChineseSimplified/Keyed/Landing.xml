@@ -52,4 +52,16 @@
   <PFL_TouchdownRequestMap>生成并进入落点地图</PFL_TouchdownRequestMap>
   <PFL_TouchdownUnsupported>本轮接地测试仅支持地球有效地块上的单实体、单张已加载船图。原船舱和接地记录已保留。</PFL_TouchdownUnsupported>
   <PFL_TouchdownCrashLanding>编队 {0} 在无法安全着陆的地块发生坠落事故。原船舱与接地记录已保留。</PFL_TouchdownCrashLanding>
+  <PFL_LandingCannotPlace>放不下</PFL_LandingCannotPlace>
+  <PFL_LandingCannotPlaceNow>现在不能放弃：必须所有源图仍处于待搬运状态。</PFL_LandingCannotPlaceNow>
+  <PFL_LandingNoSite>附近没有可用落点（已扩 {0} 圈；原因：{1}）。</PFL_LandingNoSite>
+  <PFL_LandingDeleteAbandonedMap>删除此图</PFL_LandingDeleteAbandonedMap>
+  <PFL_LandingDeleteAbandonedMapDesc>这张图是被放弃的临时落点；删除后地图与其中内容不可恢复。</PFL_LandingDeleteAbandonedMapDesc>
+  <PFL_LandingDeleteAbandonedMapConfirm>确定删除这张被放弃的地图？</PFL_LandingDeleteAbandonedMapConfirm>
+  <PFL_LandingWreckInspect>烧毁的飞船残骸；无法打捞或进入。</PFL_LandingWreckInspect>
+  <PFL_LandingNoSourceMap>这艘船没有源地图，不能使用「选择落点」主动降落；请用物理触地，或先给船一个地图。</PFL_LandingNoSourceMap>
+  <PFL_LandingActualSite>实得落点：tile {0}（{1}），Δv {2} m/s，地表距离 {3} km</PFL_LandingActualSite>
+  <PFL_LandingActualSiteNoQuote>实得落点：tile {0}；该格报价不可用（不沿用原选格读数）。</PFL_LandingActualSiteNoQuote>
+  <PFL_LandingSiteAdjusted>落点外扩：实得 tile {0}（{1}），原选 tile {2}。</PFL_LandingSiteAdjusted>
+  <PFL_LandingQuoteChanged>落点外扩后 Δv 报价 {0} m/s（原扣料报价 {1} m/s）；只提示，不补扣、不退料。</PFL_LandingQuoteChanged>
 </LanguageData>

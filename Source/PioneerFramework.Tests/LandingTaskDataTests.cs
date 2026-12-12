@@ -21,4 +21,18 @@ public class LandingTaskDataTests
         map.MapId = 84;
         Assert.Equal(operation, map.OperationId("task"));
     }
+
+    [Fact]
+    public void AwaitingPlacementCanRetargetToPreparingDestination()
+    {
+        var task = new LandingTaskData { TaskId = "retarget", Status = LandingTransitStatus.AwaitingPlacement };
+        Assert.True(task.TryTransition(LandingTransitStatus.PreparingDestination, out _));
+        Assert.Equal(LandingTransitStatus.PreparingDestination, task.Status);
+    }
+
+    [Fact]
+    public void RetargetFlagDefaultsOff()
+    {
+        Assert.False(new LandingTaskData().ForceNewDestination);
+    }
 }

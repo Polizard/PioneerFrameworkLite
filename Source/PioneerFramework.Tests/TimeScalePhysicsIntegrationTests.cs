@@ -135,6 +135,11 @@ public class TimeScalePhysicsIntegrationTests
         TimeScaleProtocolTests.WithClock((host, clock) =>
         {
             var ship = AddMovingShip(host);
+            // 本测试只测"移动引力源在段首星历采样"：船被放到 2000 m（地球半径 5,000,000 的内部）
+            // 是为了让月球引力占主导。碰撞结算（触地/坠毁）由 SecondaryImpactFrameTests /
+            // SpaceAiPlanetImpactTests / SurfaceTouchdownTests 单独覆盖，这里显式豁免，避免把
+            // "测试夹具中的船在地球内部"误判成触地（HEAD 049fee1 起既有的红，2026-12-09 triage）。
+            ship.exemptPlanetCollision = true;
             var bodies = host.Game.GetComponent<CelestialBodyManager>();
             AccessTools.Property(typeof(CelestialBodyInfo), nameof(CelestialBodyInfo.ParentBodyId)).SetValue(bodies.GetBodyById(0), -1);
             var moon = new CelestialBodyInfo { bodyId = 1, bodyType = CelestialBodyType.Moon, ParentBodyId = 0, orbitRadius = 1000,

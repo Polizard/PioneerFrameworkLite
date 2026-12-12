@@ -104,14 +104,42 @@ namespace PioneerFramework.Landing
         }
     }
 
+    /// <summary>P1-2：实得落点快照。报价/经纬度/距离必须对应 TargetTile，不能拿玩家原选格冒充。</summary>
+    public sealed class LandingDestinationSnapshot : IExposable
+    {
+        public PlanetTile Tile = PlanetTile.Invalid;
+        public bool HasQuote;
+        public double DeltaV, SurfaceDistance, MaxSurfaceDistance, LatitudeRad, LongitudeRad;
+        public string Spot = "";
+        public void ExposeData()
+        {
+            Scribe_Values.Look(ref Tile, "tile");
+            Scribe_Values.Look(ref HasQuote, "hasQuote");
+            Scribe_Values.Look(ref DeltaV, "deltaV");
+            Scribe_Values.Look(ref SurfaceDistance, "surfaceDistance");
+            Scribe_Values.Look(ref MaxSurfaceDistance, "maxDistance");
+            Scribe_Values.Look(ref LatitudeRad, "latitude");
+            Scribe_Values.Look(ref LongitudeRad, "longitude");
+            Scribe_Values.Look(ref Spot, "spot");
+        }
+    }
+
     public sealed class LandingTaskData : IExposable, ILoadReferenceable
     {
         public string TaskId = Guid.NewGuid().ToString("N");
         public int GroupId, TargetBodyId, StartTick, DurationTicks = 180;
         public int DestinationParentId = -1, DestinationMapId = -1, RecoverySiteId = -1;
+        /// <summary>P0-2b：「放不下」后强制重新找空地/生成新图，不复用当前 destination map。</summary>
+        public bool ForceNewDestination;
+        /// <summary>P1-2：初始落点是否已在报价/扣料前解析（已有图或 BFS 实得格）。</summary>
+        public bool DestinationResolved;
         public List<int> EntityIds = new List<int>(), MaplessEntityIds = new List<int>();
         public PlanetTile TargetTile = PlanetTile.Invalid;
         public SystemVec3 DepartureCenter, StartPosition;
+        /// <summary>P1-2：出发时刻的船速度/天体速度/物理 tick，用于外扩后重算实得格报价。</summary>
+        public SystemVec3 StartVelocity, DepartureVelocity;
+        public double StartPhysicsTick;
+        public LandingDestinationSnapshot Destination = new();
         public LandingTransitStatus Status, ResumeStage;
         // 旧档缺少快照时仍表示主动降落。
         public SurfaceTouchdownData? Touchdown;
@@ -130,6 +158,7 @@ namespace PioneerFramework.Landing
                 (Status == LandingTransitStatus.InFlight && (next == LandingTransitStatus.PreparingDestination || next == LandingTransitStatus.Completing)) ||
                 (Status == LandingTransitStatus.PreparingDestination && next == LandingTransitStatus.AwaitingPlacement) ||
                 (Status == LandingTransitStatus.AwaitingPlacement && next == LandingTransitStatus.Transferring) ||
+                (Status == LandingTransitStatus.AwaitingPlacement && next == LandingTransitStatus.PreparingDestination) ||
                 (Status == LandingTransitStatus.Transferring && (next == LandingTransitStatus.AwaitingPlacement || next == LandingTransitStatus.Completing)) ||
                 (Status == LandingTransitStatus.Completing && next == LandingTransitStatus.Completed) ||
                 (Status == LandingTransitStatus.AwaitingMapRequest && next == LandingTransitStatus.PreparingDestination) ||
@@ -141,11 +170,16 @@ namespace PioneerFramework.Landing
         {
             Scribe_Values.Look(ref TaskId, "taskId"); Scribe_Values.Look(ref GroupId, "groupId");
             Scribe_Values.Look(ref TargetBodyId, "bodyId"); Scribe_Values.Look(ref TargetTile, "targetTile");
+            Scribe_Values.Look(ref DestinationResolved, "destinationResolved");
+            Scribe_Deep.Look(ref Destination, "destination");
             Scribe_Values.Look(ref StartTick, "startTick"); Scribe_Values.Look(ref DurationTicks, "duration", 180);
             Scribe_Values.Look(ref DestinationParentId, "destinationParent", -1); Scribe_Values.Look(ref DestinationMapId, "destinationMap", -1);
+            Scribe_Values.Look(ref ForceNewDestination, "forceNewDestination");
             Scribe_Values.Look(ref RecoverySiteId, "recoverySite", -1);
             Scribe_Collections.Look(ref EntityIds, "entities", LookMode.Value); Scribe_Collections.Look(ref MaplessEntityIds, "maplessEntities", LookMode.Value);
             SystemVec3.Scribe("departureCenter", ref DepartureCenter); SystemVec3.Scribe("startPosition", ref StartPosition);
+            SystemVec3.Scribe("startVelocity", ref StartVelocity); SystemVec3.Scribe("departureVelocity", ref DepartureVelocity);
+            Scribe_Values.Look(ref StartPhysicsTick, "startPhysicsTick");
             Scribe_Values.Look(ref Status, "status"); Scribe_Values.Look(ref ResumeStage, "resumeStage");
             Scribe_Deep.Look(ref Touchdown, "touchdown");
             Scribe_Deep.Look(ref FuelReceipt, "fuelReceipt"); Scribe_Deep.Look(ref Suspension, "suspension");

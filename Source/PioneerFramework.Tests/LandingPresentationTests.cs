@@ -30,6 +30,7 @@ public class LandingPresentationTests
     [InlineData(typeof(LandingTransitWorldObject))]
     [InlineData(typeof(LandedGroupWorldObject))]
     [InlineData(typeof(LandedShipMapParent))]
+    [InlineData(typeof(LandedWreckWorldObject))]
     public void LandingMarkersStayExpandedAtNearZoomAndRespectHiddenIconPreference(Type type)
     {
         Assert.Equal(1f, LandingWorldObjectPresentation.ExpandedTransition(type, true, false, 0f));

@@ -134,9 +134,9 @@ public class CelestialConsumerIntegrationTests
         int handle = f.Scope.Runtime.Query(f.Root.Header.OwnerId).Value.Description.Handle;
         var other = f.Scope.Runtime.CaptureCatalog().Bodies.First(body => body.Handle != handle);
         var task = new Landing.LandingTaskData { TargetTile = new RimWorld.Planet.PlanetTile(0, f.Root), TargetBodyId = other.Handle };
-        Assert.Throws<InvalidOperationException>(() => Landing.LandingDestinationRuntime.Generate(task, new(250, 250)));
+        Assert.Throws<InvalidOperationException>(() => Landing.LandingDestinationRuntime.Generate(task, new(250, 250), new(250, 250)));
         task.TargetBodyId = handle;
-        Assert.Same(existing, Landing.LandingDestinationRuntime.Generate(task, new(250, 250)));
+        Assert.Same(existing, Landing.LandingDestinationRuntime.Generate(task, new(250, 250), new(250, 250)));
         Assert.Equal(existing.Parent.ID, task.DestinationParentId);
         Assert.Single(f.Scope.Runtime.Maps.CaptureSites());
     }

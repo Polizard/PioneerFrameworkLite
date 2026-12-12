@@ -5786,7 +5786,7 @@ namespace PioneerFramework
         }
 
         /// <summary>经纬度（弧度）→ "北纬 30.0° 东经 120.0°"。**落点读数的唯一格式口**（两处各写一份即两套口径）。</summary>
-        private static string FormatLongLat(double latRad, double lonRad)
+        internal static string FormatLongLat(double latRad, double lonRad)
         {
             double latDeg = latRad * 180.0 / Math.PI;
             double lonDeg = lonRad * 180.0 / Math.PI;
@@ -5872,6 +5872,37 @@ namespace PioneerFramework
                 return;
             }
 
+            // D2b：多 part 船（>1 件）触地 ⇒ 残骸（玩家/AI 同规则）。
+            if (Landing.SurfaceTouchdownService.IsMultiPartShip(this, group))
+            {
+                int wreckBodyId = group.CelestialBodyId;
+                PhysicsLogMessage($"[Collision] Multi-part group {groupId} WRECKED on {bodyName} at ({spot}) — touchdown speed {impactSpeed:F1} m/s.");
+                DestroyGroup(groupId, $"多 part 船触地{bodyName}（{spot}），接地 {impactSpeed:F1} m/s");
+                SpawnWreck(mgr, wreckBodyId, relPos, physicsTick, groupId);
+                return;
+            }
+
+            // P0-3（D4）：玩家有图船显式绕过速度门；AI 有图船触地即销毁（残骸 P1-1）；
+            // AI/无图探针仍走下面的 IsSafeLandingSpeed 判据。
+            int playerFactionId = Faction.OfPlayer.loadID;
+            bool mappedSource = Landing.SurfaceTouchdownService.HasMappedSource(this, group);
+            if (mappedSource && playerFactionId >= 0 && group.FactionId != playerFactionId)
+            {
+                int wreckBodyId = group.CelestialBodyId;
+                PhysicsLogMessage($"[Collision] AI mapped group {groupId} DESTROYED on {bodyName} at ({spot}) — touchdown speed {impactSpeed:F1} m/s.");
+                DestroyGroup(groupId, $"AI 有图组触地{bodyName}（{spot}），接地 {impactSpeed:F1} m/s");
+                SpawnWreck(mgr, wreckBodyId, relPos, physicsTick, groupId);
+                return;
+            }
+
+            bool playerTouchdown = Landing.SurfaceTouchdownService.CanHandle(this, group, playerFactionId);
+            if (playerTouchdown)
+            {
+                SettleOnSurface(group, ref relPos, groundClearance);
+                if (Landing.SurfaceTouchdownService.TryHandle(this, group, relPos, relVel, physicsTick, impactSpeed, latRad, lonRad,
+                    allowUnsafeSpeed: true)) return;
+            }
+
             // 判据本体 = `SpaceConstants.IsSafeLandingSpeed`（唯一权威、可纯测；本处只调用）
             if (!SpaceConstants.IsSafeLandingSpeed(impactSpeed))
             {
@@ -5892,13 +5923,7 @@ namespace PioneerFramework
                 // 2026-11-29（P3）：落地结算前把组原点沿径向推到"最低零件刚好贴面"——
                 // 长条船不再悬在半空落地，零件也不会陷进地表。只改位置（等价一次穿透投影），不改速度；
                 // Landed 档随后按这个位置钉固连坐标。
-                if (groundClearance < 0.0 && relPos.sqrMagnitude > 1e-12)
-                {
-                    DVector3 settle = relPos.normalized * (-groundClearance);
-                    group.CurrentOrbit.positionSystem = (SystemVec3)(group.CurrentOrbit.positionSystem.v + settle);
-                    group.OrbitDirty = true;
-                    relPos += settle;
-                }
+                SettleOnSurface(group, ref relPos, groundClearance);
 
                 if (Landing.SurfaceTouchdownService.TryHandle(this, group, relPos, relVel, physicsTick, impactSpeed, latRad, lonRad)) return;
 
@@ -5911,6 +5936,34 @@ namespace PioneerFramework
                 // （无图探针同样适用）⇒ 不把销毁支并回来。
                 LandGroup(group, physicsTick);
                 return;
+            }
+        }
+
+        /// <summary>P1-1/D2b：触地销毁后，在该 tile 放一个纯 WorldObject 残骸（无地图/永久/不可打捞）。</summary>
+        private static void SpawnWreck(CelestialBodyManager? mgr, int bodyId, DVector3 relPos, double physicsTick, int groupId)
+        {
+            if (mgr == null) return;
+            PlanetLayer? layer = Launch.GetSurfaceState.GetLayerForBody(mgr, bodyId);
+            if (layer == null) return;
+            int tileId = Launch.GetSurfaceState.EciToTile(relPos, mgr, bodyId, physicsTick);
+            if (tileId < 0) return;
+            var def = DefDatabase<WorldObjectDef>.GetNamedSilentFail("PF_LandedWreck");
+            if (def == null) { Log.Warning("[PFL Wreck] Missing WorldObjectDef PF_LandedWreck."); return; }
+            var wreck = (Landing.LandedWreckWorldObject)WorldObjectMaker.MakeWorldObject(def);
+            wreck.Tile = new PlanetTile(tileId, layer);
+            wreck.SourceGroupId = groupId;
+            Find.WorldObjects.Add(wreck);
+        }
+
+        /// <summary>P0-3：把组原点沿径向推到最低零件贴面；只改位置，不改速度。</summary>
+        private static void SettleOnSurface(SpaceEntityGroup group, ref DVector3 relPos, double groundClearance)
+        {
+            if (groundClearance < 0.0 && relPos.sqrMagnitude > 1e-12)
+            {
+                DVector3 settle = relPos.normalized * (-groundClearance);
+                group.CurrentOrbit.positionSystem = (SystemVec3)(group.CurrentOrbit.positionSystem.v + settle);
+                group.OrbitDirty = true;
+                relPos += settle;
             }
         }
 
@@ -6115,7 +6168,10 @@ namespace PioneerFramework
             DVector3 offVel = GetBodyVelocityOffsetSystem(targetBodyId, tick).v;
             DVector3 tileFixed = Launch.GetSurfaceState.TileToFixedPosition(layer, tile, body.radius);
 
-            if (mgr.TryGetCelestialRuntime(out var runtime) && runtime.Physics is not Celestial.ExistingCelestialEphemerisBridge)
+            // ⚠ 报价面必须与渲染/EciToTile 用同一个 provider 姿态：ExistingCelestialEphemerisBridge 也走
+            //   FixedSurfaceState/EvaluateSurface；legacy Evaluate 只用标量 omega，会忽略 provider 的
+            //   GetBodyMotion.Orientation（2026-12-09 月球 4606 km 的根因）。
+            if (mgr.TryGetCelestialRuntime(out _))
             {
                 var surface = Launch.GetSurfaceState.FixedSurfaceState(mgr, targetBodyId, tileFixed.normalized * body.radius, tick);
                 quote = LandingQuote.EvaluateSurface(group.CurrentOrbit.positionSystem.v, group.CurrentOrbit.velocitySystem.v,

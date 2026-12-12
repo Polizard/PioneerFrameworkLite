@@ -19,10 +19,33 @@ namespace PioneerFramework.Landing
         internal static bool CanHandle(SpaceGameComp sg, SpaceEntityGroup group, int playerFactionId) =>
             group.FactionId == playerFactionId && HasSourceMap(sg, group);
 
-        internal static LandingTaskData Capture(SpaceGameComp sg, LandingTransitManager manager,
-            SpaceEntityGroup group, SurfaceTouchdownData snapshot)
+        /// <summary>P0-3：只给 AI 有图组/玩家有图组的分派用；判据仍是 HasSourceMap。</summary>
+        internal static bool HasMappedSource(SpaceGameComp sg, SpaceEntityGroup group) => HasSourceMap(sg, group);
+
+        /// <summary>D2b：>1 个活跃实体或 >1 件活跃 part ⇒ 多 part 船（触地即残骸）。</summary>
+        internal static bool IsMultiPartShip(SpaceGameComp sg, SpaceEntityGroup group)
         {
-            if (!double.IsFinite(snapshot.GroundSpeed) || snapshot.GroundSpeed < 0 || !SpaceConstants.IsSafeLandingSpeed(snapshot.GroundSpeed) ||
+            int entities = 0, parts = 0;
+            foreach (int id in group.GetEntityIds())
+            {
+                var entity = sg.GetEntityById(id);
+                if (entity == null) continue;
+                entities++;
+                for (int i = 0; i < entity.Parts.Count; i++)
+                {
+                    var part = entity.Parts[i];
+                    if (part != null && !part.isDestroyed) parts++;
+                }
+            }
+            return entities > 1 || parts > 1;
+        }
+
+        internal static LandingTaskData Capture(SpaceGameComp sg, LandingTransitManager manager,
+            SpaceEntityGroup group, SurfaceTouchdownData snapshot, bool allowUnsafeSpeed = false)
+        {
+            // P0-3（D4）：allowUnsafeSpeed 只跳过速度上界；finite/非负等有效性检查保留。
+            if (!double.IsFinite(snapshot.GroundSpeed) || snapshot.GroundSpeed < 0 ||
+                (!allowUnsafeSpeed && !SpaceConstants.IsSafeLandingSpeed(snapshot.GroundSpeed)) ||
                 !double.IsFinite(snapshot.PhysicsTick) || !double.IsFinite(snapshot.LatitudeRad) || !double.IsFinite(snapshot.LongitudeRad) ||
                 !Finite(snapshot.PositionBody) || !Finite(snapshot.VelocityBody))
                 throw new InvalidOperationException("Invalid safe touchdown snapshot.");
@@ -62,7 +85,8 @@ namespace PioneerFramework.Landing
         private static bool Finite(DVector3 value) => double.IsFinite(value.x) && double.IsFinite(value.y) && double.IsFinite(value.z);
 
         public static bool TryHandle(SpaceGameComp sg, SpaceEntityGroup group, DVector3 positionBody,
-            DVector3 velocityBody, double physicsTick, double groundSpeed, double latitudeRad, double longitudeRad)
+            DVector3 velocityBody, double physicsTick, double groundSpeed, double latitudeRad, double longitudeRad,
+            bool allowUnsafeSpeed = false)
         {
             // 无图探针及导弹的旧结算不需要访问玩家阵营或降落管理器。
             if (!HasSourceMap(sg, group)) return false;
@@ -75,7 +99,7 @@ namespace PioneerFramework.Landing
             {
                 task = Capture(sg, manager, group, new SurfaceTouchdownData { PositionBody = positionBody,
                     VelocityBody = velocityBody, PhysicsTick = physicsTick, GroundSpeed = groundSpeed,
-                    LatitudeRad = latitudeRad, LongitudeRad = longitudeRad });
+                    LatitudeRad = latitudeRad, LongitudeRad = longitudeRad }, allowUnsafeSpeed);
                 var bodies = Current.Game.GetComponent<CelestialBodyManager>();
                 var layer = Launch.GetSurfaceState.GetLayerForBody(bodies, task.TargetBodyId);
                 int tileId = layer == null ? -1 : Launch.GetSurfaceState.EciToTile(positionBody, bodies, task.TargetBodyId, physicsTick);
@@ -103,7 +127,7 @@ namespace PioneerFramework.Landing
 
         private static LandingReport CheckSupported(SpaceGameComp sg, LandingTaskData task)
         {
-            if (task.TargetBodyId != 1 || !task.TargetTile.Valid || task.SourceMaps.Count != 1 || task.EntityIds.Count != 1)
+            if (!task.TargetTile.Valid || task.SourceMaps.Count != 1 || task.EntityIds.Count != 1)
                 return LandingReport.Reject("PFL_TouchdownUnsupported");
             foreach (int id in task.EntityIds)
             {

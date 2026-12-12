@@ -50,6 +50,45 @@ namespace PioneerFramework.Landing
                 GenDraw.DrawFieldEdges(footprint.TargetCells(cell).Where(c => c.InBounds(target)).ToList(), report.Success ? Color.green : Color.red);
             }, targetValidator: _ => Find.CurrentMap == target && !Mouse.IsOver(window.windowRect));
         }
+        /// <summary>
+        /// P0-2b「放不下」：只在所有源图仍 Pending 且处于 AwaitingPlacement 时允许。
+        /// 放弃当前落点 → 外扩找新空地 → 生成新图 → 继续点选落位。
+        /// </summary>
+        public static void AbandonAndExpand(string taskId)
+        {
+            var task = Current.Game.GetComponent<LandingTransitManager>().FindTask(taskId);
+            if (task == null) return;
+            var statuses = task.SourceMaps.Select(s => s.Status).ToList();
+            if (!LandingDestinationPolicy.CanAbandon(task.Status, statuses))
+            {
+                Messages.Message("PFL_LandingCannotPlaceNow".Translate(), MessageTypeDefOf.RejectInput, false);
+                return;
+            }
+
+            Find.Targeter.StopTargeting();
+            foreach (var old in Find.WindowStack.Windows.OfType<Window_LandingPlacement>().ToList()) old.Close();
+
+            if (!task.TryTransition(LandingTransitStatus.PreparingDestination, out var reason))
+            {
+                Messages.Message(reason.Translate(), MessageTypeDefOf.RejectInput, false);
+                return;
+            }
+
+            MarkAbandoned(task);
+            task.ForceNewDestination = true;
+            task.DestinationResolved = false;
+            task.Destination = new LandingDestinationSnapshot { Tile = task.TargetTile };
+            task.DestinationMapId = -1;
+            task.DestinationParentId = -1;
+            LandingWorkflow.Arrive(task);
+        }
+
+        private static void MarkAbandoned(LandingTaskData task)
+        {
+            var map = LandingSourceMapService.FindMap(task.DestinationMapId);
+            if (map?.Parent is LandedShipMapParent parent) parent.Abandoned = true;
+        }
+
         private static void QueueNext(string taskId) => LongEventHandler.QueueLongEvent(() => Begin(taskId), "PFL_LandingPreparing", false, null);
     }
 }
