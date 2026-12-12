@@ -64,4 +64,39 @@
   <PFL_LandingActualSiteNoQuote>实得落点：tile {0}；该格报价不可用（不沿用原选格读数）。</PFL_LandingActualSiteNoQuote>
   <PFL_LandingSiteAdjusted>落点外扩：实得 tile {0}（{1}），原选 tile {2}。</PFL_LandingSiteAdjusted>
   <PFL_LandingQuoteChanged>落点外扩后 Δv 报价 {0} m/s（原扣料报价 {1} m/s）；只提示，不补扣、不退料。</PFL_LandingQuoteChanged>
+  <PFL_ShipArea>船格区</PFL_ShipArea>
+  <PFL_ShipPaint>涂刷船格</PFL_ShipPaint>
+  <PFL_ShipPaintDesc>把地块涂进选中船的船格区；只接受实心可通行人工地板，非玩家船格不可侵占。</PFL_ShipPaintDesc>
+  <PFL_ShipErase>擦除船格</PFL_ShipErase>
+  <PFL_ShipEraseDesc>从选中船擦除船格；不拆除建筑、不改地形。</PFL_ShipEraseDesc>
+  <PFL_ShipNoSelection>先在船列表里选中一条船。</PFL_ShipNoSelection>
+  <PFL_ShipNoMap>当前没有地图。</PFL_ShipNoMap>
+  <PFL_ShipWrongMap>选中的船不在当前地图。</PFL_ShipWrongMap>
+  <PFL_ShipRegistryMissing>船格注册表未加载。</PFL_ShipRegistryMissing>
+  <PFL_ShipStealConfirm>有 {0} 格属于玩家船 {1}；确认抢占？</PFL_ShipStealConfirm>
+  <PFL_ShipPaintApplied>已涂 {0} 格（抢占 {1} 格）。</PFL_ShipPaintApplied>
+  <PFL_ShipPaintRejected>{0} 格被拒绝（地板/非玩家船格/越界）。</PFL_ShipPaintRejected>
+  <PFL_ShipNoCells>没有可涂的格子。</PFL_ShipNoCells>
+  <PFL_ShipErased>已擦除 {0} 格。</PFL_ShipErased>
+  <PFL_ShipEraseRejected>{0} 格被拒绝。</PFL_ShipEraseRejected>
+  <PFL_ShipEraseNotOwned>这格不属于选中船。</PFL_ShipEraseNotOwned>
+  <PFL_ShipInvalidFloor>船格只能画在实心人工地板上（Floor + Walkable + Heavy；非水面/天然/太空）。</PFL_ShipInvalidFloor>
+  <PFL_ShipAnchorOpen>船格列表</PFL_ShipAnchorOpen>
+  <PFL_ShipAnchorOpenDesc>打开本图的船列表；可涂/擦/重命名/改色。</PFL_ShipAnchorOpenDesc>
+  <PFL_ShipAnchorBind>绑定船</PFL_ShipAnchorBind>
+  <PFL_ShipAnchorBindDesc>新建一条船，或把锚绑定到本图已有船。</PFL_ShipAnchorBindDesc>
+  <PFL_ShipAnchorUnbound>未绑定船</PFL_ShipAnchorUnbound>
+  <PFL_ShipAnchorBound>已绑定船 #{0}</PFL_ShipAnchorBound>
+  <PFL_ShipAnchorNewShip>新建船并绑定</PFL_ShipAnchorNewShip>
+  <PFL_ShipAnchorBlocked>这里不能放锚：{0}</PFL_ShipAnchorBlocked>
+  <PFL_ShipAreaManage>管理</PFL_ShipAreaManage>
+  <PFL_ShipAreasButton>飞船区域…</PFL_ShipAreasButton>
+  <PFL_ShipAreasDesc>管理本图的飞船区域（船格）：涂/擦、重命名、颜色、删除。</PFL_ShipAreasDesc>
+  <PFL_ShipControlCoreInspect>船载控制核心（起飞前置；本身不跑物理）。</PFL_ShipControlCoreInspect>
+  <PFL_TakeoffCheck>起飞检查</PFL_TakeoffCheck>
+  <PFL_TakeoffCheckDesc>只读检查锚/控制核心/燃料/推重比；不实际起飞。</PFL_TakeoffCheckDesc>
+  <PFL_TakeoffNoShip>这个锚没有绑定船，无法检查。</PFL_TakeoffNoShip>
+  <PFL_TakeoffLaunch>起飞（P3b）</PFL_TakeoffLaunch>
+  <PFL_TakeoffLaunchDesc>通过前置检查后，在地表上方 100 m 生成单 part 船（不扣燃料）。</PFL_TakeoffLaunchDesc>
+  <PFL_TakeoffConfirm>确认起飞？会在地表上方 100 m 生成船；燃料只校验不扣。</PFL_TakeoffConfirm>
 </LanguageData>

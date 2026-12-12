@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- P3a：地图侧船载控制核心（D17 最小成立的一项）；与设计侧 ControlCoreComponentData 不是同一层。 -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>PFL_ShipControlCore</defName>
+    <label>船载控制核心</label>
+    <description>船上的控制核心标记。起飞前置检查要求它位于该船的船格区内；它本身不跑物理。</description>
+    <thingClass>PioneerFramework.Landing.Building_ShipControlCore</thingClass>
+    <category>Building</category>
+    <altitudeLayer>Building</altitudeLayer>
+    <graphicData>
+      <texPath>Things/Building/Misc/TempControl/Cooler</texPath>
+      <graphicClass>Graphic_Multi</graphicClass>
+    </graphicData>
+    <size>(1,1)</size>
+    <passability>PassThroughOnly</passability>
+    <fillPercent>0.5</fillPercent>
+    <selectable>true</selectable>
+    <rotatable>false</rotatable>
+    <designationCategory>Zone</designationCategory>
+    <canGenerateDefaultDesignator>true</canGenerateDefaultDesignator>
+    <terrainAffordanceNeeded>Light</terrainAffordanceNeeded>
+    <costList>
+      <Steel>100</Steel>
+      <ComponentIndustrial>4</ComponentIndustrial>
+    </costList>
+    <statBases>
+      <MaxHitPoints>200</MaxHitPoints>
+      <WorkToBuild>2000</WorkToBuild>
+      <Mass>20</Mass>
+      <Flammability>0.2</Flammability>
+    </statBases>
+  </ThingDef>
+</Defs>

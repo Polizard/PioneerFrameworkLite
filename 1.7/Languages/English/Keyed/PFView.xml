@@ -256,6 +256,7 @@
   <PFV_FleetMembers>Expand / collapse members ({0})</PFV_FleetMembers>
   <PFV_FleetMemberParts>{0} parts · {1} destroyed</PFV_FleetMemberParts>
   <PFV_FleetManeuvers>Maneuver planner</PFV_FleetManeuvers>
+  <PFV_LandingStart>Land (under ship)</PFV_LandingStart>
   <PFV_FleetActivity_Idle>Idle</PFV_FleetActivity_Idle>
   <PFV_FleetActivity_Crippled>Critical parts disabled</PFV_FleetActivity_Crippled>
   <PFV_FleetActivity_Burning>Burning</PFV_FleetActivity_Burning>

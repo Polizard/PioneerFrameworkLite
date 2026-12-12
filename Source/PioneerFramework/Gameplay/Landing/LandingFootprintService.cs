@@ -21,8 +21,16 @@ namespace PioneerFramework.Landing
                     if (!SpaceTerrainUtility.IsSpaceFloor(terrain)) cells.Add(cell);
                 }
                 foreach (var thing in source.listerThings.AllThings.Where(t => t.def.category != ThingCategory.Mote && t.def.category != ThingCategory.Projectile))
-                    if (thing.OccupiedRect().Cells.Any(c => !cells.Contains(c)))
-                        throw new InvalidOperationException("Persistent ship content outside deck: " + thing.ThingID);
+                {
+                    bool foundOutside = false;
+                    IntVec3 outside = default;
+                    foreach (IntVec3 c in thing.OccupiedRect().Cells)
+                        if (!cells.Contains(c)) { outside = c; foundOutside = true; break; }
+                    if (foundOutside)
+                        throw new InvalidOperationException(
+                            $"Persistent ship content outside deck: {thing.ThingID} at {outside} " +
+                            $"terrain={source.terrainGrid.TerrainAt(outside)?.defName ?? "null"} map={source.uniqueID}");
+                }
                 if (source.AllCells.Any(c => source.roofGrid.RoofAt(c) != null && !cells.Contains(c)))
                     throw new InvalidOperationException("Roof outside ship deck.");
                 footprint = new LandingFootprint(cells); report = LandingReport.Ok(); return true;

@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Globalization;
+using PioneerFramework.Launch;
 using RimWorld;
+using RimWorld.Planet;
 using UnityEngine;
 using Verse;
 
@@ -47,7 +49,7 @@ namespace PioneerFramework
             bool own = CanOperateGroup(selectedGroupId, false, out _);
             fleetSnapshots.TryGetValue(selectedGroupId, out var fleet);
             float height = inspectedContactKey != null ? 328f : hasSelected ? 119f : 0f;
-            if (own) height += 132f + (showInspectorRooms ? inspectorRooms.Count * 33f : 0);
+            if (own) height += 165f + (showInspectorRooms ? inspectorRooms.Count * 33f : 0);
             if (own && fleet != null) height += FleetInspectorHeight(fleet) + 33f;
             height += 16f;
             var outer = new Rect(rect.x + 8, rect.y + header, rect.width - 16, Mathf.Max(1, rect.height - header - 8));
@@ -78,6 +80,8 @@ namespace PioneerFramework
                     DrawNetworkSelectorButton(content, ref y, selectedGroupId);
                     if (InspectorButton(content, ref y, "自动抛级：" + (selectedSnap.AutoStageEnabled ? "开" : "关")))
                         PhysicsCommands.SetAutoStage(selectedGroupId, !selectedSnap.AutoStageEnabled);
+                    if (InspectorButton(content, ref y, "PFV_LandingStart".Translate()))
+                        StartLandingAtSubpoint(selectedGroupId);
                     if (InspectorButton(content, ref y, "立即抛级"))
                     {
                         bool separated = PhysicsCommands.SeparateStageMulti(selectedGroupId, out int[] newGroupIds, out string sepReason);
@@ -132,6 +136,33 @@ namespace PioneerFramework
             }
 
             return law ?? "空闲";
+        }
+
+        private void StartLandingAtSubpoint(int groupId)
+        {
+            var sg = Current.Game?.GetComponent<SpaceGameComp>();
+            var group = sg?.GetGroupById(groupId);
+            if (sg == null || group == null) { Messages.Message("没有选中编队。", MessageTypeDefOf.RejectInput, false); return; }
+            if (!string.IsNullOrEmpty(group.LandingTaskId))
+            { Messages.Message("这艘船已经在降落流程中。", MessageTypeDefOf.RejectInput, false); return; }
+
+            var mgr = Current.Game?.GetComponent<CelestialBodyManager>();
+            int bodyId = group.CelestialBodyId;
+            var layer = mgr == null ? null : GetSurfaceState.GetLayerForBody(mgr, bodyId);
+            if (mgr == null || layer == null || bodyId < 0)
+            { Messages.Message("当前编队没有可降落的天体。", MessageTypeDefOf.RejectInput, false); return; }
+
+            double tick = TimeScaleManager.GetPhysicsTickSafe();
+            DVector3 bodyPos = mgr.BodyFrameOffset(bodyId, tick).Position;
+            DVector3 rel = group.CurrentOrbit.positionSystem.v - bodyPos;
+            int tile = GetSurfaceState.EciToTile(rel, mgr, bodyId, tick);
+            if (tile < 0 || tile >= layer.TilesCount)
+            { Messages.Message("无法从当前星下点反查地表落点。", MessageTypeDefOf.RejectInput, false); return; }
+
+            var target = new PlanetTile(tile, layer);
+            if (!Landing.LandingTransitService.TryStart(sg, group, bodyId, target, 180, out _, out var report))
+            { Messages.Message("无法开始降落：" + report.Text, MessageTypeDefOf.RejectInput, false); return; }
+            Messages.Message("已开始降落：目标 tile " + tile + "。", MessageTypeDefOf.TaskCompletion, false);
         }
 
         private static void DrawContactDetails(Rect content, ref float y, in Contact contact)

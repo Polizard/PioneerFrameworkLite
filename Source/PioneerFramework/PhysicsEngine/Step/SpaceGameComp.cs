@@ -727,6 +727,9 @@ namespace PioneerFramework
 
         private BurnEstimate EstimateLandingBurn(SpaceEntityGroup group, double deltaV)
         {
+            // P3c：Δv=0 是合法的“已在落点”，不需要点火；BurnCalculator 把 0 当“无计划/不可行”。
+            if (deltaV <= 0.0)
+                return new BurnEstimate { Feasible = true, RequiredPropellant = 0f, MaxDeltaV = 0f, BurnSeconds = 0f };
             var source = GetGroupPropulsionSource(group);
             return BurnCalculator.Estimate((float)deltaV, (float)GetGroupMass(group, null), source!, source?.Networks);
         }

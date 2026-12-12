@@ -99,7 +99,10 @@ namespace PioneerFramework
             );
 
             if (map != null)
+            {
                 Find.World.pocketMaps.Add(parent);
+                map.fogGrid.ClearAllFog();   // 飞船内景是玩家的，不该是未探索
+            }
 
             if (map == null)
             {
@@ -180,6 +183,8 @@ namespace PioneerFramework
                 return null;
             }
 
+            map.fogGrid.ClearAllFog();   // 飞船内景是玩家的，不该是未探索
+
             var mapComp = map.GetComponent<SpaceMapComp>();
             if (mapComp == null)
             {
@@ -248,17 +253,20 @@ namespace PioneerFramework
         }
 
         /// <summary>
-        /// 生成一个空白口袋地图（仅框架，无建筑无地形），用于取档恢复。
-        /// 使用相同的 SpaceStationMapParent + PF_SpacePocket 生成器。
+        /// 生成一个纯真空空口袋地图（仅框架，无建筑/地形/外壳），用于取档恢复与起飞。
+        /// 使用 <c>PFL_EmptyVacuumPocket</c>，不带 PF_SpacePocket 的铁墙/ScenParts/FogSpace。
         /// </summary>
         public static Map? GenerateEmptyPocketMap(int width, int height)
         {
             var anchorMap = GetAnchorMap();
             if (anchorMap == null) return null;
 
-            var generatorDef = DefDatabase<MapGeneratorDef>.GetNamedSilentFail("PF_SpacePocket")
-                ?? DefDatabase<MapGeneratorDef>.GetNamedSilentFail("SpacePocket")
-                ?? MapGeneratorDefOf.Encounter;
+            var generatorDef = DefDatabase<MapGeneratorDef>.GetNamedSilentFail("PFL_EmptyVacuumPocket");
+            if (generatorDef == null)
+            {
+                Log.Error("[PioneerFramework] PFL_EmptyVacuumPocket MapGeneratorDef not found.");
+                return null;
+            }
 
             if (generatorDef.pocketMapProperties == null)
             {
@@ -296,7 +304,10 @@ namespace PioneerFramework
             );
 
             if (map != null)
+            {
                 Find.World.pocketMaps.Add(parent);
+                map.fogGrid.ClearAllFog();   // 飞船内景是玩家的，不该是未探索
+            }
 
             if (map == null)
             {

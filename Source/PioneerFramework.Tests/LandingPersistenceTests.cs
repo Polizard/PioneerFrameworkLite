@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
@@ -147,17 +148,52 @@ public class LandingPersistenceTests
         var original = new LandingTaskData
         {
             TaskId = "p1-2", DestinationResolved = true, StartPhysicsTick = 42,
+            ShipCraftId = 77,
             StartVelocity = (SystemVec3)new DVector3(1, 2, 3), DepartureVelocity = (SystemVec3)new DVector3(4, 5, 6),
             Destination = new LandingDestinationSnapshot { HasQuote = true, DeltaV = 99, Spot = "spot" }
         };
         var restored = RoundTrip(original);
         Assert.True(restored.DestinationResolved);
+        Assert.Equal(77, restored.ShipCraftId);
         Assert.Equal(42, restored.StartPhysicsTick, 6);
         Assert.Equal(2, restored.StartVelocity.y, 6);
         Assert.Equal(6, restored.DepartureVelocity.z, 6);
         Assert.True(restored.Destination.HasQuote);
         Assert.Equal(99, restored.Destination.DeltaV, 6);
         Assert.Equal("spot", restored.Destination.Spot);
+    }
+
+    [Fact]
+    public void VesselRecordScribeRetainsCraftIdAndHullMass()
+    {
+        var original = new LandingVesselRecord
+        {
+            CraftId = 9, HullMassKg = 1234.5, Origin = new IntVec3(1, 0, 2),
+            OriginalTerrain = new List<LandingCellTerrainSnapshot>
+            {
+                new LandingCellTerrainSnapshot
+                {
+                    Cell = new IntVec3(3, 0, 4),
+                    FoundationDefName = "PFL_ShipFloor",
+                    TerrainDefName = "PFL_ShipFloor",
+                    RoofDefName = "RoofConstructed"
+                }
+            },
+            VirtualPropulsion = new LandingVirtualPropulsionData
+            {
+                HasVirtualPropulsion = true, Ve = 3000f, MassFlow = 2f, FuelMass = 100f
+            }
+        };
+        LandingVesselRecord restored = RoundTrip(original);
+        Assert.Equal(9, restored.CraftId);
+        Assert.Equal(1234.5, restored.HullMassKg, 6);
+        Assert.True(restored.VirtualPropulsion.HasVirtualPropulsion);
+        Assert.Equal(100f, restored.VirtualPropulsion.FuelMass, 3);
+        Assert.Single(restored.OriginalTerrain);
+        Assert.Equal(new IntVec3(3, 0, 4), restored.OriginalTerrain[0].Cell);
+        Assert.Equal("PFL_ShipFloor", restored.OriginalTerrain[0].FoundationDefName);
+        Assert.Equal("PFL_ShipFloor", restored.OriginalTerrain[0].TerrainDefName);
+        Assert.Equal("RoofConstructed", restored.OriginalTerrain[0].RoofDefName);
     }
 
     private static T RoundTrip<T>(T data) where T : IExposable

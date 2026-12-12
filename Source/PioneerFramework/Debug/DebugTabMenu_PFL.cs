@@ -3,6 +3,7 @@ using System.Reflection;
 using LudeonTK;
 using PioneerFramework.Combat;
 using PioneerFramework.Launch;   // GetSurfaceState（天体→PlanetLayer 的唯一出处；烘焙入口要用）
+using PioneerFramework.Landing;
 using RimWorld;
 using Verse;
 
@@ -45,6 +46,16 @@ namespace PioneerFramework
             AddAction("【08】一键测试（全覆盖）", "00 验收", 35, FullTestRunner.Run, null);
             AddAction("【降落】验收（只跑降落/撞击；不弹其他窗口）", "00 验收", 36,
                 RunLandingAcceptanceOnly, null);
+            AddAction("【船格】船列表/涂刷（P2-2；先「新建空船」）", "00 验收", 31,
+                () => Find.WindowStack.Add(new Window_ShipRegistry()), null);
+            AddAction("【起飞】P3a/P3b 验收（前置 + 实际起飞，跑完清场）", "00 验收", 30,
+                TakeoffAcceptanceRunner.Run, null);
+            AddAction("【起飞】P3d 真实船验收（3×3/墙/屋顶/pawn/foundation）", "00 验收", 29,
+                RealShipTakeoffAcceptanceRunner.Run, null);
+            AddAction("【起飞】全量验收（合成船 + 真实船，跑完清场）", "00 验收", 28,
+                () => { TakeoffAcceptanceRunner.Run(); RealShipTakeoffAcceptanceRunner.Run(); }, null);
+            AddAction("【测试船】生成 3×3 可起飞测试船（锚/控制核心/墙/屋顶/pawn）", "00 验收", 27,
+                TakeoffTestShipSpawner.Spawn, null);
             // 2026-11-01（用户要求）：单按钮专项自检 —— 只跑"合并态聚合器"阶段，3 秒后自动出结论并清场。
             AddAction("【09】2PC 专项自检（单阶段·自动清场·自动判定）", "00 验收", 34,
                 () => PerfAcceptanceRunner.RunFocusedSelfTest(1, 180),

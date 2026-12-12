@@ -129,6 +129,8 @@ namespace PioneerFramework.Landing
         public string TaskId = Guid.NewGuid().ToString("N");
         public int GroupId, TargetBodyId, StartTick, DurationTicks = 180;
         public int DestinationParentId = -1, DestinationMapId = -1, RecoverySiteId = -1;
+        /// <summary>P2-3b：本任务落地后对应的 ShipRecord.CraftId；多源转移复用同一条船。</summary>
+        public int ShipCraftId = -1;
         /// <summary>P0-2b：「放不下」后强制重新找空地/生成新图，不复用当前 destination map。</summary>
         public bool ForceNewDestination;
         /// <summary>P1-2：初始落点是否已在报价/扣料前解析（已有图或 BFS 实得格）。</summary>
@@ -174,6 +176,7 @@ namespace PioneerFramework.Landing
             Scribe_Deep.Look(ref Destination, "destination");
             Scribe_Values.Look(ref StartTick, "startTick"); Scribe_Values.Look(ref DurationTicks, "duration", 180);
             Scribe_Values.Look(ref DestinationParentId, "destinationParent", -1); Scribe_Values.Look(ref DestinationMapId, "destinationMap", -1);
+            Scribe_Values.Look(ref ShipCraftId, "shipCraftId", -1);
             Scribe_Values.Look(ref ForceNewDestination, "forceNewDestination");
             Scribe_Values.Look(ref RecoverySiteId, "recoverySite", -1);
             Scribe_Collections.Look(ref EntityIds, "entities", LookMode.Value); Scribe_Collections.Look(ref MaplessEntityIds, "maplessEntities", LookMode.Value);

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- P2-3a：船锚只是船格归属的标志物入口；D16 坏掉不清船格。贴图暂复用 Core 的 Cooler（Graphic_Multi，不新增美术）。 -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>PFL_ShipAnchor</defName>
+    <label>船格锚</label>
+    <description>船格归属的标志物入口。放锚后可新建/绑定一条船并涂刷船格；锚被拆毁不会清掉船格归属。</description>
+    <thingClass>PioneerFramework.Landing.Building_ShipAnchor</thingClass>
+    <category>Building</category>
+    <altitudeLayer>Building</altitudeLayer>
+    <graphicData>
+      <texPath>Things/Building/Misc/TempControl/Cooler</texPath>
+      <graphicClass>Graphic_Multi</graphicClass>
+    </graphicData>
+    <size>(1,1)</size>
+    <passability>PassThroughOnly</passability>
+    <fillPercent>0.5</fillPercent>
+    <selectable>true</selectable>
+    <rotatable>false</rotatable>
+    <designationCategory>Zone</designationCategory>
+    <canGenerateDefaultDesignator>true</canGenerateDefaultDesignator>
+    <terrainAffordanceNeeded>Light</terrainAffordanceNeeded>
+    <costList>
+      <Steel>50</Steel>
+      <ComponentIndustrial>1</ComponentIndustrial>
+    </costList>
+    <statBases>
+      <MaxHitPoints>150</MaxHitPoints>
+      <WorkToBuild>1000</WorkToBuild>
+      <Mass>10</Mass>
+      <Flammability>0.2</Flammability>
+    </statBases>
+  </ThingDef>
+</Defs>

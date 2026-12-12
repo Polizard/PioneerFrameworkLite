@@ -27,6 +27,8 @@ namespace PioneerFramework.Landing
             var selected = layout.SourceCells.ToHashSet();
             foreach (var area in source.areaManager.AllAreas)
             {
+                // 船格 Area 不复制到落地地图：落地由 LandingShipAreaService 重新建 Area_Ship。
+                if (area is Area_Ship) continue;
                 var cells = area.ActiveCells.Where(selected.Contains).ToList();
                 if (cells.Count > 0) sourceAreas.Add((area, cells));
             }

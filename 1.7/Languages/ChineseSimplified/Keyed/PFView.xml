@@ -256,6 +256,7 @@
   <PFV_FleetMembers>展开 / 收起成员 ({0})</PFV_FleetMembers>
   <PFV_FleetMemberParts>{0} 部件 · 已毁 {1}</PFV_FleetMemberParts>
   <PFV_FleetManeuvers>机动规划</PFV_FleetManeuvers>
+  <PFV_LandingStart>降落（当前星下点）</PFV_LandingStart>
   <PFV_FleetActivity_Idle>待命</PFV_FleetActivity_Idle>
   <PFV_FleetActivity_Crippled>关键部件失能</PFV_FleetActivity_Crippled>
   <PFV_FleetActivity_Burning>燃烧中</PFV_FleetActivity_Burning>

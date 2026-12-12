@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Patch>
+  <!-- P2-2：把「飞船区域…」入口挂进原版「区域」分类（Architect → 区域）。 -->
+  <Operation Class="PatchOperationAdd">
+    <xpath>Defs/DesignationCategoryDef[defName="Zone"]/specialDesignatorClasses</xpath>
+    <value>
+      <li>PioneerFramework.Landing.Designator_OpenShipAreas</li>
+    </value>
+  </Operation>
+</Patch>

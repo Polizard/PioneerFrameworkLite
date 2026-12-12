@@ -64,4 +64,39 @@
   <PFL_LandingActualSiteNoQuote>Actual site: tile {0}; no quote available for this tile (the selected tile's reading is not reused).</PFL_LandingActualSiteNoQuote>
   <PFL_LandingSiteAdjusted>Site expanded: actual tile {0} ({1}), originally selected tile {2}.</PFL_LandingSiteAdjusted>
   <PFL_LandingQuoteChanged>After site expansion the Δv quote is {0} m/s (originally charged {1} m/s); notification only, no extra debit or refund.</PFL_LandingQuoteChanged>
+  <PFL_ShipArea>Ship area</PFL_ShipArea>
+  <PFL_ShipPaint>Paint ship cells</PFL_ShipPaint>
+  <PFL_ShipPaintDesc>Paint cells into the selected ship area. Only solid, walkable artificial floors are accepted; non-player ship cells cannot be taken.</PFL_ShipPaintDesc>
+  <PFL_ShipErase>Erase ship cells</PFL_ShipErase>
+  <PFL_ShipEraseDesc>Erase cells from the selected ship. Buildings and terrain are unchanged.</PFL_ShipEraseDesc>
+  <PFL_ShipNoSelection>Select a ship in the ship list first.</PFL_ShipNoSelection>
+  <PFL_ShipNoMap>There is no current map.</PFL_ShipNoMap>
+  <PFL_ShipWrongMap>The selected ship is not on the current map.</PFL_ShipWrongMap>
+  <PFL_ShipRegistryMissing>The ship registry component is not loaded.</PFL_ShipRegistryMissing>
+  <PFL_ShipStealConfirm>{0} cells belong to player ship {1}. Take them?</PFL_ShipStealConfirm>
+  <PFL_ShipPaintApplied>Painted {0} cells (took {1}).</PFL_ShipPaintApplied>
+  <PFL_ShipPaintRejected>{0} cells rejected (floor / non-player ship / out of bounds).</PFL_ShipPaintRejected>
+  <PFL_ShipNoCells>No paintable cells.</PFL_ShipNoCells>
+  <PFL_ShipErased>Erased {0} cells.</PFL_ShipErased>
+  <PFL_ShipEraseRejected>{0} cells rejected.</PFL_ShipEraseRejected>
+  <PFL_ShipEraseNotOwned>This cell does not belong to the selected ship.</PFL_ShipEraseNotOwned>
+  <PFL_ShipInvalidFloor>Ship cells can only be painted on solid artificial floors (Floor + Walkable + Heavy; not water/natural/space).</PFL_ShipInvalidFloor>
+  <PFL_ShipAnchorOpen>Ship list</PFL_ShipAnchorOpen>
+  <PFL_ShipAnchorOpenDesc>Open this map's ship list; paint/erase/rename/recolor.</PFL_ShipAnchorOpenDesc>
+  <PFL_ShipAnchorBind>Bind ship</PFL_ShipAnchorBind>
+  <PFL_ShipAnchorBindDesc>Create a ship, or bind this anchor to an existing ship on this map.</PFL_ShipAnchorBindDesc>
+  <PFL_ShipAnchorUnbound>No ship bound</PFL_ShipAnchorUnbound>
+  <PFL_ShipAnchorBound>Bound to ship #{0}</PFL_ShipAnchorBound>
+  <PFL_ShipAnchorNewShip>Create ship and bind</PFL_ShipAnchorNewShip>
+  <PFL_ShipAnchorBlocked>Can't place an anchor here: {0}</PFL_ShipAnchorBlocked>
+  <PFL_ShipAreaManage>Manage</PFL_ShipAreaManage>
+  <PFL_ShipAreasButton>Ship areas…</PFL_ShipAreasButton>
+  <PFL_ShipAreasDesc>Manage this map's ship areas: paint/erase, rename, color, delete.</PFL_ShipAreasDesc>
+  <PFL_ShipControlCoreInspect>Ship control core (takeoff precondition; no physics itself).</PFL_ShipControlCoreInspect>
+  <PFL_TakeoffCheck>Takeoff check</PFL_TakeoffCheck>
+  <PFL_TakeoffCheckDesc>Read-only check of anchor/control core/fuel/thrust-to-weight; does not launch.</PFL_TakeoffCheckDesc>
+  <PFL_TakeoffNoShip>This anchor is not bound to a ship.</PFL_TakeoffNoShip>
+  <PFL_TakeoffLaunch>Take off (P3b)</PFL_TakeoffLaunch>
+  <PFL_TakeoffLaunchDesc>Spawn a single-part ship 100 m above the surface after the preflight passes (fuel is checked, not consumed).</PFL_TakeoffLaunchDesc>
+  <PFL_TakeoffConfirm>Take off? A ship will spawn 100 m above the surface; fuel is checked but not consumed.</PFL_TakeoffConfirm>
 </LanguageData>

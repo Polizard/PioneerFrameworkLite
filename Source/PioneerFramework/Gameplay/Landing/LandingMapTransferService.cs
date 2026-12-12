@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Verse;
 
@@ -50,12 +51,14 @@ namespace PioneerFramework.Landing
             if (!footprint!.SourceCells.SequenceEqual(entry.SourceCells)) { entry.SourceCells = footprint.SourceCells.ToList(); report = LandingReport.Reject("PFL_LandingFootprintChanged"); return false; }
             report = LandingFootprintService.Validate(source, target, footprint, center, Array.Empty<IntVec3>());
             if (!report.Success) return false;
+            if (!LandingShipAreaService.ValidatePlacement(task, target, center, footprint, out report)) return false;
             if (target.GetComponent<SpaceMapComp>() == null) target.components.Add(new SpaceMapComp(target));
             if (target.GetComponent<LandingMapRecords>() == null) target.components.Add(new LandingMapRecords(target));
             CompPropellantTank.TickDifferenceSync(source);
             var origin = footprint.TargetOrigin(center);
             ShipSurfaceTransferLayout.TryCreate(entry.SourceCells, new IntVec2(source.Size.x, source.Size.z), new IntVec2(target.Size.x, target.Size.z), origin, out var layout, out _);
-            var record = new LandingVesselRecord { TaskId = task.TaskId, SourceKey = entry.SourceKey, OperationId = entry.OperationId(task.TaskId), Origin = origin, EntityIds = entry.EntityIds.ToList(), VirtualPropulsion = source.GetComponent<SpaceMapComp>()?.ExportLandingVirtualPropulsion() ?? new LandingVirtualPropulsionData() };
+            var record = new LandingVesselRecord { TaskId = task.TaskId, SourceKey = entry.SourceKey, OperationId = entry.OperationId(task.TaskId), Origin = origin, EntityIds = entry.EntityIds.ToList(), HullMassKg = source.GetComponent<SpaceMapComp>()?.StructureMassKg ?? 0.0, VirtualPropulsion = source.GetComponent<SpaceMapComp>()?.ExportLandingVirtualPropulsion() ?? new LandingVirtualPropulsionData() };
+            record.OriginalTerrain = CaptureTerrain(target, footprint.TargetCells(center));
             task.Status = LandingTransitStatus.Transferring;
             var request = new ShipSurfaceTransferRequest(source, target, entry.SourceCells, origin, record.OperationId);
             if (!ShipSurfaceTransfer.TryTransfer(request, new LandingMapStateTransfer(source, target, layout, record), out var result))
@@ -66,9 +69,25 @@ namespace PioneerFramework.Landing
                 return false;
             }
             entry.TargetOrigin = origin; entry.Status = LandingMapStatus.Transferred;
+            LandingShipAreaService.EnsureArea(task, target, center, footprint);
+            record.CraftId = task.ShipCraftId;
             task.Status = task.SourceMaps.Any(s => s.Status == LandingMapStatus.Pending) ? LandingTransitStatus.AwaitingPlacement : LandingTransitStatus.Completing;
             report = LandingReport.Ok(); return true;
         }
+        private static List<LandingCellTerrainSnapshot> CaptureTerrain(Map map, IEnumerable<IntVec3> cells)
+        {
+            var list = new List<LandingCellTerrainSnapshot>();
+            foreach (IntVec3 c in cells)
+                list.Add(new LandingCellTerrainSnapshot
+                {
+                    Cell = c,
+                    FoundationDefName = map.terrainGrid.FoundationAt(c)?.defName ?? "",
+                    TerrainDefName = map.terrainGrid.TerrainAt(c)?.defName ?? "",
+                    RoofDefName = map.roofGrid.RoofAt(c)?.defName ?? ""
+                });
+            return list;
+        }
+
         public static bool TryComplete(LandingTaskData task, out LandingReport report)
         {
             report = Reconcile(task); if (!report.Success) return false;

@@ -108,7 +108,33 @@ namespace PioneerFramework.Landing
                 if (!report.Success) { LandingTransitService.Fail(task, report, LandingTransitStatus.AwaitingMapRequest, true); }
                 LandingTransitService.EnsureMarker(task);
                 if (report.Success)
+                {
                     Messages.Message("PFL_TouchdownRegistered".Translate(group.GroupId), MessageTypeDefOf.TaskCompletion, false);
+                    Map? existing = LandingDestinationService.FindExisting(task.TargetTile);
+                    Log.Message($"[PFL Touchdown] group={group.GroupId} tile={task.TargetTile.tileId} existingMap={(existing == null ? -1 : existing.uniqueID)}");
+                    if (existing != null && existing.Parent != null && existing.Parent.Faction == Faction.OfPlayer)
+                    {
+                        // 自家殖民地/已有玩家地图：直接进入现有地图的落点摆放，不申请新图。
+                        string transition1 = "", transition2 = "";
+                        if (task.TryTransition(LandingTransitStatus.PreparingDestination, out transition1)
+                            && task.TryTransition(LandingTransitStatus.AwaitingPlacement, out transition2))
+                        {
+                            task.DestinationMapId = existing.uniqueID;
+                            task.DestinationParentId = existing.Parent.ID;
+                            task.DestinationResolved = true;
+                            LandingPlacementTargeter.Begin(task.TaskId);
+                        }
+                        else
+                        {
+                            Messages.Message("无法进入现有地图的落点摆放：" + transition1 + (string.IsNullOrEmpty(transition2) ? "" : transition2), MessageTypeDefOf.RejectInput, false);
+                        }
+                    }
+                    else if (task.Status == LandingTransitStatus.AwaitingMapRequest)
+                    {
+                        if (!TryRequestDestinationMap(Current.Game, task.TaskId, out var requestReport))
+                            Messages.Message("无法请求落点地图：" + requestReport.Text, MessageTypeDefOf.RejectInput, false);
+                    }
+                }
                 else
                     Messages.Message(report.Text, MessageTypeDefOf.RejectInput, false);
             }
