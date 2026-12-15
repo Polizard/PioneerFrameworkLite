@@ -5,10 +5,11 @@ using Verse;
 
 namespace PioneerFramework.GroundAssembly;
 
-internal readonly record struct AssemblyMaterialRow(string DefName, ThingDef? Def, int Required, int Delivered)
+/// <summary>Material quantities from an assembly order. The Def can be missing in an older save.</summary>
+public readonly record struct AssemblyMaterialRow(string DefName, ThingDef? Def, int Required, int Delivered)
 {
-    internal int Missing => Math.Max(0, Required - Delivered);
-    internal string Label => Def?.LabelCap.ToString() ?? DefName;
+    public int Missing => Math.Max(0, Required - Delivered);
+    public string Label => Def?.LabelCap.ToString() ?? DefName;
 }
 
 public partial class CompRocketAssembler
@@ -21,6 +22,9 @@ public partial class CompRocketAssembler
     private string? materialMigrationError;
     private List<MaterialRequirement>? materialRequirements;
     private ThingOwner<Thing>? receivedMaterials;
+    private int materialReadinessTick = -1;
+    private bool materialsReady;
+    private string? readinessError;
 
     IThingHolder? IThingHolder.ParentHolder => parent?.ParentHolder;
 
@@ -33,42 +37,37 @@ public partial class CompRocketAssembler
     }
 
     internal int BuildOrderVersion => buildOrderVersion;
-    internal bool IsBuildPaused => buildPaused;
+    public bool IsBuildPaused => buildPaused;
     internal bool IsRefundPending => refundPending;
     private bool HasHeldMaterials => receivedMaterials is { Count: > 0 };
 
-    internal bool TryQuoteAssemblyMaterials(out List<ThingDefCountClass> materials, out string reason)
+    /// <summary>Calculates a quote for the current design without creating or changing an order.</summary>
+    public bool TryQuoteAssemblyMaterials(out List<ThingDefCountClass> materials, out string reason)
         => RocketAssemblyMaterials.TryQuote(Design, out materials, out reason);
 
     internal bool UsesDefaultAssemblyCost(string name)
         => DefDatabase<ShipPartDef>.GetNamedSilentFail(name) is { assemblyCost: null };
 
-    internal IEnumerable<AssemblyMaterialRow> MaterialRows()
+    /// <summary>Enumerates the order's fixed material requirements and quantities currently delivered.</summary>
+    public IEnumerable<AssemblyMaterialRow> MaterialRows()
     {
         if (materialRequirements == null) yield break;
+        ThingOwner? stock = AssemblyMaterialStock;
         foreach (MaterialRequirement requirement in materialRequirements)
         {
             var def = DefDatabase<ThingDef>.GetNamedSilentFail(requirement.DefName);
-            int delivered = def == null ? 0 : receivedMaterials?.TotalStackCountOfDef(def) ?? 0;
+            int delivered = def == null ? 0 : stock?.TotalStackCountOfDef(def) ?? 0;
             yield return new AssemblyMaterialRow(requirement.DefName, def, requirement.Count, delivered);
         }
     }
 
-    internal string? MaterialOrderError
+    /// <summary>Returns a localized error when the saved assembly order cannot proceed.</summary>
+    public string? MaterialOrderError
     {
         get
         {
-            if (materialMigrationError != null) return materialMigrationError;
-            if (state != AssemblerState.Building) return null;
-            if (materialRequirements is not { Count: > 0 }) return "PF_AssemblyOrderMissing".Translate();
-            foreach (MaterialRequirement material in materialRequirements)
-            {
-                if (material.Count <= 0 || string.IsNullOrEmpty(material.DefName)
-                    || DefDatabase<ThingDef>.GetNamedSilentFail(material.DefName) is not
-                        { category: ThingCategory.Item, stackLimit: > 0, destroyOnDrop: false })
-                    return $"{"PF_AssemblyOrderMissingMaterial".Translate()} {material.DefName}";
-            }
-            return null;
+            RefreshMaterialReadiness();
+            return readinessError;
         }
     }
 
@@ -78,38 +77,74 @@ public partial class CompRocketAssembler
         foreach (MaterialRequirement material in materialRequirements)
         {
             if (material.DefName == def.defName)
-                return Math.Max(0, material.Count - (receivedMaterials?.TotalStackCountOfDef(def) ?? 0));
+                return Math.Max(0, material.Count - (AssemblyMaterialStock?.TotalStackCountOfDef(def) ?? 0));
         }
         return 0;
     }
 
-    internal bool HasAssemblyMaterials
+    /// <summary>Whether the active order holds all required materials.</summary>
+    public bool HasAssemblyMaterials
     {
         get
         {
-            if (materialRequirements is not { Count: > 0 } || !HasHeldMaterials || MaterialOrderError != null)
-                return false;
-            foreach (AssemblyMaterialRow row in MaterialRows())
-            {
-                if (row.Missing != 0) return false;
-            }
-            return true;
+            RefreshMaterialReadiness();
+            return materialsReady;
         }
+    }
+
+    // Physical stock is shared by all builders. Reuse a single check within a game tick.
+    private void RefreshMaterialReadiness()
+    {
+        int tick = parent?.Spawned == true ? Find.TickManager.TicksGame : -1;
+        if (tick >= 0 && tick == materialReadinessTick) return;
+        materialReadinessTick = tick;
+        readinessError = materialMigrationError;
+        materialsReady = false;
+        if (state != AssemblerState.Building || readinessError != null) return;
+        if (materialRequirements is not { Count: > 0 })
+        {
+            readinessError = "PF_AssemblyOrderMissing".Translate();
+            return;
+        }
+
+        ThingOwner? stock = AssemblyMaterialStock;
+        bool complete = stock is { Count: > 0 };
+        foreach (MaterialRequirement requirement in materialRequirements)
+        {
+            ThingDef? def = string.IsNullOrEmpty(requirement.DefName) ? null
+                : DefDatabase<ThingDef>.GetNamedSilentFail(requirement.DefName);
+            if (requirement.Count <= 0 || def is not { category: ThingCategory.Item, stackLimit: > 0, destroyOnDrop: false })
+            {
+                readinessError = $"{"PF_AssemblyOrderMissingMaterial".Translate()} {requirement.DefName}";
+                return;
+            }
+            if (complete && stock!.TotalStackCountOfDef(def) < requirement.Count) complete = false;
+        }
+        materialsReady = complete;
+    }
+
+    private void InvalidateMaterialReadiness() => materialReadinessTick = -1;
+
+    private bool RecheckAssemblyMaterials()
+    {
+        InvalidateMaterialReadiness();
+        return HasAssemblyMaterials;
     }
 
     internal bool IsOpenBuildOrder(int version)
         => version == buildOrderVersion && state == AssemblerState.Building
             && !buildPaused && !refundPending && MaterialOrderError == null;
 
-    internal bool PauseBuild()
+    public bool PauseBuild()
     {
         if (state != AssemblerState.Building || buildPaused || refundPending) return false;
         buildPaused = true;
         AdvanceOrder();
+        InterruptNativeDeliveries();
         return true;
     }
 
-    internal bool ResumeBuild()
+    public bool ResumeBuild()
     {
         if (state != AssemblerState.Building || !buildPaused || refundPending) return false;
         buildPaused = false;
@@ -117,7 +152,12 @@ public partial class CompRocketAssembler
     }
 
     private void AdvanceOrder()
-        => buildOrderVersion = buildOrderVersion == int.MaxValue ? 1 : buildOrderVersion + 1;
+    {
+        buildOrderVersion = buildOrderVersion == int.MaxValue ? 1 : buildOrderVersion + 1;
+        InvalidateMaterialReadiness();
+        lastAssemblyWorkTick = -1;
+        ClearAssemblyVisuals();
+    }
 
     private void SetMaterialOrder(List<ThingDefCountClass> quote)
     {
@@ -135,7 +175,9 @@ public partial class CompRocketAssembler
 
     private void ResetMaterialOrder()
     {
+        InvalidateMaterialReadiness();
         materialRequirements = null;
+        nativeMaterialQuote = null;
         materialMigrationError = null;
         buildPaused = false;
         refundPending = false;
@@ -150,11 +192,17 @@ public partial class CompRocketAssembler
 
     private void TryRefundMaterials()
     {
+        InvalidateMaterialReadiness();
         if (HasHeldMaterials)
         {
             Map? map = parent?.Map;
             if (map == null || !receivedMaterials!.TryDropAll(parent!.Position, map, ThingPlaceMode.Near)) return;
         }
+        ResetCancelledAssembly();
+    }
+
+    private void ResetCancelledAssembly()
+    {
         state = AssemblerState.Designing;
         workDone = 0;
         workRequired = 0;
@@ -178,6 +226,8 @@ public partial class CompRocketAssembler
 
     public override void PostDestroy(DestroyMode mode, Map previousMap)
     {
+        ClearAssemblyVisuals();
+        RemoveNativeSite(state == AssemblerState.Building ? DestroyMode.Cancel : DestroyMode.Vanish);
         if (HasHeldMaterials)
         {
             if (state is AssemblerState.Complete or AssemblerState.Launching)
@@ -204,6 +254,7 @@ public partial class CompRocketAssembler
         Scribe_Collections.Look(ref materialRequirements, "assemblerMaterialRequirements", LookMode.Deep);
         Scribe_Deep.Look(ref receivedMaterials, "assemblerReceivedMaterials", this);
         if (Scribe.mode != LoadSaveMode.PostLoadInit || state != AssemblerState.Building) return;
+        InvalidateMaterialReadiness();
 
         if (materialOrderSchema == 0)
         {

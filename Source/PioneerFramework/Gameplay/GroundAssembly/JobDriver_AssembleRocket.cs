@@ -8,25 +8,32 @@ namespace PioneerFramework.GroundAssembly;
 public sealed class JobDriver_AssembleRocket : JobDriver
 {
     private const TargetIndex Pad = TargetIndex.A;
+    private const TargetIndex WorkCell = TargetIndex.B;
     private const int WorkTicksBeforeReschedule = 5000;
     private CompRocketAssembler? Assembler => job.targetA.Thing?.TryGetComp<CompRocketAssembler>();
     internal bool IsAssembling => CurToilIndex == 1;
 
-    public override bool? IsSameJobAs(Job other) => job.count != other.count ? false : null;
+    public override bool? IsSameJobAs(Job other)
+        => job.count == other.count && job.targetA == other.targetA && job.targetB.IsValid && other.targetB.IsValid;
 
     public override bool TryMakePreToilReservations(bool errorOnFailed)
-        => Assembler is { HasAssemblyMaterials: true } comp && comp.IsOpenBuildOrder(job.count)
-            && RocketAssemblyJobUtility.CanWorkAt(pawn, job.targetA.Thing, WorkTypeDefOf.Construction)
-            && pawn.CanReserve(job.targetA) && pawn.Reserve(job.targetA, job, errorOnFailed: errorOnFailed);
+        => Assembler is { } comp && comp.CanUseAssemblyWorkCell(pawn, job)
+            && pawn.CanReserve(job.targetB) && pawn.Reserve(job.targetB, job, errorOnFailed: errorOnFailed);
 
     protected override IEnumerable<Toil> MakeNewToils()
     {
         this.FailOnDespawnedNullOrForbidden(Pad);
-        this.FailOn(() => Assembler is not { HasAssemblyMaterials: true } comp || !comp.IsOpenBuildOrder(job.count)
-            || !RocketAssemblyJobUtility.CanWorkAt(pawn, job.targetA.Thing, WorkTypeDefOf.Construction)
-            || !RocketAssemblyJobUtility.HoldsPad(pawn, job, job.targetA.Thing));
+        this.AddEndCondition(() =>
+        {
+            CompRocketAssembler? comp = Assembler;
+            if (comp?.State == AssemblerState.Complete) return JobCondition.Succeeded;
+            if (IsAssembling) return JobCondition.Ongoing;
+            return comp?.CanUseAssemblyWorkCell(pawn, job) == true
+                && RocketAssemblyJobUtility.HoldsWorkCell(pawn, job, job.targetB.Cell)
+                ? JobCondition.Ongoing : JobCondition.Incompletable;
+        });
 
-        yield return Toils_Goto.GotoThing(Pad, RocketAssemblyJobUtility.PadReachMode);
+        yield return Toils_Goto.GotoCell(WorkCell, PathEndMode.OnCell);
 
         Toil work = ToilMaker.MakeToil("AssembleRocket");
         work.defaultCompleteMode = ToilCompleteMode.Delay;
@@ -43,8 +50,6 @@ public sealed class JobDriver_AssembleRocket : JobDriver
                 default: EndJobWith(JobCondition.Incompletable); break;
             }
         };
-        work.WithEffect(EffecterDefOf.ConstructMetal, Pad);
-        work.WithProgressBar(Pad, () => Assembler?.Progress01 ?? 0f);
         yield return work;
     }
 }

@@ -92,11 +92,11 @@ internal static class RocketAssemblyMaterialsUi
     internal static void ConfirmCancellation(CompRocketAssembler comp)
     {
         int version = comp.BuildOrderVersion;
-        var contents = comp.GetDirectlyHeldThings().GroupBy(thing => thing.def)
+        var contents = comp.AssemblyMaterialStock?.GroupBy(thing => thing.def)
             .Select(group => (string)"PF_AssemblyCostLine".Translate(group.Key.LabelCap,
                 group.Sum(thing => thing.stackCount).ToString("N0"))).ToList();
         string text = "PF_AssemblyCancelConfirm".Translate(comp.WorkDone.ToString("F0"));
-        if (contents.Count > 0)
+        if (contents is { Count: > 0 })
             text += "\n\n" + "PF_AssemblyReturnMaterials".Translate() + "\n" + string.Join("\n", contents);
         var dialog = Dialog_MessageBox.CreateConfirmation(text, () =>
         {

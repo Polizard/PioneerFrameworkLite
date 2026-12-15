@@ -8,14 +8,14 @@
   <PF_AssemblyOrderMissingMaterial>Invalid material definition in order</PF_AssemblyOrderMissingMaterial>
   <PF_AssemblyUnsupportedOrder>This material order version cannot be loaded. Cancel it and start a new order.</PF_AssemblyUnsupportedOrder>
   <PF_AssemblyOrderUnavailable>Assembly cannot start in the current state.</PF_AssemblyOrderUnavailable>
+  <PF_AssemblyBlueprintPlacementFailed>The rocket blueprint could not be placed.</PF_AssemblyBlueprintPlacementFailed>
   <PF_AssemblySettlingMaterials>Finalizing material consumption.</PF_AssemblySettlingMaterials>
   <PF_AssemblyRefunding>Returning materials.</PF_AssemblyRefunding>
   <PF_AssemblyPaused>Assembly paused.</PF_AssemblyPaused>
-  <PF_AssemblyBringing>{0} is delivering materials</PF_AssemblyBringing>
   <PF_AssemblyWaitMaterials>Waiting for materials</PF_AssemblyWaitMaterials>
   <PF_AssemblyWaitWorker>Waiting for a builder</PF_AssemblyWaitWorker>
-  <PF_AssemblyWalking>{0} is walking to the assembler</PF_AssemblyWalking>
-  <PF_AssemblyWorking>{0} is assembling the rocket</PF_AssemblyWorking>
+  <PF_AssemblyInProgress>Assembling rocket</PF_AssemblyInProgress>
+  <PF_AssemblyNoWorkCell>No free, reachable work cell beside the assembler.</PF_AssemblyNoWorkCell>
   <PF_AssemblyWorkerUnavailable>The colonist needs the relevant work enabled and must be able to work at the assembler.</PF_AssemblyWorkerUnavailable>
   <PF_AssemblyReserved>The assembler is occupied.</PF_AssemblyReserved>
   <PF_AssemblyNoMaterialsToHaul>No required materials are available to haul.</PF_AssemblyNoMaterialsToHaul>

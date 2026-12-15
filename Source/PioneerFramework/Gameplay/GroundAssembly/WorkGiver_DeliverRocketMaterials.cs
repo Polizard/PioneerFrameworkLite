@@ -24,7 +24,7 @@ public sealed class WorkGiver_DeliverRocketMaterials : WorkGiver_Scanner
     {
         comp = pad.TryGetComp<CompRocketAssembler>();
         source = null;
-        if (comp == null || comp.HasAssemblyMaterials
+        if (comp == null || comp.UsesNativeConstruction || comp.HasAssemblyMaterials
             || !RocketAssemblyJobUtility.CanAssign(pawn, pad, comp, WorkTypeDefOf.Hauling, forced)) return false;
 
         Danger danger = forced ? Danger.Deadly : pawn.NormalMaxDanger();

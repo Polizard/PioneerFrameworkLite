@@ -41,12 +41,8 @@ namespace PioneerFramework.GroundAssembly
     /// <summary>
     /// **火箭组装器**（2026-10-28，第一步：设计与建造都归这一个建筑 Comp）。
     ///
-    /// 与旧链（`CompAssemblyPad` + 蓝图 + `CompUnfinishedRocket` + 完工通知）的分工差异：
-    /// · 旧链把设计放在台、施工放在框架、完工再回写台 —— 三段各自持有一部分状态，接缝靠通知；
-    /// · 本类**只有一个所有者**：设计规格、建造进度、完工状态都在这里，且都随本体存档；
-    ///   建完的火箭"就是这台机器里的这份规格"，不生成蓝图/框架中间物（第一步刻意如此）。
-    ///
-    /// 建造工单锁定材料与工时。搬运任务交付实物，收齐后由建造任务推进工时。
+    /// 组装台保存设计和工单。新工单通过原版蓝图与框架接收材料，框架备料齐全后由多个工位协同装配。
+    /// 旧存档中已经开始的工单继续使用组装台的材料容器。
     /// 工时 = Σ 件数 ×（40 + 干重/100 + 罐容/1000），夹在 60…12000。
     /// </summary>
     public partial class CompRocketAssembler : ThingComp, IThingHolder
@@ -819,6 +815,7 @@ namespace PioneerFramework.GroundAssembly
         public bool ReopenDesign()
         {
             if (state != AssemblerState.Complete || HasHeldMaterials) return false;
+            RemoveNativeSite(DestroyMode.Vanish);
             state = AssemblerState.Designing;
             workDone = 0f;
             workRequired = 0f;          // StartBuild 会重算工时，置 0 只表示"还没开工"
@@ -830,6 +827,7 @@ namespace PioneerFramework.GroundAssembly
 
         private void ResetToIdle()
         {
+            RemoveNativeSite(DestroyMode.Vanish);
             ResetMaterialOrder();
             design = new RocketDesignSpec { CabinType = RocketCabinType.None };
             workDone = 0f;
@@ -869,7 +867,9 @@ namespace PioneerFramework.GroundAssembly
             return (float)Math.Min(12000.0, Math.Max(60.0, work));
         }
 
-        public bool StartBuild(out string reason)
+        public bool StartBuild(out string reason) => StartBuild(out reason, useBlueprint: true);
+
+        private bool StartBuild(out string reason, bool useBlueprint)
         {
             reason = "";
             if (state == AssemblerState.Building) { reason = "已经在建造中。"; return false; }
@@ -905,16 +905,33 @@ namespace PioneerFramework.GroundAssembly
             float need = WorkFor(Design);
             if (need <= 0f) { reason = "没有可建造的内容。"; return false; }
 
+            bool placeBlueprint = useBlueprint && parent?.Spawned == true;
+            if (placeBlueprint && !CanPlaceAssemblyBlueprint(out reason)) return false;
+            AssemblerState previousState = state;
             workRequired = need;
             workDone = 0f;
             SetMaterialOrder(quote);
             state = AssemblerState.Building;
+            if (placeBlueprint && !TryPlaceAssemblyBlueprint(out reason))
+            {
+                state = previousState;
+                workRequired = 0f;
+                ResetMaterialOrder();
+                return false;
+            }
             return true;
         }
 
         public void CancelBuild()
         {
             if (state != AssemblerState.Building) return;
+            if (UsesNativeConstruction)
+            {
+                RemoveNativeSite(DestroyMode.Cancel);
+                AdvanceOrder();
+                ResetCancelledAssembly();
+                return;
+            }
             CancelMaterialOrder();
         }
 
@@ -939,6 +956,7 @@ namespace PioneerFramework.GroundAssembly
         public bool BeginLaunch(out string reason)
         {
             reason = "";
+            ReconcileNativeSite();
             if (state == AssemblerState.Launching) { reason = "已经在倒计时。"; return false; }
             if (state != AssemblerState.Complete) { reason = "火箭还没组装完成。"; return false; }
             if (HasHeldMaterials) { reason = "PF_AssemblySettlingMaterials".Translate(); return false; }
@@ -1005,6 +1023,7 @@ namespace PioneerFramework.GroundAssembly
                     MessageTypeDefOf.RejectInput, false);
                 return;
             }
+            RemoveNativeSite(DestroyMode.Vanish);
 
             // 2026-10-28 一次性诊断：把入轨瞬间的推进读数同时打到日志与顶栏，
             // 用来分辨"没网络 / 没油 / 质量超 / 制导没点火"四种摔法（用户实报后加的）。
@@ -1067,7 +1086,7 @@ namespace PioneerFramework.GroundAssembly
             design = spec;
             state = AssemblerState.Designing;
 
-            if (!StartBuild(out reason)) return false;
+            if (!StartBuild(out reason, useBlueprint: false)) return false;
 
             // "立即组装"：跳过工时直接完工（与 DevMode 的「完工」同一条路，但不要求 DevMode）。
             FinishBuild();
@@ -1216,7 +1235,14 @@ namespace PioneerFramework.GroundAssembly
         /// <summary>调试用：跳过工时直接完工（只在 DevMode 的窗口按钮上调）。</summary>
         public void ForceComplete()
         {
-            if (IsOpenBuildOrder(buildOrderVersion) && HasAssemblyMaterials) FinishBuild();
+            if (!IsOpenBuildOrder(buildOrderVersion) || !RecheckAssemblyMaterials()) return;
+            if (!UsesNativeConstruction)
+            {
+                FinishBuild();
+                return;
+            }
+            var workers = parent.Map.mapPawns.FreeColonistsSpawned;
+            if (workers.Count > 0) TryFinishAssembly(workers[0]);
         }
 
         private void FinishBuild()
@@ -1241,6 +1267,10 @@ namespace PioneerFramework.GroundAssembly
         {
             base.CompTick();
             if (parent == null) return;
+            ReconcileNativeSite();
+            if ((assemblyEffect != null || assemblyProgress != null)
+                && (parent.Map != Find.CurrentMap || Find.TickManager.TicksGame - lastAssemblyWorkTick > 1))
+                ClearAssemblyVisuals();
 
             // 发射倒计时：**每 tick 减 1**（600 tick = 10 游戏秒；暂停即停，与物理倍率无关）
             if (state == AssemblerState.Launching)
@@ -1319,6 +1349,7 @@ namespace PioneerFramework.GroundAssembly
             Scribe_Values.Look(ref currentParallel, "assemblerCurrentParallel", 1);
             currentParallel = ParallelLayout.Clamp(currentParallel);
             if (design == null) design = new RocketDesignSpec();
+            ExposeNativeConstruction();
             ExposeMaterialOrder();
         }
     }

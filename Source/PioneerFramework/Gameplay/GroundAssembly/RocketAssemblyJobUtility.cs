@@ -8,6 +8,7 @@ namespace PioneerFramework.GroundAssembly;
 internal static class RocketAssemblyDefOf
 {
     public static ThingDef PF_Building_RocketAssembler = null!;
+    public static ThingDef PF_FinishedAssemblyRocket = null!;
     public static JobDef PF_AssembleRocket = null!;
     public static JobDef PF_DeliverRocketMaterials = null!;
 
@@ -25,7 +26,8 @@ internal static class RocketAssemblyJobUtility
             && pawn.health.capacities.CapableOf(PawnCapacityDefOf.Manipulation)
             && !pad.IsForbidden(pawn);
 
-    internal static bool CanAssign(Pawn pawn, Thing pad, CompRocketAssembler comp, WorkTypeDef workType, bool forced)
+    internal static bool CanAssign(Pawn pawn, Thing pad, CompRocketAssembler comp, WorkTypeDef workType, bool forced,
+        bool reservePad = true)
     {
         if (comp.State != AssemblerState.Building) return false;
         if (comp.IsBuildPaused || comp.IsRefundPending || comp.MaterialOrderError != null)
@@ -38,6 +40,7 @@ internal static class RocketAssemblyJobUtility
             if (forced) JobFailReason.Is("PF_AssemblyWorkerUnavailable".Translate());
             return false;
         }
+        if (!reservePad) return true;
         if (!pawn.CanReserve(pad))
         {
             if (forced) JobFailReason.Is("PF_AssemblyReserved".Translate());
@@ -53,6 +56,12 @@ internal static class RocketAssemblyJobUtility
 
     internal static bool HoldsPad(Pawn pawn, Job job, Thing pad)
         => pad.Map?.reservationManager.ReservedBy(pad, pawn, job) == true;
+
+    internal static bool CanUseWorkCell(Pawn pawn, IntVec3 cell, Map map)
+        => cell.InBounds(map) && cell.Standable(map) && !cell.IsForbidden(pawn);
+
+    internal static bool HoldsWorkCell(Pawn pawn, Job job, IntVec3 cell)
+        => pawn.Map.reservationManager.ReservedBy(cell, pawn, job);
 
     internal static bool CanTakeMaterial(Pawn pawn, Thing item)
         => item.Spawned && item.Map == pawn.Map && item.stackCount > 0 && !item.IsForbidden(pawn)

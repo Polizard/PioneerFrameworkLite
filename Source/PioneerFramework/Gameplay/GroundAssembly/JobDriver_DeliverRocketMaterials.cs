@@ -19,7 +19,7 @@ public sealed class JobDriver_DeliverRocketMaterials : JobDriver
     {
         Thing? source = job.targetB.Thing;
         var comp = Assembler;
-        if (comp == null || source is not { Spawned: true } || comp.MissingMaterial(source.def) == 0
+        if (comp == null || comp.UsesNativeConstruction || source is not { Spawned: true } || comp.MissingMaterial(source.def) == 0
             || !comp.IsOpenBuildOrder(job.count) || !RocketAssemblyJobUtility.CanTakeMaterial(pawn, source)
             || !RocketAssemblyJobUtility.CanWorkAt(pawn, job.targetA.Thing, WorkTypeDefOf.Hauling)
             || !pawn.CanReserve(job.targetA) || !pawn.CanReserve(source)) return false;
@@ -32,7 +32,7 @@ public sealed class JobDriver_DeliverRocketMaterials : JobDriver
     protected override IEnumerable<Toil> MakeNewToils()
     {
         this.FailOnDespawnedNullOrForbidden(Pad);
-        this.FailOn(() => Assembler?.IsOpenBuildOrder(job.count) != true
+        this.FailOn(() => Assembler is not { UsesNativeConstruction: false } comp || !comp.IsOpenBuildOrder(job.count)
             || !RocketAssemblyJobUtility.CanWorkAt(pawn, job.targetA.Thing, WorkTypeDefOf.Hauling)
             || !RocketAssemblyJobUtility.HoldsPad(pawn, job, job.targetA.Thing));
 
