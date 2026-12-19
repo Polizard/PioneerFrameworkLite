@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Defs>
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_LaunchpadM</defName>
+    <label>中型发射台</label>
+    <description>5×5 混凝土台面，北侧配有桁架塔，用于承载火箭发射作业。</description>
+    <thingClass>Building</thingClass>
+    <size>(5, 5)</size>
+    <rotatable>false</rotatable>
+    <passability>Standable</passability>
+    <drawerType>MapMeshOnly</drawerType>
+    <altitudeLayer>BuildingBelowTop</altitudeLayer>
+    <designationCategory>Misc</designationCategory>
+    <graphicData>
+      <texPath>Things/Building/SpaceProject/LaunchComplex/LaunchPadM</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawSize>(16.516, 16.516)</drawSize>
+      <drawOffset>(0.048, 0, 5.177)</drawOffset>
+    </graphicData>
+    <costList>
+      <Steel>150</Steel>
+      <ComponentIndustrial>1</ComponentIndustrial>
+    </costList>
+    <statBases>
+      <MaxHitPoints>550</MaxHitPoints>
+      <WorkToBuild>2800</WorkToBuild>
+      <Flammability>0.5</Flammability>
+    </statBases>
+  </ThingDef>
+</Defs>

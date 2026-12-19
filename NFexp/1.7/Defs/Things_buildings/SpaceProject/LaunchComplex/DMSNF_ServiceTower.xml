@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Defs>
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_ServiceTower_ArmWest</defName>
+    <label>综合勤务塔</label>
+    <description>东西向布置的综合勤务塔，服务臂朝西，通常建在发射台东侧。整座建筑可通行，人员可直接穿过。</description>
+    <size>(6, 3)</size>
+    <rotatable>false</rotatable>
+    <passability>Standable</passability>
+    <drawerType>RealtimeOnly</drawerType>
+    <tickerType>Normal</tickerType>
+    <altitudeLayer>Building</altitudeLayer>
+    <designationCategory>Misc</designationCategory>
+    <graphicData>
+      <texPath>Things/Building/SpaceProject/LaunchComplex/ServiceTower_Rails</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawSize>(8.982, 8.982)</drawSize>
+      <drawOffset>(0.018, 0, 1.360)</drawOffset>
+    </graphicData>
+    <costList>
+      <Steel>130</Steel>
+      <ComponentIndustrial>1</ComponentIndustrial>
+    </costList>
+    <statBases>
+      <MaxHitPoints>400</MaxHitPoints>
+      <WorkToBuild>2000</WorkToBuild>
+      <Flammability>0.5</Flammability>
+    </statBases>
+    <comps>
+      <li Class="CompProperties_DrawAdditionalGraphics">
+        <graphics>
+          <li>
+            <texPath>Things/Building/SpaceProject/LaunchComplex/ServiceTower_Body_W</texPath>
+            <graphicClass>Graphic_Single</graphicClass>
+            <drawSize>(8.982, 8.982)</drawSize>
+            <drawOffset>(0.631, 0, 2.237)</drawOffset>
+            <shaderType>Transparent</shaderType>
+          </li>
+        </graphics>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_ServiceTower_ArmEast</defName>
+    <label>综合勤务塔</label>
+    <description>东西向布置的综合勤务塔，服务臂朝东，通常建在发射台西侧。整座建筑可通行，人员可直接穿过。</description>
+    <size>(6, 3)</size>
+    <rotatable>false</rotatable>
+    <passability>Standable</passability>
+    <drawerType>RealtimeOnly</drawerType>
+    <tickerType>Normal</tickerType>
+    <altitudeLayer>Building</altitudeLayer>
+    <designationCategory>Misc</designationCategory>
+    <graphicData>
+      <texPath>Things/Building/SpaceProject/LaunchComplex/ServiceTower_Rails</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawSize>(8.982, 8.982)</drawSize>
+      <drawOffset>(0.018, 0, 1.360)</drawOffset>
+    </graphicData>
+    <costList>
+      <Steel>130</Steel>
+      <ComponentIndustrial>1</ComponentIndustrial>
+    </costList>
+    <statBases>
+      <MaxHitPoints>400</MaxHitPoints>
+      <WorkToBuild>2000</WorkToBuild>
+      <Flammability>0.5</Flammability>
+    </statBases>
+    <comps>
+      <li Class="CompProperties_DrawAdditionalGraphics">
+        <graphics>
+          <li>
+            <texPath>Things/Building/SpaceProject/LaunchComplex/ServiceTower_Body_E</texPath>
+            <graphicClass>Graphic_Single</graphicClass>
+            <drawSize>(8.982, 8.982)</drawSize>
+            <drawOffset>(-0.535, 0, 1.956)</drawOffset>
+            <shaderType>Transparent</shaderType>
+          </li>
+        </graphics>
+      </li>
+    </comps>
+  </ThingDef>
+</Defs>
