@@ -31,7 +31,8 @@ tools/                 构建 / 校验 / CI 辅助脚本
 ## 1.7 依赖迁移
 
 当前目标为 RimWorld 1.7、Waylith 与 .NET 10。`Source/GameReferences.props` 统一主工程和集成测试引用。
-游戏 DLL 使用 `Assembly-CSharp`、`UnityStubs`、`Waylith` 等，Harmony 使用 1.7 版本（程序集 3.0.0.0）。
+游戏 DLL 使用 `Assembly-CSharp`、`UnityStubs`、`Waylith` 等（当前为 RimWorld `1.7.5041 rev1065`），
+Harmony 使用 1.7 工坊条目（程序集 3.0.0.0，内置引用为 `3.0.0.0-rc.11+dbf4b15272b8400feebcf5ec7809817489826bb2`）。
 刷新本机依赖后会记录版本和 SHA256：
 
 ```powershell
@@ -95,3 +96,15 @@ dotnet test Source/PioneerFramework.Pure.Tests/PioneerFramework.Pure.Tests.cspro
 
 PioneerFrameworkLite 使用 **GNU General Public License v3.0（GPL v3）** 授权。
 完整文本见 [LICENSE](./LICENSE)。
+
+## 第三方组件与许可
+
+- **Harmony**：`Source/PioneerFramework/Libs/0Harmony/0Harmony.dll` 来自 Harmony 创意工坊条目
+  2009463077 的 `1.7/Assemblies/0Harmony.dll`，版本
+  `3.0.0.0-rc.11+dbf4b15272b8400feebcf5ec7809817489826bb2`。Harmony 采用 MIT License，版权归
+  Andreas Pardeike（Copyright (c) 2017 Andreas Pardeike），许可全文见
+  [Source/PioneerFramework/Libs/0Harmony/LICENSE](Source/PioneerFramework/Libs/0Harmony/LICENSE)。
+- **RimWorld 1.7 引用 DLL**：`Source/PioneerFramework/Libs/RimWorld/` 与
+  `Source/PioneerFramework/Libs/TestRuntime/` 中的游戏/引擎引用来自本机 RimWorld `1.7.5041 rev1065`
+  安装目录，仅用于编译与测试，运行时由游戏提供；具体版本与 SHA256 见
+  [Source/PioneerFramework/Libs/dependencies.json](Source/PioneerFramework/Libs/dependencies.json)。
