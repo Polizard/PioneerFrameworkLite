@@ -17,10 +17,13 @@ Release 输出为 1.7/Assemblies/PioneerFrameworkLite.dll；Debug 输出留在�
 
 依赖通过 Source/GameReferences.props 统一引用，位于 Source/PioneerFramework/Libs/：
 
-- RimWorld/：从 1.7 游戏根目录复制的 Assembly-CSharp、UnityStubs、Waylith、
+- RimWorld/：从 RimWorld 1.7.5041 rev1065 游戏根目录复制的 Assembly-CSharp、UnityStubs、Waylith、
   Waylith.UnityCompat 和需要的 Brutal.Core.*。
-- 0Harmony/0Harmony.dll：Harmony 模组 1.7/Assemblies/ 中的 Harmony 3。
-- dependencies.json：游戏版本、Harmony 版本和每个 DLL 的 SHA256。
+- 0Harmony/0Harmony.dll：Harmony 创意工坊条目 2009463077 的 1.7/Assemblies/ 中的 Harmony 3
+  （程序集版本 3.0.0.0，当前内置 3.0.0.0-rc.11+dbf4b15272b8400feebcf5ec7809817489826bb2）；
+  MIT License，版权归 Andreas Pardeike，许可全文见同目录 LICENSE。
+- TestRuntime/：测试运行时引用（Microsoft.Extensions.* 与 Steamworks.NET）。
+- dependencies.json：游戏版本（当前 1.7.5041 rev1065）、Harmony 版本和每个 DLL 的 SHA256。
 
 刷新与核对：
 
