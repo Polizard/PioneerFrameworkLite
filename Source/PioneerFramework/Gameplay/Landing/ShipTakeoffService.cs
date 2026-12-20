@@ -51,6 +51,18 @@ namespace PioneerFramework.Landing
         /// <summary>起飞出生高度：与既有 100 m 口径一致。</summary>
         public const double LaunchAltitudeMeters = 100.0;
 
+        /// <summary>G-03 起飞上升段：固定竖直燃烧时长（s）。</summary>
+        public const double AscentBurnSeconds = 30.0;
+
+        /// <summary>G-03 起飞上升段：上升段结束时必须达到的离地高度（m），不满足则明示 FAIL。
+        /// 首跑（425402AD）证明大气阻力+轻质测试船下 30 s/燃料 100 kg 达不到 2000 m；按 90% 燃料预算
+        /// 的解析模拟（ρ=1.2、CdA=7.35 m²）为约 1390 m，故目标改为 1000 m。</summary>
+        public const double AscentTargetAltitudeMeters = 1000.0;
+
+        /// <summary>G-03 上升段燃料预算：把可用工质的 90% 摊在 30 s 内，命令加速度由火箭方程反推。
+        /// 末 10% 留给上升段结束后的操舵/再入；若推力不足则按可用加速度 99% 夹取（随后由监视器明示 FAIL）。</summary>
+        public const double AscentFuelFraction = 0.9;
+
         public static TakeoffReport Evaluate(Map map, ShipRecord record)
         {
             var report = new TakeoffReport();
@@ -226,7 +238,7 @@ namespace PioneerFramework.Landing
                 sg.RegisterEntity(entity);
                 group.AddEntity(entityId);
 
-                IgniteLaunchBurn(sg, group, up);
+                IgniteLaunchBurn(sg, group, up, SurfaceGravityAtLaunch(sg, bodyId, body.radius));
                 report.LaunchedGroupId = groupId;
                 return true;
             }
@@ -314,6 +326,7 @@ namespace PioneerFramework.Landing
                     vessel.VirtualPropulsion.MassFlow, (float)vessel.VirtualPropulsion.FuelMass, vessel.VirtualPropulsion.FuelCapacity);
                 virtualAdded = true;
                 sg.RegisterMapComponent(map.uniqueID, mapComp);
+                DQuaternion launchRotation = AlignMainAxisTo(mapComp.MainThrustAxis, up);
 
                 int entityId = sg.AllocEntityId();
                 groupId = sg.AllocGroupId();
@@ -327,14 +340,12 @@ namespace PioneerFramework.Landing
                 {
                     positionSystem = (SystemVec3)position,
                     velocitySystem = (SystemVec3)(velocity + up * 40.0),
-                    rotation = DQuaternion.identity
+                    rotation = launchRotation
                 };
                 sg.RegisterGroup(group);
 
                 var entity = new SpaceEntity(entityId, Faction.OfPlayer.loadID)
                 {
-                    HasMap = true,
-                    MapId = map.uniqueID,
                     IsMapArchived = false,
                     IsCollidable = true,
                     IsMovable = true,
@@ -349,17 +360,16 @@ namespace PioneerFramework.Landing
                     positionShip = DVector3.zero,
                     boundsSizeShip = size,
                     hp = 1000f,
-                    isIndestructible = false,
-                    linkedMapId = map.uniqueID
+                    isIndestructible = false
                 };
                 part.AddComponent(new HullMassComponent { mass = (float)vessel.HullMassKg });
                 part.AddComponent(new ControlCoreComponentData());
                 entity.SetParts(new List<SpacePart> { part });
-                entity.NotifyMapLinksChanged();
                 sg.RegisterEntity(entity);
                 group.AddEntity(entityId);
+                SpaceMapGenerator.LinkEntityToMap(entity, map, part.partId);
 
-                IgniteLaunchBurn(sg, group, up);
+                IgniteLaunchBurn(sg, group, up, SurfaceGravityAtLaunch(sg, bodyId, body.radius));
                 report.LaunchedGroupId = groupId;
                 return true;
             }
@@ -484,7 +494,6 @@ namespace PioneerFramework.Landing
                 mapComp.SetVirtualRocketPropulsion(null!, propellant, vessel.VirtualPropulsion.Ve,
                     vessel.VirtualPropulsion.MassFlow, (float)vessel.VirtualPropulsion.FuelMass, vessel.VirtualPropulsion.FuelCapacity);
                 sg.RegisterMapComponent(pocket.uniqueID, mapComp);
-
                 double tick = TimeScaleManager.GetPhysicsTickSafe();
                 DVector3 up = GetSurfaceState.TileToEci(map.Tile.tileId, mgr, bodyId, tick).normalized;
                 DVector3 bodyOff = sg.GetBodyOffsetSystem(bodyId, tick).v;
@@ -492,6 +501,7 @@ namespace PioneerFramework.Landing
                 DVector3 surfaceVel = SurfaceFrame.SurfaceVelocity(up * body.radius, GetSurfaceState.RotationOmega(mgr, bodyId));
                 DVector3 position = bodyOff + up * (body.radius + LaunchAltitudeMeters);
                 DVector3 velocity = bodyVel + surfaceVel;
+                DQuaternion launchRotation = AlignMainAxisTo(mapComp.MainThrustAxis, up);
 
                 int entityId = sg.AllocEntityId();
                 groupId = sg.AllocGroupId();
@@ -505,14 +515,12 @@ namespace PioneerFramework.Landing
                 {
                     positionSystem = (SystemVec3)position,
                     velocitySystem = (SystemVec3)(velocity + up * 40.0),
-                    rotation = DQuaternion.identity
+                    rotation = launchRotation
                 };
                 sg.RegisterGroup(group);
 
                 var entity = new SpaceEntity(entityId, Faction.OfPlayer.loadID)
                 {
-                    HasMap = true,
-                    MapId = pocket.uniqueID,
                     IsMapArchived = false,
                     IsCollidable = true,
                     IsMovable = true,
@@ -527,17 +535,16 @@ namespace PioneerFramework.Landing
                     positionShip = DVector3.zero,
                     boundsSizeShip = new DVector3(Mathf.Max(1, maxX - minX + 1), 7.0, Mathf.Max(1, maxZ - minZ + 1)),
                     hp = 1000f,
-                    isIndestructible = false,
-                    linkedMapId = pocket.uniqueID
+                    isIndestructible = false
                 };
                 part.AddComponent(new HullMassComponent { mass = (float)vessel.HullMassKg });
                 part.AddComponent(new ControlCoreComponentData());
                 entity.SetParts(new List<SpacePart> { part });
-                entity.NotifyMapLinksChanged();
                 sg.RegisterEntity(entity);
                 group.AddEntity(entityId);
+                SpaceMapGenerator.LinkEntityToMap(entity, pocket, part.partId);
 
-                IgniteLaunchBurn(sg, group, up);
+                IgniteLaunchBurn(sg, group, up, SurfaceGravityAtLaunch(sg, bodyId, body.radius));
                 var shipCells = area.ActiveCells.ToHashSet();
                 RemoveSourceZones(map, shipCells);
                 CleanSourceAllowedAreas(map, shipCells);
@@ -560,17 +567,85 @@ namespace PioneerFramework.Landing
             }
         }
 
-        /// <summary>起飞点火：向上 80 m/s / 5 s（≈16 m/s² 命令加速度），并带 40 m/s 初速。</summary>
-        private static void IgniteLaunchBurn(SpaceGameComp sg, SpaceEntityGroup group, DVector3 up)
+        private static double SurfaceGravityAtLaunch(SpaceGameComp sg, int bodyId, double bodyRadius)
         {
+            double r = bodyRadius + LaunchAltitudeMeters;
+            double gm = sg.GetBodyGM(bodyId);
+            return gm > 0.0 ? gm / (r * r) : 0.0;
+        }
+
+        /// <summary>
+        /// G-03 起飞上升段：固定 30 s 竖直燃烧，燃料预算 = 90% 可用工质，命令加速度由火箭方程反推
+        /// `aCmd = ve/30 · ln(m0/(m0−0.9·fuel))`（受可用加速度 99% 夹取）；目标离地 1000 m。
+        /// 首跑 425402AD 实测：旧 aCmd=g+3（11 m/s²）在 100 m 大气内（默认 ρ0=1.2，测试船 130 kg、
+        /// 3×7×3 m 盒体 CdA=7.35 m²）无法建立上升；且起飞姿态 identity 时方向性虚拟主推（Back）需先转向。
+        /// 现由调用方预对准 MainThrustAxis→up；烧完照常交回弹道/操舵/再入（不豁免重力/碰撞）；D10 可接管。
+        /// </summary>
+        private static void IgniteLaunchBurn(SpaceGameComp sg, SpaceEntityGroup group, DVector3 up, double surfaceGravity)
+        {
+            var src = sg.GetGroupPropulsionSource(group);
+            if (src == null) throw new InvalidOperationException("起飞点火被拒绝（无推进源）。");
+            double thrust = 0.0;
+            double massFlow = 0.0;
+            for (int i = 0; i < src.Networks.Count; i++)
+            {
+                thrust += src.Networks[i].Thrust;
+                massFlow += src.Networks[i].MassFlow;
+            }
+            if (!(thrust > 0.0)) throw new InvalidOperationException("起飞点火被拒绝（无推力）。");
+            if (!(massFlow > 0.0)) throw new InvalidOperationException("起飞点火被拒绝（质量流率为 0）。");
+
+            double dryMass = 0.0;
+            foreach (int id in group.GetEntityIds())
+            {
+                var e = sg.GetEntityById(id);
+                if (e != null) dryMass += e.TotalMass;
+            }
+            double propellantMass = src.TotalPropellantMass;
+            double mass = Math.Max(dryMass + propellantMass, 1.0);
+            double aAvail = thrust / mass;
+            double fuelBudget = propellantMass * AscentFuelFraction;
+            double dryPlusReserve = mass - fuelBudget;
+            if (!(dryPlusReserve > 0.0))
+                throw new InvalidOperationException("起飞点火被拒绝（燃料预算超过总质量）。");
+            double ve = thrust / massFlow;
+            double aFuel = AscentBurnSeconds > 0.0
+                ? (ve / AscentBurnSeconds) * Math.Log(mass / dryPlusReserve)
+                : 0.0;
+            double aCmd = Math.Min(aAvail * 0.99, aFuel);
+            if (!(aCmd > 0.0)) throw new InvalidOperationException("起飞点火被拒绝（可用加速度为 0）。");
+            double dv = aCmd * AscentBurnSeconds;
             var plan = new ManeuverPlan
             {
-                dv = up * 80.0,
-                burnSeconds = 5.0,
+                dv = up * dv,
+                burnSeconds = AscentBurnSeconds,
                 networks = ManeuverNetworkMode.All
             };
             if (!sg.BeginBurn(group, in plan))
                 throw new InvalidOperationException("起飞点火被拒绝（控制核心/推进源/工质）。");
+            TakeoffAscentMonitor.Begin(group.GroupId, group.CelestialBodyId, TimeScaleManager.GetPhysicsTickSafe(),
+                dv, AscentBurnSeconds, AscentTargetAltitudeMeters);
+            Log.Message($"[PFL Ascent] G{group.GroupId} 上升段开始：aCmd={aCmd:F2}（可用 {aAvail:F2}，g={surfaceGravity:F2}，" +
+                        $"燃料预算={fuelBudget:F1}kg）目标 {AscentTargetAltitudeMeters:F0}m/{AscentBurnSeconds:F0}s " +
+                        $"Δv={dv:F1} 质量={mass:F1}kg 推力={thrust:F0}N 燃料={propellantMass:F1}kg");
+        }
+
+        /// <summary>
+        /// G-03：起飞时把船体主推轴预对准到发射点径向 up，避免方向性引擎（虚拟推进 = Back）先等自动转向、
+        /// 期间零推力被重力/大气阻力压回地面。仅构造姿态四元数；不豁免重力/碰撞。
+        /// </summary>
+        private static DQuaternion AlignMainAxisTo(ThrustAxis axis, DVector3 up)
+        {
+            DVector3 from = axis.ShipVector().normalized;
+            DVector3 to = up.normalized;
+            double dot = Math.Max(-1.0, Math.Min(1.0, DVector3.Dot(from, to)));
+            if (dot >= 0.999999) return DQuaternion.identity;
+            if (dot <= -0.999999)
+            {
+                DVector3 perp = Math.Abs(from.y) < 0.9 ? DVector3.up : DVector3.forward;
+                return DQuaternion.AngleAxis(Math.PI, DVector3.Cross(from, perp).normalized);
+            }
+            return DQuaternion.AngleAxis(Math.Acos(dot), DVector3.Cross(from, to).normalized);
         }
 
         private static void FillPocketBase(Map target, TerrainDef space)

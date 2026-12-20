@@ -212,6 +212,7 @@ namespace PioneerFramework
 
                     if (launchedGroupId >= 0 && sg.GetGroupById(launchedGroupId) != null)
                     {
+                        TakeoffAscentMonitor.Cancel(launchedGroupId);
                         sg.DestroyGroup(launchedGroupId, "takeoff-acceptance-unmap");
                         launchedGroupId = -1;
                     }
@@ -260,8 +261,18 @@ namespace PioneerFramework
                             cellA.GetFirstBuilding(map) == null && cellB.GetFirstBuilding(map) == null,
                             "源图锚/控制核心已清",
                             "anchor=" + (cellA.GetFirstBuilding(map)?.def.defName ?? "null"));
-                        PflTestKit.Check(PflTestKit.Kind.Invariant, registry.GetRecord(record.CraftId) == null,
-                            "源 ShipRecord/Area 已删", "craftId=" + record.CraftId);
+                        ShipRecord? movedRecord = registry.GetRecord(record.CraftId);
+                        Area_Ship? movedArea = movedRecord != null ? registry.GetArea(movedRecord) : null;
+                        PflTestKit.Check(PflTestKit.Kind.Invariant,
+                            ReferenceEquals(movedRecord, record)
+                                && movedRecord!.MapId == pocket.uniqueID
+                                && movedArea != null && movedArea.Map == pocket
+                                && area != null && !map.areaManager.AllAreas.Contains(area)
+                                && registry.GetShipAt(map, cellA) == null,
+                            "船记录/Area 已迁到新口袋图（源图已清）",
+                            movedRecord == null ? "record=null"
+                                : $"mapId={movedRecord.MapId}/{pocket.uniqueID} areaMap={(movedArea?.Map?.uniqueID.ToString() ?? "null")}/{pocket.uniqueID} " +
+                                  $"oldAreaOnSource={area != null && map.areaManager.AllAreas.Contains(area)} sourceShipAtCellA={registry.GetShipAt(map, cellA)?.CraftId.ToString() ?? "null"}");
                         var zoneTarget = new IntVec3(cellC.x - sourceMin.x, 0, cellC.z - sourceMin.z);
                         PflTestKit.Check(PflTestKit.Kind.Invariant,
                             pocket.zoneManager.AllZones.Any(z => z is Zone_Stockpile && z.Cells.Contains(zoneTarget)),
@@ -310,6 +321,32 @@ namespace PioneerFramework
                             "VoxelShipSource 识别新图 Mappart", "TryGetMapHullPart");
                         SpaceMapComp? pocketComp = pocket.GetComponent<SpaceMapComp>();
                         PflTestKit.Check(PflTestKit.Kind.Invariant,
+                            pocketComp != null && pocketEntity != null && pocketPart != null
+                                && pocketComp.ownerEntityId == pocketEntity.EntityId
+                                && pocketComp.ownerPartId == pocketPart.partId,
+                            "Map→Entity/Part 反向绑定（ownerEntityId/ownerPartId）",
+                            pocketComp == null || pocketEntity == null || pocketPart == null
+                                ? "mapComp/entity/part=null"
+                                : $"ownerEntityId={pocketComp.ownerEntityId}/{pocketEntity.EntityId} ownerPartId={pocketComp.ownerPartId}/{pocketPart.partId}");
+                        PflTestKit.Check(PflTestKit.Kind.Invariant,
+                            pocketComp != null && pocketComp.OwnerPart == pocketPart,
+                            "Map owner 反查 part（OwnerPart）",
+                            pocketComp == null ? "mapComp=null"
+                                : pocketComp.OwnerPart == null ? "OwnerPart=null" : "part=" + pocketComp.OwnerPart.partId);
+                        HullMassComponent? pocketHullMass = pocketPart?.GetComponent<HullMassComponent>();
+                        double expectedHullMass = pocketComp != null ? Math.Max(pocketComp.StructureMassKg, 1.0) : double.NaN;
+                        PflTestKit.Check(PflTestKit.Kind.Invariant,
+                            pocketComp != null && pocketHullMass != null
+                                && Math.Abs(pocketHullMass.mass - expectedHullMass) <= Math.Max(1.0, expectedHullMass) * 1e-6,
+                            "结构质量写回挂图 part",
+                            pocketComp == null || pocketHullMass == null ? "mapComp/hull=null"
+                                : $"hull={pocketHullMass.mass:F3} structure={pocketComp.StructureMassKg:F3}");
+                        int ownerGroupId = pocketComp != null ? sg.GetEntityById(pocketComp.ownerEntityId)?.GroupId ?? -1 : -1;
+                        PflTestKit.Check(PflTestKit.Kind.Invariant,
+                            ownerGroupId == pocketGroup.GroupId,
+                            "操舵台入口解析 group（ownerEntityId → Entity.GroupId）",
+                            $"ownerGroup={ownerGroupId} group={pocketGroup.GroupId}");
+                        PflTestKit.Check(PflTestKit.Kind.Invariant,
                             pocketComp != null && pocketComp.Networks.Count > 0,
                             "新图虚拟推进已注册", pocketComp == null ? "mapComp=null" : "networks=" + pocketComp.Networks.Count);
                         PflTestKit.Check(PflTestKit.Kind.Invariant,
@@ -338,17 +375,23 @@ namespace PioneerFramework
             }
             finally
             {
+                // 先删船记录/Area 再销毁口袋图：记录此时可能已迁入口袋图，反过来会打“Area not found”红字。
+                if (record != null && registry.GetRecord(record.CraftId) != null) registry.DeleteShip(record);
                 if (launchedGroupId >= 0 && sg != null && sg.GetGroupById(launchedGroupId) != null)
+                {
+                    TakeoffAscentMonitor.Cancel(launchedGroupId);
                     sg.DestroyGroup(launchedGroupId, "takeoff-acceptance");
+                }
+                // 逐格 RemoveCell 才会 ClearZoneGridCell；直接 DeregisterZone 会留下 stale zoneGrid，
+                // 之后在这里生成建筑会触发 “Removing haul destination that isn't registered” 红字。
                 if (stockpile != null && map.zoneManager.AllZones.Contains(stockpile))
-                    map.zoneManager.DeregisterZone(stockpile);
+                    stockpile.Delete(false);
                 allowed?.Delete();
                 if (secondShip != null && registry.GetRecord(secondShip.CraftId) != null)
                     registry.DeleteShip(secondShip);
                 if (records != null && vessel != null) records.Records.Remove(vessel);
                 if (anchor != null && !anchor.Destroyed) anchor.Destroy();
                 if (core != null && !core.Destroyed) core.Destroy();
-                if (record != null && registry.GetRecord(record.CraftId) != null) registry.DeleteShip(record);
 
                 if (record != null)
                 {
@@ -424,6 +467,7 @@ namespace PioneerFramework
                         if (c.GetFirstBuilding(map) != null) continue;
                         if (c.GetFirstItem(map) != null) continue;
                         if (c.GetFirstPawn(map) != null) continue;
+                        if (map.terrainGrid.UnderTerrainAt(c) != null) continue;   // foundation 不能铺在有 under terrain 的格子上
                         if (map.zoneManager.AllZones.Any(z => z.Cells.Contains(c))) continue;
                         if (map.haulDestinationManager.SlotGroupAt(c) != null) continue;
                         return c;

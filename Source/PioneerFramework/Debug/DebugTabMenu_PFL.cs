@@ -54,6 +54,8 @@ namespace PioneerFramework
                 RealShipTakeoffAcceptanceRunner.Run, null);
             AddAction("【起飞】全量验收（合成船 + 真实船，跑完清场）", "00 验收", 28,
                 () => { TakeoffAcceptanceRunner.Run(); RealShipTakeoffAcceptanceRunner.Run(); }, null);
+            AddAction("【起飞】G-03 上升段一键验收（30 s 固定上升 + 手动接管）", "00 验收", 26,
+                TakeoffAscentAcceptanceRunner.Run, null);
             AddAction("【测试船】生成 3×3 可起飞测试船（锚/控制核心/墙/屋顶/pawn）", "00 验收", 27,
                 TakeoffTestShipSpawner.Spawn, null);
             // 2026-11-01（用户要求）：单按钮专项自检 —— 只跑"合并态聚合器"阶段，3 秒后自动出结论并清场。

@@ -105,7 +105,8 @@ namespace PioneerFramework.Landing
         public void Rollback()
         {
             foreach (var entry in modifiedAreas) entry.area[entry.cell] = entry.before;
-            foreach (Zone zone in createdZones) target.zoneManager.DeregisterZone(zone);
+            foreach (Zone zone in createdZones)
+                if (target.zoneManager.AllZones.Contains(zone)) zone.Delete(false);
             foreach (Area area in createdAreas) area.Delete();
         }
     }

@@ -82,17 +82,27 @@ namespace PioneerFramework.Landing
             Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation("PFL_TakeoffConfirm".Translate(), LaunchShip, true));
         }
 
-        private void LaunchShip()
+        /// <summary>锚入口执行起飞并打 `[PFL Takeoff]` 探针；确认/结果弹窗由 <see cref="LaunchShip"/> 负责。</summary>
+        internal TakeoffReport? LaunchFromAnchor()
         {
             GameComponent_ShipRegistry? registry = Current.Game?.GetComponent<GameComponent_ShipRegistry>();
             ShipRecord? record = registry?.GetRecord(CraftId);
             if (record == null)
             {
                 Messages.Message("PFL_TakeoffNoShip".Translate(), MessageTypeDefOf.RejectInput, false);
-                return;
+                return null;
             }
             ShipTakeoffService.TryLaunchToPocket(Map, record, out TakeoffReport report);
-            Log.Message($"[PFL Takeoff] anchor craft={record.CraftId} canLaunch={report.CanLaunch} group={report.LaunchedGroupId} pocket={report.PocketMapId} blocks={string.Join(" | ", report.HardBlocks)}");
+            Map? pocket = report.PocketMapId >= 0 ? SpaceMapGenerator.FindPocketMap(report.PocketMapId) : null;
+            SpaceMapComp? pocketComp = pocket?.GetComponent<SpaceMapComp>();
+            Log.Message($"[PFL Takeoff] anchor craft={record.CraftId} canLaunch={report.CanLaunch} group={report.LaunchedGroupId} pocket={report.PocketMapId} owner={pocketComp?.ownerEntityId ?? -1}/{pocketComp?.ownerPartId ?? -1} blocks={string.Join(" | ", report.HardBlocks)}");
+            return report;
+        }
+
+        private void LaunchShip()
+        {
+            TakeoffReport? report = LaunchFromAnchor();
+            if (report == null) return;
             Find.WindowStack.Add(new Dialog_MessageBox(report.Describe(), "OK".Translate()));
         }
 

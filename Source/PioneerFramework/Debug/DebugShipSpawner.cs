@@ -7,6 +7,7 @@ using Verse;
 using PioneerFramework.Combat;
 using PioneerFramework.Components;
 using PioneerFramework.GroundAssembly;   // M1：RocketDesignSpec/DesignPartAssembler（多part 地图站样本）
+using PioneerFramework.Landing;   // G-03 起飞上升段监视/验收
 using PioneerFramework.Launch;   // GetSurfaceState.RotationOmega（自转角速度唯一出处）
 
 namespace PioneerFramework
@@ -2036,6 +2037,9 @@ namespace PioneerFramework
         {
             // 2026-12-11：物理动刀一键验收挂在这条既有每步钩子上（不新增后端调用点；空闲第一行返回）。
             PhysicsChangeAcceptanceRunner.Tick();
+            // G-03：起飞上升段监视与一键验收（空闲第一行返回；不新增后端调用点）。
+            TakeoffAscentMonitor.Tick();
+            TakeoffAscentAcceptanceRunner.Tick();
             if (ccdOneClickStage == 0) return;
             var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
             if (ccdOneClickStage == 1)
