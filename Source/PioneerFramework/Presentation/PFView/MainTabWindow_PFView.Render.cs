@@ -203,8 +203,7 @@ namespace PioneerFramework
             renderCamera.nearClipPlane = NearClip;
             renderCamera.farClipPlane = FarClip;
 
-            // S3-b：星体专用相机（半分辨率 RT；只收 StarLayer）。默认关闭时仅建对象/相机，
-            // targetTexture 由 RecreateRenderTexture 按开关赋/清；不启用相机自动捕获（enabled=false）。
+            // 星体专用相机只收 StarLayer。自适应重建与 S3-b 共用，由 RenderStellarOffscreen 手动提交。
             stellarCameraObject = new GameObject("PFViewStellarCamera");
             UnityEngine.Object.DontDestroyOnLoad(stellarCameraObject);
             stellarCamera = stellarCameraObject.AddComponent<Camera>();
@@ -300,9 +299,10 @@ namespace PioneerFramework
 
         private void ReleaseStellarRenderTexture()
         {
-            if (stellarCamera != null) stellarCamera.targetTexture = null;
             if (stellarRenderTexture != null)
             {
+                if (stellarCamera != null && stellarCamera.targetTexture == stellarRenderTexture)
+                    stellarCamera.targetTexture = null;
                 stellarRenderTexture.Release();
                 UnityEngine.Object.Destroy(stellarRenderTexture);
                 stellarRenderTexture = null;
@@ -310,13 +310,26 @@ namespace PioneerFramework
         }
 
         /// <summary>
-        /// S3-b：星体离屏渲染（在 DrawAllObjects 之后、主 Camera.Render 之前调用）。
+        /// 星体离屏渲染（在 DrawAllObjects 之后、主 Camera.Render 之前调用）。
         /// 相机机位/投影逐帧同步主相机；星体 draw 已按 StarLayer 排队，星体 RT 的 alpha 清屏为 0。
         /// 未启用（或 composite shader 缺失）时直接返回，零额外提交。
         /// </summary>
         private void RenderStellarOffscreen()
         {
-            if (!stellarOffscreenActive || stellarCamera == null || stellarRenderTexture == null || renderCamera == null)
+            if (stellarCamera == null || renderCamera == null) return;
+            if (!stellarResolveQueued && stellarResolveTarget != null && ++stellarResolveIdleFrames >= 60)
+                DestroyStellarResolve();
+            if (stellarResolveQueued)
+            {
+                if (stellarResolveValid) return;
+                stellarCamera.targetTexture = stellarResolveTarget;
+                stellarCamera.aspect = renderCamera.aspect;
+            }
+            else if (stellarOffscreenActive && stellarRenderTexture != null)
+            {
+                stellarCamera.aspect = (float)stellarRenderTexture.width / Mathf.Max(1, stellarRenderTexture.height);
+            }
+            else
                 return;
             Transform main = renderCamera.transform;
             Transform star = stellarCamera.transform;
@@ -325,8 +338,8 @@ namespace PioneerFramework
             stellarCamera.fieldOfView = renderCamera.fieldOfView;
             stellarCamera.nearClipPlane = renderCamera.nearClipPlane;
             stellarCamera.farClipPlane = renderCamera.farClipPlane;
-            stellarCamera.aspect = (float)stellarRenderTexture.width / Mathf.Max(1, stellarRenderTexture.height);
             stellarCamera.Render();
+            if (stellarResolveQueued) stellarResolveValid = true;
         }
 
         private void CleanupResources()

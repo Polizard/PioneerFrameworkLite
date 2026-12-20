@@ -59,11 +59,15 @@ namespace PioneerFramework
         internal string DebugStellarStatsText()
         {
             string rt = renderTexture != null ? $"{renderTexture.width}×{renderTexture.height}" : "-";
+            string volume = stellarResolveQueued && stellarResolveTarget != null
+                ? $"{stellarResolveTarget.width}×{stellarResolveTarget.height}" + (stellarResolveReused ? " 复用" : "")
+                : StellarOffscreenActive ? "S3-b" : "直绘";
             int steps = PFViewStellarProbe.ResolveStepBudget();
             return $"帧时 中位 {stellarFrameStats.Median():F1} / p99 {stellarFrameStats.P99():F1} / 均值 {stellarFrameStats.Average():F1} ms（{stellarFrameStats.Count} 帧）"
                 + $"｜距离 {DebugStellarDistanceText()}｜恒星屏占≈{DebugStellarCoverageText()}"
                 + $"｜RT {rt}×{PFViewStellarProbe.RenderScale:F2}｜surface={(PFViewStellarProbe.SurfacePass ? "开" : "关")}"
-                + $"｜halo={(PFViewStellarProbe.HaloPass ? "开" : "关")}｜steps={steps}";
+                + $"｜halo={(PFViewStellarProbe.HaloPass ? "开" : "关")}｜steps={steps}"
+                + $"｜噪声表边长={stellarNoise?.ResidentSize ?? 0}｜体积={volume}";
         }
 
         /// <summary>焦点恒星的相机距离（R 为单位）；不是恒星焦点时给 "-"。</summary>

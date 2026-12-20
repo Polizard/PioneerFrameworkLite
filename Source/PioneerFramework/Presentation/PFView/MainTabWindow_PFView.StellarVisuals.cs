@@ -12,6 +12,7 @@ namespace PioneerFramework
         private bool stellarShadersAreFast;
         private bool stellarShadersAreS3A;
         private PFViewStellarHeatCache? stellarHeatCache;
+        private PFViewStellarNoiseBinding? stellarNoise;
         private bool debugUseStellarHeatCache = PFViewStellarProbe.DefaultHeatCacheEnabled;
         private readonly Dictionary<int, Material> stellarHaloMaterials = new();
         private readonly List<(int Handle, Mesh Mesh, Matrix4x4 Matrix, Material Material)> stellarHaloDraws = new();
@@ -80,6 +81,8 @@ namespace PioneerFramework
             }
             if (stellarSurfaceShader == null || stellarHaloShader == null)
                 return;
+            if (stellarShadersAreS3A)
+                stellarNoise = new PFViewStellarNoiseBinding(stellarSurfaceShader, stellarHaloShader);
             Log.Message($"[PFView·恒星材质] 使用{(stellarShadersAreFast ? "新版（性能优先）" : stellarShadersAreS3A ? "S3-a（区域跳过积分）" : "旧版体积")}恒星渲染{(stellarOffscreenActive ? "；S3-b 半分辨率离屏" : "")}。");
         }
 
@@ -137,11 +140,13 @@ namespace PioneerFramework
             return fallback;
         }
 
-        /// <summary>只更新材质并返回视觉包围球半径；中心、姿态和真实半径均来自普通天体流程。</summary>
+        /// <summary>更新材质并返回视觉包围球半径。resolved 表示主视图的光球和日冕已由重建流程负责。</summary>
         private float PrepareStellarVisual(CelestialBodyInfo body, Material surface, Vector3 center, float radius,
-            Quaternion rotation, Mesh mesh, double tick)
+            Quaternion rotation, Mesh mesh, double tick, out bool resolved)
         {
-            if (stellarSurfaceShader == null || stellarHaloShader == null || surface.shader != stellarSurfaceShader)
+            resolved = false;
+            if (stellarSurfaceShader == null || stellarHaloShader == null ||
+                (surface.shader != stellarSurfaceShader && stellarNoise?.UsesCachedShader(surface) != true))
                 return radius;
 
             // P0 探针：halo pass 可单独关掉做 A/B（surface pass 的绘制在 Scene.cs 侧由
@@ -154,15 +159,15 @@ namespace PioneerFramework
                 stellarHaloMaterials.Add(body.bodyId, halo);
             }
             float proxyRadius = ApplyStellarVisual(surface, halo, GetCameraViewPos(), center, radius, rotation, tick,
-                stellarShadersAreFast, DebugUseStellarHeatCache, ref stellarHeatCache);
+                stellarShadersAreFast, DebugUseStellarHeatCache, ref stellarHeatCache, stellarNoise, out var frame, out var eye);
             Matrix4x4 matrix = Matrix4x4.TRS(center, rotation, Vector3.one * proxyRadius * 2f);
+            resolved = TryQueueStellarResolve(body.bodyId, surface, mesh, in matrix, in frame, eye);
+            if (resolved) return proxyRadius;
 
             if (stellarOffscreenActive && stellarRenderTexture != null
                 && stellarCompositeSurfaceShader != null && stellarCompositeHaloShader != null)
             {
                 // 星体自身进 StarLayer（stellarCamera 渲染到半分辨率 RT）；composite 进 SceneLayer。
-                var frame = PFViewStellarVisualCore.Frame(tick);
-                Vector3 eye = PFViewStellarVisualCore.Eye(GetCameraViewPos(), center, rotation, radius);
                 var eyeValue = new Vector4(eye.x, eye.y, eye.z, 0f);
                 int steps = PFViewStellarProbe.ResolveStepBudget();
                 // P0 probe: SurfacePass=false 时连星体离屏 surface 也不提交（halo 独立）。
@@ -192,11 +197,13 @@ namespace PioneerFramework
 
         internal static float ApplyStellarVisual(Material surface, Material? halo, Vector3 cameraPosition,
             Vector3 center, float radius, Quaternion rotation, double tick, bool fast, bool useHeatCache,
-            ref PFViewStellarHeatCache? heatCache)
+            ref PFViewStellarHeatCache? heatCache, PFViewStellarNoiseBinding? noise,
+            out PFViewStellarFrame frame, out Vector3 eye)
         {
             int steps = PFViewStellarProbe.ResolveStepBudget();
-            Vector3 eye = PFViewStellarVisualCore.Eye(cameraPosition, center, rotation, radius);
-            var frame = PFViewStellarVisualCore.Frame(tick);
+            eye = PFViewStellarVisualCore.Eye(cameraPosition, center, rotation, radius);
+            noise?.Apply(surface, halo, steps, eye.sqrMagnitude);
+            frame = PFViewStellarVisualCore.Frame(tick);
             Texture2D? heat = useHeatCache && !fast ? (heatCache ??= new PFViewStellarHeatCache()).GetTexture() : null;
             Vector4 eyeValue = new(eye.x, eye.y, eye.z, heat != null ? 1f : 0f);
             float framePosition = heat != null ? PFViewStellarHeatCacheCore.FramePosition(frame.Phase) : PFViewStellarVisualCore.FlowSpeed;
@@ -275,6 +282,7 @@ namespace PioneerFramework
 
         private void DestroyStellarVisualResources()
         {
+            DestroyStellarResolve();
             stellarHaloDraws.Clear();
             stellarStarHaloDraws.Clear();
             stellarCompositeHaloDraws.Clear();
@@ -287,6 +295,8 @@ namespace PioneerFramework
             foreach (var material in stellarCompositeHaloMaterials.Values)
                 if (material != null) UnityEngine.Object.Destroy(material);
             stellarCompositeHaloMaterials.Clear();
+            stellarNoise?.Dispose();
+            stellarNoise = null;
             stellarSurfaceShader = null;
             stellarHaloShader = null;
             stellarCompositeSurfaceShader = null;

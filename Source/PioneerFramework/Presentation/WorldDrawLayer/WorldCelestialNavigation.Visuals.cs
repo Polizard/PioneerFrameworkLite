@@ -17,6 +17,7 @@ internal sealed partial class WorldCelestialNavigation
     private Material? stellarHalo;
     private Mesh? stellarMesh;
     private PFViewStellarHeatCache? stellarHeatCache;
+    private PFViewStellarNoiseBinding? stellarNoise;
 
     private sealed record BakedSurface(PlanetLayer Layer, int Revision, Mesh Mesh, Material Material);
     private readonly Dictionary<int, BakedSurface> bakedSurfaces = new();
@@ -29,7 +30,9 @@ internal sealed partial class WorldCelestialNavigation
         if (!stellarShadersChecked)
         {
             stellarShadersChecked = true;
-            MainTabWindow_PFView.SelectStellarShaders(out stellarSurfaceShader, out stellarHaloShader, out stellarFast, out _);
+            MainTabWindow_PFView.SelectStellarShaders(out stellarSurfaceShader, out stellarHaloShader, out stellarFast, out bool s3a);
+            if (s3a && stellarSurfaceShader != null && stellarHaloShader != null)
+                stellarNoise = new PFViewStellarNoiseBinding(stellarSurfaceShader, stellarHaloShader);
         }
         if (stellarSurfaceShader == null || stellarHaloShader == null) return false;
 
@@ -38,7 +41,7 @@ internal sealed partial class WorldCelestialNavigation
         stellarHalo ??= new Material(stellarHaloShader) { renderQueue = PFViewLayers.StellarHalo };
         float extent = MainTabWindow_PFView.ApplyStellarVisual(stellarSurface, stellarHalo, camera.transform.position,
             center, radius, orientation, snapshot.Stamp.PhysicalSeconds, stellarFast,
-            PFViewStellarProbe.DefaultHeatCacheEnabled, ref stellarHeatCache);
+            PFViewStellarProbe.DefaultHeatCacheEnabled, ref stellarHeatCache, stellarNoise, out _, out _);
         var matrix = Matrix4x4.TRS(center, orientation, Vector3.one * (2 * extent));
         Graphics.DrawMesh(stellarMesh, matrix, stellarSurface, WorldCameraManager.WorldLayer);
         Graphics.DrawMesh(stellarMesh, matrix, stellarHalo, WorldCameraManager.WorldLayer);
@@ -124,6 +127,8 @@ internal sealed partial class WorldCelestialNavigation
         if (stellarHalo != null) UnityEngine.Object.Destroy(stellarHalo);
         if (stellarMesh != null) UnityEngine.Object.Destroy(stellarMesh);
         stellarHeatCache?.Dispose();
+        stellarNoise?.Dispose();
+        stellarNoise = null;
         foreach (var baked in bakedSurfaces.Values) DestroyBakedSurface(baked);
         if (bakedSurfaces.Count > 0) PFViewSurfaceBake.UnloadReloadable();
     }

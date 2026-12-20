@@ -113,4 +113,58 @@
       <renderQueue>2900</renderQueue>
     </shaderProgram>
   </ShaderDef>
+  <!-- The two passes switch together once the shared numerical volume is resident. -->
+  <ShaderDef>
+    <defName>PF_StellarSurfaceCached</defName>
+    <shaderProgram>
+      <vertexShaderFileName>PF_StellarVolume.vert.glsl</vertexShaderFileName>
+      <fragmentShaderFileName>PF_StellarVolumeCached.frag.glsl</fragmentShaderFileName>
+      <blendMode>Opaque</blendMode>
+      <depthTest>true</depthTest>
+      <depthWrite>true</depthWrite>
+      <cullMode>Front</cullMode>
+      <renderQueue>2000</renderQueue>
+    </shaderProgram>
+  </ShaderDef>
+  <ShaderDef>
+    <defName>PF_StellarHaloCached</defName>
+    <shaderProgram>
+      <vertexShaderFileName>PF_StellarVolume.vert.glsl</vertexShaderFileName>
+      <fragmentShaderFileName>PF_StellarVolumeCached.frag.glsl</fragmentShaderFileName>
+      <blendMode>Custom</blendMode>
+      <blendSrcFactor>One</blendSrcFactor>
+      <blendDstFactor>OneMinusSrcAlpha</blendDstFactor>
+      <depthTest>true</depthTest>
+      <depthWrite>false</depthWrite>
+      <cullMode>Front</cullMode>
+      <renderQueue>2900</renderQueue>
+    </shaderProgram>
+  </ShaderDef>
+  <!-- Resolve unified RGBA8 volume into the original depth and blend queues. -->
+  <ShaderDef>
+    <defName>PF_StellarSurfaceResolve</defName>
+    <shaderProgram>
+      <vertexShaderFileName>PF_StellarVolume.vert.glsl</vertexShaderFileName>
+      <fragmentShaderFileName>PF_StellarResolve.frag.glsl</fragmentShaderFileName>
+      <blendMode>Opaque</blendMode>
+      <depthTest>true</depthTest>
+      <depthWrite>true</depthWrite>
+      <cullMode>Front</cullMode>
+      <renderQueue>2000</renderQueue>
+    </shaderProgram>
+  </ShaderDef>
+  <ShaderDef>
+    <defName>PF_StellarHaloResolve</defName>
+    <shaderProgram>
+      <vertexShaderFileName>PF_StellarVolume.vert.glsl</vertexShaderFileName>
+      <fragmentShaderFileName>PF_StellarResolve.frag.glsl</fragmentShaderFileName>
+      <blendMode>Custom</blendMode>
+      <blendSrcFactor>One</blendSrcFactor>
+      <blendDstFactor>OneMinusSrcAlpha</blendDstFactor>
+      <depthTest>true</depthTest>
+      <depthWrite>false</depthWrite>
+      <cullMode>Front</cullMode>
+      <renderQueue>2900</renderQueue>
+    </shaderProgram>
+  </ShaderDef>
 </Defs>

@@ -53,6 +53,9 @@ namespace PioneerFramework
         /// </summary>
         public bool useFastStellarRenderer;
 
+        public PFViewStellarNoiseMode stellarNoiseMode = PFViewStellarNoiseMode.Auto;
+        public PFViewStellarResolution stellarResolution = PFViewStellarResolution.Auto;
+
         /// <summary>新版渲染的日冕采样档位；只在 `useFastStellarRenderer=true` 时生效。</summary>
         public PFViewStellarQuality stellarQuality = PFViewStellarQuality.VisualFirst;
 
@@ -61,6 +64,12 @@ namespace PioneerFramework
         partial void ExposeStellarSettings()
         {
             Scribe_Values.Look(ref useFastStellarRenderer, "useFastStellarRenderer", false);
+            int noiseMode = (int)stellarNoiseMode;
+            Scribe_Values.Look(ref noiseMode, "stellarNoiseMode", (int)PFViewStellarNoiseMode.Auto);
+            stellarNoiseMode = PFViewStellarNoiseCore.Sanitize(noiseMode);
+            int resolution = (int)stellarResolution;
+            Scribe_Values.Look(ref resolution, "stellarResolution", (int)PFViewStellarResolution.Auto);
+            stellarResolution = PFViewStellarResolutionCore.Sanitize(resolution);
             int stored = (int)stellarQuality;
             Scribe_Values.Look(ref stored, "stellarQuality", (int)PFViewStellarQuality.VisualFirst);
             stellarQuality = PFViewStellarQualityCore.Sanitize(stored);

@@ -117,7 +117,18 @@
   <PFV_SettingsCamera>PFView group camera</PFV_SettingsCamera>
   <PFV_SettingsFocusMode>Default view on double-click / focus: {0}</PFV_SettingsFocusMode>
   <PFV_SettingsFocusModeTip>Applies to future double-clicks and Focus actions. The current camera stays in place. You can also switch modes in the PFView toolbar.</PFV_SettingsFocusModeTip>
-  <PFV_SettingsStellar>Stellar rendering (legacy volume renderer by default)</PFV_SettingsStellar>
+  <PFV_SettingsStellar>Stellar rendering</PFV_SettingsStellar>
+  <PFV_SettingsStellarNoise>Volume noise cache · {0}</PFV_SettingsStellarNoise>
+  <PFV_SettingsStellarNoiseTip>Auto uses the large cache by default and the small cache on GPUs reporting 4 GiB of memory or less. Both simplify the faint corona, which can slightly change colors. Caching supports NVIDIA and Intel GPUs. Other GPUs and Off use the original shader.</PFV_SettingsStellarNoiseTip>
+  <PFV_SettingsStellarResolution>PFView stellar volume resolution · {0}</PFV_SettingsStellarResolution>
+  <PFV_SettingsStellarResolutionTip>Once both caches are ready, Auto adjusts volume resolution to the apparent size of the star and restores photosphere detail at full resolution. Extreme is faster but may soften fine coronal features. Full resolution keeps the noise cache. This setting does not affect world view or the experimental renderer.</PFV_SettingsStellarResolutionTip>
+  <PFV_StellarResolution_Auto>Auto</PFV_StellarResolution_Auto>
+  <PFV_StellarResolution_Full>Full resolution</PFV_StellarResolution_Full>
+  <PFV_StellarResolution_Extreme>Extreme</PFV_StellarResolution_Extreme>
+  <PFV_StellarNoise_Auto>Auto</PFV_StellarNoise_Auto>
+  <PFV_StellarNoise_Large>Large (91.1 MiB)</PFV_StellarNoise_Large>
+  <PFV_StellarNoise_Small>Small (11.4 MiB)</PFV_StellarNoise_Small>
+  <PFV_StellarNoise_Disabled>Off (original volume shader)</PFV_StellarNoise_Disabled>
   <PFV_SettingsStellarFast>Use the new stellar renderer (experimental; different look, performance-first)</PFV_SettingsStellarFast>
   <PFV_SettingsStellarFastTip>Off uses the legacy volume renderer. Toggle precomputed photosphere detail in PFView Debug. On uses an analytic photosphere and thin corona with a different limb and corona appearance. Reopen PFView after switching.</PFV_SettingsStellarFastTip>
   <PFV_SettingsStellarTier>New renderer tier: {0}</PFV_SettingsStellarTier>

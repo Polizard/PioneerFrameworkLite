@@ -105,7 +105,7 @@ namespace PioneerFramework
             UpdateAtmosphereSky(mgr, tick, origin);   // 大气视觉：天空盒按相机高度变蓝（并给雾层/壳准备读数）
             DrawStarfield();                          // 倒数第一层：星空盒（复用世界视图同一份星表；大气里 1−天空α 淡出）
             DrawAllObjects(origin, mgr, tick);
-            // S3-b：先渲染星体半分辨率离屏（StarLayer），再渲染主 RT（composite 采样星体 RT）。
+            // 自适应恒星或 S3-b 先渲染 StarLayer，主视图再读取恒星纹理。
             // 两次 Camera.Render 的契约由 PFViewOutlineIntegrationTests 显式看守（用户 2026-11-20 批准）。
             RenderStellarOffscreen();
 
@@ -122,6 +122,7 @@ namespace PioneerFramework
 
         private void DrawAllObjects(DVector3 origin, CelestialBodyManager mgr, double tick)
         {
+            stellarResolveQueued = false;
             stellarHaloDraws.Clear();
             BeginImpactVisibility();
             BeginEnginePlumeFrame(mgr);   // 2026-11-08：本帧引擎喷焰采集（只收集，不提交）
@@ -270,8 +271,9 @@ namespace PioneerFramework
                 if (baseMat != null)
                 {
                     ApplySunUniforms(baseMat, toSun, sunColor);
+                    bool resolved = false;
                     float visualRadius = isStar
-                        ? PrepareStellarVisual(body, baseMat, renderPos, Mathf.Max(baseRenderR, MinBodyVisRadius), selfRot, lodMesh, tick) : baseRenderR;
+                        ? PrepareStellarVisual(body, baseMat, renderPos, Mathf.Max(baseRenderR, MinBodyVisRadius), selfRot, lodMesh, tick, out resolved) : baseRenderR;
                     // P0 性能探针（2026-10-28）：surface pass 可单独关掉做 A/B；halo 的提交在
                     // PrepareStellarVisual 内部由 `PFViewStellarProbe.HaloPass` 控制，两者独立 ⇒ 能分辨
                     // "谁贵"。默认全开 = 现状。
@@ -281,7 +283,7 @@ namespace PioneerFramework
                     //   ⇒ 传**与材料同值**的灰色，覆盖就等于没覆盖 ✓（补丁那条路没有 PropertyBlock，材料值直接生效）。
                     // S3-b：星体 surface 已由 PrepareStellarVisual 提交到 StarLayer + composite 到主 RT，
                     // 这里不能再画一遍（会重复叠加/覆盖离屏结果）。
-                    if (!isStar || (!StellarOffscreenActive && PFViewStellarProbe.SurfacePass))
+                    if (!isStar || (!StellarOffscreenActive && PFViewStellarProbe.SurfacePass && !resolved))
                         DrawCelestialSphere(renderPos, visualRadius, isStar ? Color.black : SurfaceTint, selfRot, lodMesh, baseMat, false, allowToon: false);
                 }
                 else

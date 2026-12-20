@@ -122,6 +122,24 @@ namespace PioneerFramework
             listing.Gap(18f);
             // 2026-10-28：默认恢复旧版恒星视觉；新版渲染只作为玩家自选项保留。
             listing.Label("PFV_SettingsStellar".Translate());
+            string cacheMode = ("PFV_StellarNoise_" + Settings.stellarNoiseMode).Translate();
+            if (Widgets.ButtonText(listing.GetRect(30f), "PFV_SettingsStellarNoise".Translate(cacheMode)))
+            {
+                var options = new System.Collections.Generic.List<FloatMenuOption>();
+                foreach (PFViewStellarNoiseMode modeValue in System.Enum.GetValues<PFViewStellarNoiseMode>())
+                    options.Add(new(("PFV_StellarNoise_" + modeValue).Translate(), () => Settings.stellarNoiseMode = modeValue));
+                Find.WindowStack.Add(new FloatMenu(options));
+            }
+            listing.Label("PFV_SettingsStellarNoiseTip".Translate());
+            string resolution = ("PFV_StellarResolution_" + Settings.stellarResolution).Translate();
+            if (Widgets.ButtonText(listing.GetRect(30f), "PFV_SettingsStellarResolution".Translate(resolution)))
+            {
+                var options = new System.Collections.Generic.List<FloatMenuOption>();
+                foreach (PFViewStellarResolution value in System.Enum.GetValues<PFViewStellarResolution>())
+                    options.Add(new(("PFV_StellarResolution_" + value).Translate(), () => Settings.stellarResolution = value));
+                Find.WindowStack.Add(new FloatMenu(options));
+            }
+            listing.Label("PFV_SettingsStellarResolutionTip".Translate());
             listing.CheckboxLabeled("PFV_SettingsStellarFast".Translate(), ref Settings.useFastStellarRenderer);
             listing.Label("PFV_SettingsStellarFastTip".Translate());
             string stellarTier = ("PFV_StellarQuality_" + Settings.stellarQuality).Translate();

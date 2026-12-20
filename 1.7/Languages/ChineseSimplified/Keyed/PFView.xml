@@ -117,7 +117,18 @@
   <PFV_SettingsCamera>PFView 编队镜头</PFV_SettingsCamera>
   <PFV_SettingsFocusMode>双击／聚焦时的默认视角：{0}</PFV_SettingsFocusMode>
   <PFV_SettingsFocusModeTip>只影响之后双击编队或点击“聚焦”。当前镜头保持不变；也可在 PFView 工具条临时切换视角。</PFV_SettingsFocusModeTip>
-  <PFV_SettingsStellar>恒星渲染（默认使用旧版体积渲染）</PFV_SettingsStellar>
+  <PFV_SettingsStellar>恒星渲染</PFV_SettingsStellar>
+  <PFV_SettingsStellarNoise>体积噪声缓存 · {0}</PFV_SettingsStellarNoise>
+  <PFV_SettingsStellarNoiseTip>自动模式默认使用大型缓存，显存不超过 4 GiB 时使用小型缓存。两档均简化稀薄日冕的计算，可能有细微色差。缓存支持 NVIDIA 和 Intel 显卡。关闭缓存或使用其他显卡时沿用原体积渲染。</PFV_SettingsStellarNoiseTip>
+  <PFV_SettingsStellarResolution>PFView 恒星体积计算分辨率 · {0}</PFV_SettingsStellarResolution>
+  <PFV_SettingsStellarResolutionTip>噪声和光球缓存就绪后，自动档按恒星在屏幕上的大小调整体积计算量，按原分辨率还原光球细节。极限档进一步提速，日冕细纹可能变软。原分辨率档保留噪声缓存。此设置不影响世界视图和实验渲染器。</PFV_SettingsStellarResolutionTip>
+  <PFV_StellarResolution_Auto>自动</PFV_StellarResolution_Auto>
+  <PFV_StellarResolution_Full>原分辨率</PFV_StellarResolution_Full>
+  <PFV_StellarResolution_Extreme>极限</PFV_StellarResolution_Extreme>
+  <PFV_StellarNoise_Auto>自动</PFV_StellarNoise_Auto>
+  <PFV_StellarNoise_Large>大型（91.1 MiB）</PFV_StellarNoise_Large>
+  <PFV_StellarNoise_Small>小型（11.4 MiB）</PFV_StellarNoise_Small>
+  <PFV_StellarNoise_Disabled>关闭（原体积着色器）</PFV_StellarNoise_Disabled>
   <PFV_SettingsStellarFast>使用新版恒星渲染（实验；观感不同、性能优先）</PFV_SettingsStellarFast>
   <PFV_SettingsStellarFastTip>关闭时使用旧版体积渲染，可在 PFView 调试窗切换预计算光球颗粒。开启后使用解析光球和薄日冕壳，边缘和日冕观感会不同。切换后重开 PFView。</PFV_SettingsStellarFastTip>
   <PFV_SettingsStellarTier>新版渲染档位：{0}</PFV_SettingsStellarTier>
