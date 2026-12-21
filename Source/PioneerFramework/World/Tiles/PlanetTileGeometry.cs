@@ -13,7 +13,9 @@ namespace PioneerFramework.Tiles
     /// <item>对所有格 i 的每个邻居 j 求和（每对相邻格计两次），double 累加，最后 (float)(sum / count)。</item>
     /// </list>
     /// 空层（格数 0）返回 1f（原版 <c>tileIDToNeighbors_offsets.Length == 0</c> 的早退）。
-    /// 有格但邻居总数为 0 ⇒ 0/0 → NaN（与原版一致；由校验器报 <c>AverageTileSizeInvalid</c>，不兜底）。
+    /// **没有任何邻居对**（例如只剩 1 个孤立格：每格都是边界边）时也返回 1f —— 这是本系统对退化合法态
+    /// 的确定约定：原版此处是 <c>0.0 / 0</c> → NaN（NaN 会让整层无法存档/无法通过校验），
+    /// 而 1f 与空层同值、是"没有可测格距"的中性值。邻居 tileId 越界等**真错误**仍抛（不兜底）。
     ///
     /// 为什么要它：<see cref="PlanetTileDraft"/> 的产物必须自带与新几何一致的平均格大小
     /// （否则 <c>approximateDistanceInTiles / GetTileSize</c> 等仍按旧数走，且几何指纹会失真）。
@@ -66,6 +68,10 @@ namespace PioneerFramework.Tiles
                     sum += (double)Distance(center, center2);
                     count++;
                 }
+            }
+            if (count == 0)
+            {
+                return 1f;
             }
             return (float)(sum / (double)count);
         }

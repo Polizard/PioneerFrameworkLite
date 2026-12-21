@@ -60,22 +60,33 @@ namespace PioneerFramework.Pure.Tests
         }
 
         [Fact]
-        public void SharedEdgeInference_IsBitExact_OneUlpOffMeansNoNeighbor()
+        public void SharedEdgeInference_IsBitExact_OneUlpOffIsTreatedAsBoundary()
         {
-            // 与 AddTile_SubdividesFace 同样的补面，但第三格的顶点 X 比另两格多 1 ULP ⇒ 共享边对不上
+            // 与 AddTile_SubdividesFace 同样的补面，但第三格的顶点 X 比另两格多 1 ULP ⇒ 共享边对不上：
+            // 那几条边被当作"边界边"（没有邻居），邻接表因此缺项 —— 不会把 1 ULP 之差的点焊在一起。
             PlanetLayerState tetra = Tetra;
             TileVec3 x = new TileVec3(0.25f, 0.25f, -0.25f);
             TileVec3 almostX = new TileVec3(x.X, x.Y, MathF.BitIncrement(x.Z));
             PlanetTileBatch batch = NewBatch(tetra);
             batch.RemoveTile(batch.HandleFor(0));
-            batch.AddTile(new TileShape(new[] { TileTestStates.P0, TileTestStates.P2, x }));
-            batch.AddTile(new TileShape(new[] { TileTestStates.P2, TileTestStates.P1, x }));
-            batch.AddTile(new TileShape(new[] { TileTestStates.P1, TileTestStates.P0, almostX }));
+            batch.AddTile(new TileShape(new[] { TileTestStates.P0, TileTestStates.P2, x }));      // 槽 3 = A
+            batch.AddTile(new TileShape(new[] { TileTestStates.P2, TileTestStates.P1, x }));      // 槽 4 = B
+            batch.AddTile(new TileShape(new[] { TileTestStates.P1, TileTestStates.P0, almostX })); // 槽 5 = C'
             PlanetTileDraftResult result = PlanetTileDraft.Apply(batch);
-            Assert.False(result.Success);
-            Assert.Null(result.State);
-            Assert.Null(result.Remap);
-            AssertHasCode(result.Errors, PlanetTileDraft.EdgeHasNoNeighbor);
+            Assert.True(result.Success, Describe(result.Errors));
+            PlanetLayerState state = result.State!;
+            Assert.Equal(6, state.CellCount);
+            // F3=槽0 邻 [1,2,3]；F1=槽1 邻 [5,2,0]；F2=槽2 邻 [4,0,1]
+            Assert.Equal(new[] { 1, 2, 3 }, NeighborIds(state, 0));
+            Assert.Equal(new[] { 5, 2, 0 }, NeighborIds(state, 1));
+            Assert.Equal(new[] { 4, 0, 1 }, NeighborIds(state, 2));
+            // A 少了经 X 与 C' 的那条边：只有 2 个邻居（顶点 3 个）
+            Assert.Equal(new[] { 0, 4 }, NeighborIds(state, 3));
+            Assert.Equal(new[] { 2, 3 }, NeighborIds(state, 4));
+            // C' 只剩与 F1 共享的 (P1,P0) 那条边
+            Assert.Equal(new[] { 1 }, NeighborIds(state, 5));
+            Assert.Equal(3, state.CellVertices(5).Length);
+            Assert.Empty(PlanetTileRules.Validate(state));
             Assert.Equal(TileTestStates.Tetra().StateHash(), tetra.StateHash());
         }
 
@@ -167,21 +178,26 @@ namespace PioneerFramework.Pure.Tests
         }
 
         [Fact]
-        public void AddTile_Disconnected_IsRejectedAtomically()
+        public void AddTile_Disconnected_IsAllowed_AsOpenBoundary()
         {
+            // 边界边合法（原版地球层就是开口球冠）⇒ 追加一块不与任何格共享边的三角也合法：0 邻居 ≤ 3 顶点
             PlanetLayerState tetra = Tetra;
             string before = tetra.StateHash();
             PlanetTileBatch batch = NewBatch(tetra);
-            batch.AddTile(new TileShape(new[]
+            TileHandle added = batch.AddTile(new TileShape(new[]
             {
                 new TileVec3(5f, 5f, 5f), new TileVec3(6f, 5f, 5f), new TileVec3(5f, 6f, 5f),
             }));
             PlanetTileDraftResult result = PlanetTileDraft.Apply(batch);
-            Assert.False(result.Success);
-            Assert.Null(result.State);
-            Assert.Null(result.Remap);
-            Assert.NotEmpty(result.Errors);
-            AssertHasCode(result.Errors, PlanetTileDraft.EdgeHasNoNeighbor);
+            Assert.True(result.Success, Describe(result.Errors));
+            PlanetLayerState state = result.State!;
+            Assert.Equal(5, state.CellCount);
+            Assert.Empty(state.CellNeighbors(4));
+            Assert.Equal(3, state.CellVertices(4).Length);
+            Assert.Equal(TileTestStates.TetraNeighbors[0], NeighborIds(state, 0));
+            Assert.True(result.Remap!.TryMapAdded(added, out int newId));
+            Assert.Equal(4, newId);
+            Assert.NotEqual(before, state.StateHash());
             Assert.Equal(before, tetra.StateHash());
         }
 
@@ -211,16 +227,27 @@ namespace PioneerFramework.Pure.Tests
         }
 
         [Fact]
-        public void ReshapeTile_LeavingOpenEdges_IsRejectedAtomically()
+        public void ReshapeTile_SingleFace_OpensBoundaryButIsAllowed()
         {
+            // 只改一格（F1 的顶点 P3 挪到 M）：F1 的两条边与 F2/F3 各一条边变成边界边（开口）——
+            // 边界合法 ⇒ 整批成功，邻接按新几何重推，其余格保留能对上的原顺序。
             PlanetLayerState tetra = Tetra;
             string before = tetra.StateHash();
             PlanetTileBatch batch = NewBatch(tetra);
-            batch.ReshapeTile(batch.HandleFor(1), new TileShape(new[] { TileTestStates.P0, TileTestStates.P1, new TileVec3(0f, 0f, 2f) }));
+            TileVec3 moved = new TileVec3(0f, 0f, 2f);
+            batch.ReshapeTile(batch.HandleFor(1), new TileShape(new[] { TileTestStates.P0, TileTestStates.P1, moved }));
             PlanetTileDraftResult result = PlanetTileDraft.Apply(batch);
-            Assert.False(result.Success);
-            Assert.Null(result.State);
-            AssertHasCode(result.Errors, PlanetTileDraft.EdgeHasNoNeighbor);
+            Assert.True(result.Success, Describe(result.Errors));
+            PlanetLayerState state = result.State!;
+            Assert.Equal(4, state.CellCount);
+            Assert.Equal(new[] { 3, 2, 1 }, NeighborIds(state, 0)); // F0 不变
+            Assert.Equal(new[] { 0 }, NeighborIds(state, 1));       // 改形后的 F1：只剩 (P0,P1) 一条共享边
+            Assert.Equal(new[] { 0, 3 }, NeighborIds(state, 2));    // F2 丢了 (P1,P3)
+            Assert.Equal(new[] { 2, 0 }, NeighborIds(state, 3));    // F3 丢了 (P0,P3)
+            Assert.Empty(PlanetTileRules.Validate(state));
+            Assert.Equal(3, state.CellVertices(1).Length);
+            Assert.NotEqual(tetra.GeometryHash(), state.GeometryHash());
+            Assert.NotEqual(before, state.StateHash());
             Assert.Equal(before, tetra.StateHash());
         }
 
@@ -505,6 +532,7 @@ namespace PioneerFramework.Pure.Tests
         [Fact]
         public void Remap_ExhaustiveOverAllSubsets_MatchesReferenceSwapDelete()
         {
+            // 边界边合法之后：任意子集删除都应成功（开口不拒）；remap / 逐格身份 / 邻接表与独立参考模型逐一对拍。
             PlanetLayerState two = TileTestStates.TwoTetrahedra();
             int successes = 0;
             for (int mask = 0; mask < 256; mask++)
@@ -533,43 +561,36 @@ namespace PioneerFramework.Pure.Tests
                 {
                     expected[labels[k]] = k;
                 }
-                // 参考状态：按 labels 顺序拼剩余格，邻居用独立共享边算法；合不合法由同一校验器判
+                // 参考邻接：按 labels 顺序拼剩余格，用测试侧独立共享边算法（边界边不计邻居）
                 TileVec3[][] remaining = new TileVec3[labels.Count][];
                 for (int k = 0; k < labels.Count; k++)
                 {
                     remaining[k] = two.CellVertices(labels[k]);
                 }
-                PlanetLayerState reference = TileTestStates.BuildState(remaining, TileTestStates.SharedEdgeNeighbors(remaining), two.LayerId, two.DefName);
-                bool referenceValid = PlanetTileRules.IsValid(reference);
+                int[][] referenceNeighbors = TileTestStates.SharedEdgeNeighbors(remaining);
+                PlanetLayerState reference = TileTestStates.BuildState(remaining, referenceNeighbors, two.LayerId, two.DefName);
+                Assert.True(PlanetTileRules.IsValid(reference));
 
                 PlanetTileDraftResult result = PlanetTileDraft.Apply(batch);
-                Assert.True(result.Success == referenceValid,
-                    "mask=" + mask + " 草稿成功=" + result.Success + " 参考合法=" + referenceValid + " 错误=" + Describe(result.Errors));
-                if (result.Success)
+                Assert.True(result.Success, "mask=" + mask + " 错误=" + Describe(result.Errors));
+                successes++;
+                PlanetLayerState state = result.State!;
+                Assert.Equal(labels.Count, state.CellCount);
+                Assert.Equal(labels.Count, result.Remap!.NewCount);
+                for (int old = 0; old < 8; old++)
                 {
-                    successes++;
-                    Assert.Equal(labels.Count, result.State!.CellCount);
-                    Assert.Equal(labels.Count, result.Remap!.NewCount);
-                    for (int old = 0; old < 8; old++)
-                    {
-                        Assert.Equal(expected[old], result.Remap.MapOld(old));
-                    }
-                    for (int k = 0; k < labels.Count; k++)
-                    {
-                        // 身份对拍：构造时 Elevation = 10 + 旧 id
-                        Assert.Equal(10f + labels[k], result.State.Cells[k].Elevation);
-                        Assert.Equal(k, result.State.Cells[k].TileId);
-                    }
+                    Assert.Equal(expected[old], result.Remap.MapOld(old));
                 }
-                else
+                for (int k = 0; k < labels.Count; k++)
                 {
-                    Assert.Null(result.State);
-                    Assert.Null(result.Remap);
-                    Assert.NotEmpty(result.Errors);
+                    // 身份对拍：构造时 Elevation = 10 + 旧 id
+                    Assert.Equal(10f + labels[k], state.Cells[k].Elevation);
+                    Assert.Equal(k, state.Cells[k].TileId);
+                    // 邻接对拍（顺序 = 边序里跳掉边界边）
+                    Assert.Equal(referenceNeighbors[k], NeighborIds(state, k));
                 }
             }
-            // 只有：不删 / 删整组 T1 / 删整组 T2 / 全删 四种闭合子集能成功
-            Assert.Equal(4, successes);
+            Assert.Equal(256, successes);
         }
 
         // ── 原子性 / 源状态 / 确定性 / 参数校验 ──

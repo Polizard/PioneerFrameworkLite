@@ -16,14 +16,21 @@ namespace PioneerFramework.Tiles
     /// 判据：
     /// <list type="bullet">
     /// <item>身份：LayerId ≥ 0、DefName 非空、Radius 有限且 &gt; 0、ViewAngle / Origin / ViewCenter 有限、
-    /// averageTileSize 有限且 ≥ 0；</item>
+    /// averageTileSize 有限且 ≥ 0 且不是 NaN；</item>
     /// <item>结构：VertexOffsets / NeighborOffsets 长度 = 格数、首项 0、非递减、不越界；</item>
     /// <item>逐格：TileId = 下标、LayerId = 层 LayerId、各 float 有限、shortHash 在 ushort 范围内；</item>
     /// <item>顶点：每格 ≥ 3 个有限顶点；首点扇形三角化 (v0, vj, vj+1) 叉积不得为零向量（退化检测）；</item>
-    /// <item>邻居：同层、范围 [0, 格数)、无自邻、无重复、**邻居数 = 该格顶点数（边数）**、双向对称；</item>
+    /// <item>邻居：同层、范围 [0, 格数)、无自邻、无重复、双向对称；**邻居数 ≤ 该格顶点数（边数）**；
+    /// 每个邻居必须与该格共享至少一条几何边（点 key 位模式精确相等，-0 与 +0 同点）；
+    /// 每条被两格共用的边，两格必须互为邻居；同一条边不得被三格及以上共用；</item>
     /// <item>链接：道路/河流链接的邻居 id 在范围内、def shortHash 在 ushort 范围内。</item>
     /// </list>
-    /// 异形多边形（任意 ≥3 边）合法；对边是否"闭合"只看"邻居数 = 顶点数"这条。
+    ///
+    /// ★ **边界边（开口）是合法的**（2026-12-21 P2 沙盒实测修正）：原版 <see cref="RimWorld.Planet.PlanetLayer"/>
+    /// 按 <c>viewAngle</c> 只保留可见球冠（地球 root 层 subdivisions=10 / viewAngle=54° / 119904 格），
+    /// 球冠边缘的瓦片天然有"没有邻格的边"（1132 格邻居数 3–5 &lt; 顶点数 6，且邻居表对称、无其它错误）。
+    /// 因此这里的规则是"邻居数 ≤ 边数 + 每个邻居共享边 + 每条共用边双向在册"，**不是**"邻居数 = 边数"
+    /// （计划初稿的等式只在闭合网格上成立）。异形多边形（任意 ≥3 边）合法。
     /// </summary>
     public static class PlanetTileRules
     {
@@ -46,11 +53,19 @@ namespace PioneerFramework.Tiles
         public const string TileVertexNotFinite = "TileVertexNotFinite";
         public const string TileValueNotFinite = "TileValueNotFinite";
         public const string TileFanDegenerate = "TileFanDegenerate";
+        public const string TileEdgeDegenerate = "TileEdgeDegenerate";
         public const string NeighborOutOfRange = "NeighborOutOfRange";
         public const string NeighborLayerMismatch = "NeighborLayerMismatch";
         public const string NeighborSelf = "NeighborSelf";
         public const string NeighborDuplicate = "NeighborDuplicate";
-        public const string NeighborCountNotEdgeCount = "NeighborCountNotEdgeCount";
+        /// <summary>邻居数 &gt; 该格顶点数（边数）：多了。</summary>
+        public const string NeighborCountExceedsEdgeCount = "NeighborCountExceedsEdgeCount";
+        /// <summary>列出的邻居与该格不共享任何一条几何边。</summary>
+        public const string NeighborNotSharingEdge = "NeighborNotSharingEdge";
+        /// <summary>两格共享一条几何边，但邻居表里没有互为邻居（邻接不完整）。</summary>
+        public const string NeighborMissingAcrossSharedEdge = "NeighborMissingAcrossSharedEdge";
+        /// <summary>同一条几何边被三格及以上共用（歧义）。</summary>
+        public const string EdgeSharedByMoreThanTwoCells = "EdgeSharedByMoreThanTwoCells";
         public const string NeighborNotSymmetric = "NeighborNotSymmetric";
         public const string ShortHashOutOfRange = "ShortHashOutOfRange";
         public const string FeatureUniqueIdOutOfRange = "FeatureUniqueIdOutOfRange";
@@ -58,10 +73,12 @@ namespace PioneerFramework.Tiles
         public const string RoadNeighborOutOfRange = "RoadNeighborOutOfRange";
         public const string RiverNeighborOutOfRange = "RiverNeighborOutOfRange";
 
+        private readonly record struct EdgeKey(TilePointKey A, TilePointKey B);
+
         /// <summary>校验是否零错误。</summary>
         public static bool IsValid(PlanetLayerState? state) => Validate(state).Count == 0;
 
-        /// <summary>一次列全所有问题（顺序：身份 → 结构 → 逐格 → 顶点 → 邻居 → 链接）。</summary>
+        /// <summary>一次列全所有问题（身份 → 结构 → 逐格 → 顶点/扇形 → 几何边表 → 邻居 → 链接）。</summary>
         public static IReadOnlyList<PlanetTileError> Validate(PlanetLayerState? state)
         {
             List<PlanetTileError> errors = new List<PlanetTileError>();
@@ -137,7 +154,9 @@ namespace PioneerFramework.Tiles
             bool neighborOffsetsOk = ValidateOffsets("NeighborOffsets", neighborOffsets, neighbors.Count, cellCount, errors,
                 NeighborOffsetsCountMismatch, NeighborOffsetsInvalid);
 
-            // ── 逐格 ──
+            // ── 逐格：数据 + 顶点/扇形；同时准备几何边表 ──
+            bool[] geometryUsable = new bool[cellCount];
+            Dictionary<EdgeKey, List<int>>? edgeOwners = vertexOffsetsOk ? new Dictionary<EdgeKey, List<int>>() : null;
             for (int i = 0; i < cellCount; i++)
             {
                 TileCellState? cell = cells[i];
@@ -184,52 +203,119 @@ namespace PioneerFramework.Tiles
                 CheckLinks(errors, tile, cell.PotentialRoads, cellCount, RoadNeighborOutOfRange);
                 CheckLinks(errors, tile, cell.PotentialRivers, cellCount, RiverNeighborOutOfRange);
 
-                // ── 顶点 + 首点扇形 ──
-                int vertexStart = 0;
-                int vertexEnd = 0;
-                if (vertexOffsetsOk)
+                if (!vertexOffsetsOk)
                 {
-                    vertexStart = vertexOffsets[i];
-                    vertexEnd = i + 1 < vertexOffsets.Count ? vertexOffsets[i + 1] : vertices.Count;
-                    int vertexCount = vertexEnd - vertexStart;
-                    if (vertexCount < 3)
+                    continue;
+                }
+                int vertexStart = vertexOffsets[i];
+                int vertexEnd = i + 1 < vertexOffsets.Count ? vertexOffsets[i + 1] : vertices.Count;
+                int vertexCount = vertexEnd - vertexStart;
+                if (vertexCount < 3)
+                {
+                    errors.Add(new PlanetTileError(TileVerticesTooFew, tile + " 顶点数=" + vertexCount.ToString(CultureInfo.InvariantCulture)));
+                    continue;
+                }
+                bool allFinite = true;
+                for (int k = vertexStart; k < vertexEnd; k++)
+                {
+                    TileVec3 point = vertices[k];
+                    if (!point.IsFinite)
                     {
-                        errors.Add(new PlanetTileError(TileVerticesTooFew, tile + " 顶点数=" + vertexCount.ToString(CultureInfo.InvariantCulture)));
-                    }
-                    else
-                    {
-                        bool allFinite = true;
-                        for (int k = vertexStart; k < vertexEnd; k++)
-                        {
-                            TileVec3 point = vertices[k];
-                            if (!point.IsFinite)
-                            {
-                                allFinite = false;
-                                errors.Add(new PlanetTileError(TileVertexNotFinite, tile + " 顶点#" + (k - vertexStart).ToString(CultureInfo.InvariantCulture)
-                                    + "=" + FormatPoint(point)));
-                            }
-                        }
-                        if (allFinite)
-                        {
-                            CheckFan(errors, tile, vertices, vertexStart, vertexCount);
-                        }
+                        allFinite = false;
+                        errors.Add(new PlanetTileError(TileVertexNotFinite, tile + " 顶点#" + (k - vertexStart).ToString(CultureInfo.InvariantCulture)
+                            + "=" + FormatPoint(point)));
                     }
                 }
-
-                // ── 邻居 ──
-                if (neighborOffsetsOk)
+                if (!allFinite)
                 {
+                    continue;
+                }
+                CheckFan(errors, tile, vertices, vertexStart, vertexCount);
+                // 几何边表：点 key 位模式精确相等（-0 与 +0 同点）；零长度边 → 退化，该格不参与边匹配
+                TilePointKey[] keys = new TilePointKey[vertexCount];
+                for (int k = 0; k < vertexCount; k++)
+                {
+                    keys[k] = TilePointKey.Of(vertices[vertexStart + k]);
+                }
+                bool edgesOk = true;
+                for (int k = 0; k < vertexCount; k++)
+                {
+                    TilePointKey a = keys[k];
+                    TilePointKey b = keys[(k + 1) % vertexCount];
+                    if (a.CompareTo(b) == 0)
+                    {
+                        edgesOk = false;
+                        continue;
+                    }
+                    EdgeKey edge = a.CompareTo(b) < 0 ? new EdgeKey(a, b) : new EdgeKey(b, a);
+                    if (!edgeOwners!.TryGetValue(edge, out List<int>? owners))
+                    {
+                        owners = new List<int>(2);
+                        edgeOwners[edge] = owners;
+                    }
+                    owners.Add(i);
+                }
+                geometryUsable[i] = edgesOk;
+            }
+
+            // ── 几何边表 → 每格的"共享边伙伴"集合 + 歧义/缺口错误 ──
+            HashSet<int>[]? partners = edgeOwners != null ? new HashSet<int>[cellCount] : null;
+            if (partners != null)
+            {
+                for (int i = 0; i < cellCount; i++)
+                {
+                    partners[i] = new HashSet<int>();
+                }
+                foreach (KeyValuePair<EdgeKey, List<int>> pair in edgeOwners!)
+                {
+                    List<int> owners = pair.Value;
+                    if (owners.Count == 1)
+                    {
+                        continue; // 边界边（开口）：没有邻格，合法
+                    }
+                    if (owners.Count != 2)
+                    {
+                        errors.Add(new PlanetTileError(EdgeSharedByMoreThanTwoCells, "一条几何边被 " + owners.Count.ToString(CultureInfo.InvariantCulture)
+                            + " 格共用：" + JoinInts(owners)));
+                        continue;
+                    }
+                    int first = owners[0];
+                    int second = owners[1];
+                    if (first == second)
+                    {
+                        errors.Add(new PlanetTileError(EdgeSharedByMoreThanTwoCells, "同一格的两条边重合：tile=" + first.ToString(CultureInfo.InvariantCulture)));
+                        continue;
+                    }
+                    if (geometryUsable[first] && geometryUsable[second])
+                    {
+                        partners[first].Add(second);
+                        partners[second].Add(first);
+                    }
+                }
+            }
+
+            // ── 邻居 ──
+            if (neighborOffsetsOk)
+            {
+                for (int i = 0; i < cellCount; i++)
+                {
+                    TileCellState? cell = cells[i];
+                    if (cell == null)
+                    {
+                        continue;
+                    }
+                    HashSet<int>? partnersOfCell = partners != null && vertexOffsetsOk && geometryUsable[i] ? partners[i] : null;
+                    string tile = "tile=" + i.ToString(CultureInfo.InvariantCulture);
                     int neighborStart = neighborOffsets[i];
                     int neighborEnd = i + 1 < neighborOffsets.Count ? neighborOffsets[i + 1] : neighbors.Count;
                     int neighborCount = neighborEnd - neighborStart;
-                    if (vertexOffsetsOk)
+                    int vertexCount = vertexOffsetsOk
+                        ? (i + 1 < vertexOffsets.Count ? vertexOffsets[i + 1] : vertices.Count) - vertexOffsets[i]
+                        : -1;
+                    if (vertexOffsetsOk && neighborCount > vertexCount)
                     {
-                        int vertexCount = vertexEnd - vertexStart;
-                        if (neighborCount != vertexCount)
-                        {
-                            errors.Add(new PlanetTileError(NeighborCountNotEdgeCount, tile + " 邻居数=" + neighborCount.ToString(CultureInfo.InvariantCulture)
-                                + " 顶点数(边数)=" + vertexCount.ToString(CultureInfo.InvariantCulture)));
-                        }
+                        errors.Add(new PlanetTileError(NeighborCountExceedsEdgeCount, tile + " 邻居数=" + neighborCount.ToString(CultureInfo.InvariantCulture)
+                            + " 顶点数(边数)=" + vertexCount.ToString(CultureInfo.InvariantCulture)));
                     }
                     HashSet<int> seen = new HashSet<int>();
                     for (int k = neighborStart; k < neighborEnd; k++)
@@ -259,6 +345,22 @@ namespace PioneerFramework.Tiles
                         {
                             errors.Add(new PlanetTileError(NeighborNotSymmetric, tile + " → " + neighbor.TileId.ToString(CultureInfo.InvariantCulture)
                                 + " 但 " + neighbor.TileId.ToString(CultureInfo.InvariantCulture) + " 的邻居表里没有 " + i.ToString(CultureInfo.InvariantCulture)));
+                        }
+                        if (partnersOfCell != null && geometryUsable[neighbor.TileId] && !partnersOfCell.Contains(neighbor.TileId))
+                        {
+                            errors.Add(new PlanetTileError(NeighborNotSharingEdge, tile + " 的邻居 " + neighbor.TileId.ToString(CultureInfo.InvariantCulture)
+                                + " 与该格不共享任何几何边"));
+                        }
+                    }
+                    if (partnersOfCell != null)
+                    {
+                        foreach (int partner in partnersOfCell)
+                        {
+                            if (!seen.Contains(partner))
+                            {
+                                errors.Add(new PlanetTileError(NeighborMissingAcrossSharedEdge, tile + " 与 " + partner.ToString(CultureInfo.InvariantCulture)
+                                    + " 共享几何边，但邻居表里没有 " + partner.ToString(CultureInfo.InvariantCulture)));
+                            }
                         }
                     }
                 }
@@ -370,6 +472,20 @@ namespace PioneerFramework.Tiles
                 }
             }
             return false;
+        }
+
+        private static string JoinInts(List<int> values)
+        {
+            System.Text.StringBuilder builder = new System.Text.StringBuilder();
+            for (int i = 0; i < values.Count; i++)
+            {
+                if (i > 0)
+                {
+                    builder.Append(',');
+                }
+                builder.Append(values[i].ToString(CultureInfo.InvariantCulture));
+            }
+            return builder.ToString();
         }
 
         private static string FormatFloat(float value) => value.ToString("R", CultureInfo.InvariantCulture);

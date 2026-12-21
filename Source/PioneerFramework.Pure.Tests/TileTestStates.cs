@@ -137,7 +137,21 @@ namespace PioneerFramework.Pure.Tests
                 result[c1][e1] = c2;
                 result[c2][e2] = c1;
             }
-            return result;
+            // 边界边（-1）不产生邻居：压掉，顺序保持（与原版 CalculateTileNeighbors 的"跳过无邻格的边"一致）
+            int[][] filtered = new int[n][];
+            for (int i = 0; i < n; i++)
+            {
+                List<int> list = new List<int>();
+                for (int k = 0; k < result[i].Length; k++)
+                {
+                    if (result[i][k] >= 0)
+                    {
+                        list.Add(result[i][k]);
+                    }
+                }
+                filtered[i] = list.ToArray();
+            }
+            return filtered;
         }
 
         private static string Key(TileVec3 point)
@@ -185,6 +199,10 @@ namespace PioneerFramework.Pure.Tests
                     sum += (double)distance;
                     count++;
                 }
+            }
+            if (count == 0)
+            {
+                return 1f; // 没有邻居对（孤立格）：与空层同值
             }
             return (float)(sum / (double)count);
         }

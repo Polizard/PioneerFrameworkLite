@@ -42,8 +42,9 @@ namespace PioneerFramework.Tiles
     /// <item>依序执行操作：AddTile（米 × UnitsPerMeter → 世界单位 append）/ RemoveTile（**交换删除**：末格填洞）/
     /// ReshapeTile / UpdateTile / SetNeighbors；句柄不在当前草稿里 ⇒ <see cref="UnknownTileHandle"/>。</item>
     /// <item>从几何（共享边，点 key 位模式精确相等、-0 与 +0 同点）推导每格邻居（按边序：边 k = 顶点 k → 顶点 k+1，
-    /// 与原版 <c>CalculateTileNeighbors</c> 的邻居顺序同构）。一条边必须恰好被两格共用：
-    /// 只被一格用到 ⇒ <see cref="EdgeHasNoNeighbor"/>；被 &gt; 2 格共用 ⇒ <see cref="EdgeSharedByMoreThanTwoCells"/>。</item>
+    /// 与原版 <c>CalculateTileNeighbors</c> 的邻居顺序同构）。**边界边（只被一格用到）合法**——不产生邻居
+    /// （原版层按 viewAngle 只保留球冠，边缘天然开口；见 <see cref="PlanetTileRules"/> 的说明）；
+    /// 被 &gt; 2 格共用 ⇒ <see cref="EdgeSharedByMoreThanTwoCells"/>。</item>
     /// <item>显式 <see cref="PlanetTileBatch.SetNeighbors"/> 必须与推导集合一致，按显式顺序写入；否则
     /// <see cref="ExplicitNeighborsDisagreeWithGeometry"/> 或 <see cref="UnknownTileHandle"/>。</item>
     /// <item>缺省推导的格：若它是已有格、且"原邻格（按旧 id）映射后的集合"与新推导集合相同，则保留原顺序
@@ -65,9 +66,6 @@ namespace PioneerFramework.Tiles
 
         /// <summary>同一条共享边被三格及以上共用（歧义邻接）。</summary>
         public const string EdgeSharedByMoreThanTwoCells = "EdgeSharedByMoreThanTwoCells";
-
-        /// <summary>某格的一条边没有邻格共用（邻居数会少于边数）。</summary>
-        public const string EdgeHasNoNeighbor = "EdgeHasNoNeighbor";
 
         /// <summary>显式邻居列表与共享边推导出来的集合不一致。</summary>
         public const string ExplicitNeighborsDisagreeWithGeometry = "ExplicitNeighborsDisagreeWithGeometry";
@@ -236,6 +234,7 @@ namespace PioneerFramework.Tiles
                 List<EdgeRef> owners = pair.Value;
                 if (owners.Count == 1)
                 {
+                    // 边界边（开口）：没有邻格共用 —— 合法（原版层按 viewAngle 只保留球冠，边缘天然开口）
                     continue;
                 }
                 if (owners.Count != 2 || owners[0].Cell == owners[1].Cell)
@@ -250,11 +249,18 @@ namespace PioneerFramework.Tiles
                 inferred[second.Cell][second.Edge] = first.Cell;
             }
 
-            // ── ③ 定邻居表 ──
+            // ── ③ 定邻居表（边界边不产生邻居；邻居顺序 = 边序里"有邻格"的边）──
+            // 句柄 → 当前下标：一次建成字典，避免每格每个邻居都线性扫（大层 O(N·E) 会到 90 秒量级）
+            Dictionary<TileHandle, int> indexByHandle = new Dictionary<TileHandle, int>(count);
+            for (int i = 0; i < count; i++)
+            {
+                indexByHandle[cells[i].Handle] = i;
+            }
             int[][] finalNeighbors = new int[count][];
             for (int i = 0; i < count; i++)
             {
                 WorkingCell cell = cells[i];
+                int[] geometryNeighbors = inferredUsable[i] ? InferredList(inferred[i]) : Array.Empty<int>();
                 if (cell.ExplicitNeighbors != null)
                 {
                     TileHandle[] explicitHandles = cell.ExplicitNeighbors;
@@ -262,8 +268,7 @@ namespace PioneerFramework.Tiles
                     bool handlesOk = true;
                     for (int k = 0; k < explicitHandles.Length; k++)
                     {
-                        int index = IndexOf(cells, explicitHandles[k]);
-                        if (index < 0)
+                        if (!indexByHandle.TryGetValue(explicitHandles[k], out int index))
                         {
                             stepErrors.Add(new PlanetTileError(UnknownTileHandle, "SetNeighbors(" + cell.Handle + ") 的第 "
                                 + k.ToString(CultureInfo.InvariantCulture) + " 个邻居 " + explicitHandles[k] + " 不在当前草稿里"));
@@ -279,10 +284,10 @@ namespace PioneerFramework.Tiles
                     {
                         continue;
                     }
-                    if (!SameSet(explicitIds, inferred[i]))
+                    if (!SameSet(explicitIds, geometryNeighbors))
                     {
                         stepErrors.Add(new PlanetTileError(ExplicitNeighborsDisagreeWithGeometry, cell.Handle + " 显式邻居[" + JoinIds(explicitIds)
-                            + "] 与共享边推导[" + JoinIds(inferred[i]) + "] 不一致"));
+                            + "] 与共享边推导[" + JoinIds(geometryNeighbors) + "] 不一致"));
                         continue;
                     }
                     finalNeighbors[i] = explicitIds;
@@ -294,22 +299,8 @@ namespace PioneerFramework.Tiles
                     // 顶点有问题（过少/非有限/退化边）：校验器或上面已经报过，这里不再重复报
                     continue;
                 }
-                bool missing = false;
-                for (int k = 0; k < inferred[i].Length; k++)
-                {
-                    if (inferred[i][k] < 0)
-                    {
-                        stepErrors.Add(new PlanetTileError(EdgeHasNoNeighbor, cell.Handle + " 边#" + k.ToString(CultureInfo.InvariantCulture)
-                            + " 没有邻格共用（该格邻居数会少于边数）"));
-                        missing = true;
-                    }
-                }
-                if (missing)
-                {
-                    continue;
-                }
-                int[]? preserved = PreserveOriginalOrder(cell, cells, sourceNeighbors, inferred[i]);
-                finalNeighbors[i] = preserved ?? inferred[i];
+                int[]? preserved = PreserveOriginalOrder(cell, sourceNeighbors, geometryNeighbors, indexByHandle);
+                finalNeighbors[i] = preserved ?? geometryNeighbors;
             }
             errors.AddRange(stepErrors);
             if (errors.Count > 0)
@@ -428,7 +419,8 @@ namespace PioneerFramework.Tiles
         /// 已有格且"原邻居（旧 id）映射到当前下标后的集合"与新推导集合完全相同 ⇒ 返回该顺序（保留原顺序）；
         /// 否则返回 null（用边序）。
         /// </summary>
-        private static int[]? PreserveOriginalOrder(WorkingCell cell, List<WorkingCell> cells, PlanetTileRef[][] sourceNeighbors, int[] inferred)
+        private static int[]? PreserveOriginalOrder(WorkingCell cell, PlanetTileRef[][] sourceNeighbors, int[] inferred,
+            Dictionary<TileHandle, int> indexByHandle)
         {
             if (!cell.Handle.IsExisting)
             {
@@ -447,14 +439,37 @@ namespace PioneerFramework.Tiles
             int[] mapped = new int[original.Length];
             for (int k = 0; k < original.Length; k++)
             {
-                int index = IndexOf(cells, TileHandle.Existing(original[k].TileId));
-                if (index < 0)
+                if (!indexByHandle.TryGetValue(TileHandle.Existing(original[k].TileId), out int index))
                 {
                     return null;
                 }
                 mapped[k] = index;
             }
             return SameSet(mapped, inferred) ? mapped : null;
+        }
+
+        /// <summary>把"按边序、-1 表示边界"的推导结果压成邻居 id 列表（跳过边界边，顺序保持）。</summary>
+        private static int[] InferredList(int[] inferredByEdge)
+        {
+            int kept = 0;
+            for (int k = 0; k < inferredByEdge.Length; k++)
+            {
+                if (inferredByEdge[k] >= 0)
+                {
+                    kept++;
+                }
+            }
+            int[] result = new int[kept];
+            int index = 0;
+            for (int k = 0; k < inferredByEdge.Length; k++)
+            {
+                if (inferredByEdge[k] >= 0)
+                {
+                    result[index] = inferredByEdge[k];
+                    index++;
+                }
+            }
+            return result;
         }
 
         /// <summary>两个邻居集合（多重集）是否相同：长度相等且排序后逐项相等。</summary>

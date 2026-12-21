@@ -91,12 +91,60 @@ namespace PioneerFramework.Pure.Tests
         }
 
         [Fact]
-        public void NeighborCountNotEqualToEdgeCount_IsRejected()
+        public void NeighborCountExceedingEdgeCount_IsRejected()
         {
             List<PlanetTileRef> neighbors = new List<PlanetTileRef>(Base.Neighbors);
             neighbors.Insert(3, new PlanetTileRef(1, 7)); // 格 0 变成 4 个邻居（3 个顶点）
             PlanetLayerState s = TileTestStates.Copy(Base, neighborOffsets: new[] { 0, 4, 7, 10 }, neighbors: neighbors);
-            AssertHasCode(PlanetTileRules.Validate(s), PlanetTileRules.NeighborCountNotEdgeCount);
+            AssertHasCode(PlanetTileRules.Validate(s), PlanetTileRules.NeighborCountExceedsEdgeCount);
+        }
+
+        [Fact]
+        public void OpenBoundary_IsAllowed_NeighborCountMayBeLessThanEdgeCount()
+        {
+            // 开口补丁：两块三角共享一条边（P0-P1）；其余边是边界边（没有邻格）
+            TileVec3[][] cells =
+            {
+                new[] { TileTestStates.P0, TileTestStates.P1, TileTestStates.P2 },
+                new[] { TileTestStates.P1, TileTestStates.P0, TileTestStates.P3 },
+            };
+            int[][] neighbors = { new[] { 1 }, new[] { 0 } };
+            PlanetLayerState patch = TileTestStates.BuildState(cells, neighbors);
+            Assert.Empty(PlanetTileRules.Validate(patch));
+            Assert.Equal(1, patch.CellNeighbors(0).Length); // 3 个顶点，只有 1 个邻居（另两条边开口）
+            Assert.Equal(3, patch.CellVertices(0).Length);
+
+            // 原版地球层就是这种形态：整层 1132 个球冠边缘格邻居数 3~5 < 顶点数 6（实测见 §18）
+            // 孤立单格（0 邻居）也是合法态：平均格大小在"没有任何邻居对"时取 1f（与空层同值；原版 0/0=NaN 不能存档）
+            PlanetLayerState isolated = TileTestStates.BuildState(new[] { cells[0] }, new[] { Array.Empty<int>() });
+            Assert.Equal(1f, isolated.AverageTileSize);
+            Assert.Empty(PlanetTileRules.Validate(isolated));
+        }
+
+        [Fact]
+        public void NeighborNotSharingEdge_IsRejected()
+        {
+            PlanetLayerState two = TileTestStates.TwoTetrahedra();
+            PlanetLayerState s = TileTestStates.WithNeighborAt(two, 0, 4); // 格 0 把另一组四面体的格 4 列为邻居
+            AssertHasCode(PlanetTileRules.Validate(s), PlanetTileRules.NeighborNotSharingEdge);
+        }
+
+        [Fact]
+        public void NeighborMissingAcrossSharedEdge_IsRejected()
+        {
+            PlanetLayerState s = TileTestStates.WithNeighborAt(Base, 0, 2); // 格 0 丢了与格 3 的邻居关系（但几何边还在）
+            AssertHasCode(PlanetTileRules.Validate(s), PlanetTileRules.NeighborMissingAcrossSharedEdge);
+        }
+
+        [Fact]
+        public void EdgeSharedByMoreThanTwoCells_IsRejected()
+        {
+            TileVec3[] a = { TileTestStates.P0, TileTestStates.P1, TileTestStates.P2 };
+            TileVec3[] b = { TileTestStates.P1, TileTestStates.P0, TileTestStates.P3 };
+            TileVec3[] c = { TileTestStates.P0, TileTestStates.P1, new TileVec3(0f, 0f, 2f) };
+            int[][] neighbors = { new[] { 1 }, new[] { 0 }, new[] { 0 } };
+            PlanetLayerState s = TileTestStates.BuildState(new[] { a, b, c }, neighbors);
+            AssertHasCode(PlanetTileRules.Validate(s), PlanetTileRules.EdgeSharedByMoreThanTwoCells);
         }
 
         // ── 顶点 / 扇形 ──
