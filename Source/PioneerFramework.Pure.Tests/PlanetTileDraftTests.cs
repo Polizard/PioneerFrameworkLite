@@ -698,6 +698,78 @@ namespace PioneerFramework.Pure.Tests
             Assert.Throws<ArgumentOutOfRangeException>(() => TileHandle.Existing(-1));
         }
 
+        // ── 道路/河流链接按 remap 改写（P4a：删除后链接指向新 id；指向已删格则丢弃）──
+
+        [Fact]
+        public void RemoveTile_RemapsRoadAndRiverLinks_AndDropsLinksToDeletedCell()
+        {
+            PlanetLayerState two = TileTestStates.TwoTetrahedra();
+            // 旧 id 语义的链接：cell0 的 road 指向 1/2/7；cell7(末格) 的 river 指向 0/2/5，road 指向 6；cell4 的 road 指向 7
+            two = TileTestStates.WithCell(two, 0, TileTestStates.CopyCell(two.Cells[0],
+                roads: new[] { new TileLink(1, 101), new TileLink(2, 102), new TileLink(7, 107) }));
+            two = TileTestStates.WithCell(two, 7, TileTestStates.CopyCell(two.Cells[7],
+                rivers: new[] { new TileLink(0, 201), new TileLink(2, 202), new TileLink(5, 205) },
+                roads: new[] { new TileLink(6, 301) }));
+            two = TileTestStates.WithCell(two, 4, TileTestStates.CopyCell(two.Cells[4],
+                roads: new[] { new TileLink(7, 401) }));
+            string before = two.StateHash();
+
+            PlanetTileBatch batch = NewBatch(two);
+            batch.RemoveTile(batch.HandleFor(2)); // 删 2（非末格）⇒ 末格 7 搬到 2
+            PlanetTileDraftResult result = PlanetTileDraft.Apply(batch);
+            Assert.True(result.Success, Describe(result.Errors));
+            PlanetLayerState state = result.State!;
+            Assert.Equal(7, state.CellCount);
+            Assert.Equal(2, result.Remap!.MapOld(7));
+            Assert.True(result.Remap.IsDeleted(2));
+
+            // cell0：1 保持 1；(2,102) 指向被删格 → 丢弃；(7,107) → (2,107)
+            Assert.Equal(new[] { new TileLink(1, 101), new TileLink(2, 107) }, state.Cells[0].PotentialRoads.ToArray());
+            // 槽 2 = 旧 cell7：river (0,201) 留、(2,202) 删、(5,205) 留；road (6,301) 留
+            Assert.Equal(17f, state.Cells[2].Elevation); // 10 + 旧 id 7
+            Assert.Equal(new[] { new TileLink(0, 201), new TileLink(5, 205) }, state.Cells[2].PotentialRivers.ToArray());
+            Assert.Equal(new[] { new TileLink(6, 301) }, state.Cells[2].PotentialRoads.ToArray());
+            // cell4 的 road 指向旧 7 → 新 2
+            Assert.Equal(new[] { new TileLink(2, 401) }, state.Cells[4].PotentialRoads.ToArray());
+            Assert.Empty(PlanetTileRules.Validate(state));
+            Assert.Equal(before, two.StateHash()); // 源状态不动
+
+            // 链接改写的可逆性：只做"改属性/加格"时不改 id 的链接原样
+            PlanetTileBatch noop = NewBatch(two);
+            PlanetTileDraftResult same = PlanetTileDraft.Apply(noop);
+            Assert.True(same.Success);
+            Assert.Equal(new[] { new TileLink(1, 101), new TileLink(2, 102), new TileLink(7, 107) }, same.State!.Cells[0].PotentialRoads.ToArray());
+        }
+
+        [Fact]
+        public void AddedTile_InitLinks_UseSourceOldIds_AreRemapped_AndOutOfRangeDropped()
+        {
+            PlanetLayerState two = TileTestStates.TwoTetrahedra();
+            PlanetTileBatch batch = NewBatch(two);
+            batch.RemoveTile(batch.HandleFor(2)); // 旧 7 → 新 2；旧 2 被删
+            TileInit init = new TileInit
+            {
+                BiomeShortHash = 123,
+                PotentialRoads = new[] { new TileLink(7, 10), new TileLink(1, 11), new TileLink(2, 12), new TileLink(99, 13) },
+                PotentialRivers = new[] { new TileLink(0, 20) },
+            };
+            TileHandle added = batch.AddTile(new TileShape(new[]
+            {
+                new TileVec3(20f, 20f, 20f), new TileVec3(21f, 20f, 20f), new TileVec3(20f, 21f, 20f),
+            }), init);
+            PlanetTileDraftResult result = PlanetTileDraft.Apply(batch);
+            Assert.True(result.Success, Describe(result.Errors));
+            PlanetLayerState state = result.State!;
+            Assert.True(result.Remap!.TryMapAdded(added, out int newId));
+            Assert.Equal(7, newId); // 8 - 1 删 + 1 加 = 8 格，新格在尾部 id 7
+            TileCellState cell = state.Cells[newId];
+            Assert.Equal(123, cell.BiomeShortHash);
+            // 旧 7→2（保留）、旧 1→1（保留）、旧 2（已删）丢弃、旧 99（越界）丢弃
+            Assert.Equal(new[] { new TileLink(2, 10), new TileLink(1, 11) }, cell.PotentialRoads.ToArray());
+            Assert.Equal(new[] { new TileLink(0, 20) }, cell.PotentialRivers.ToArray());
+            Assert.Empty(PlanetTileRules.Validate(state));
+        }
+
         /// <summary>给 batch 追加一组平移到 x=shift 的四面体（4 个三角面），返回 4 个新句柄。</summary>
         private static List<TileHandle> AddShiftedTetrahedron(PlanetTileBatch batch, float shift)
         {

@@ -66,8 +66,13 @@ namespace PioneerFramework.Tiles
             return init;
         }
 
-        /// <summary>转成逐格状态（列表再快照一次；TileId / LayerId 由草稿填）。</summary>
-        internal TileCellState ToCellState(int tileId, int layerId)
+        /// <summary>
+        /// 转成逐格状态（列表再快照一次；TileId / LayerId 由草稿填）。
+        /// <paramref name="oldToNew"/> 非 null 时（草稿的交换删除后）：道路/河流链接里的邻居 id 视为**源状态旧 id**，
+        /// 按 remap 改写成新 id；指向已删格（或越界）的链接**丢弃**（不静默指向错格）。
+        /// 为 null 时链接按原值写出（测试/无 remap 场景）。
+        /// </summary>
+        internal TileCellState ToCellState(int tileId, int layerId, int[]? oldToNew = null)
         {
             return new TileCellState
             {
@@ -83,9 +88,38 @@ namespace PioneerFramework.Tiles
                 FeatureUniqueId = FeatureUniqueId,
                 Mutators = CopyInts(Mutators),
                 RiverDist = RiverDist,
-                PotentialRoads = CopyLinks(PotentialRoads),
-                PotentialRivers = CopyLinks(PotentialRivers),
+                PotentialRoads = RemapLinks(PotentialRoads, oldToNew),
+                PotentialRivers = RemapLinks(PotentialRivers, oldToNew),
             };
+        }
+
+        /// <summary>把链接的邻居 id 从"源旧 id"改写成新 id；目标已删/越界 → 丢弃该链接。</summary>
+        private static TileLink[] RemapLinks(IReadOnlyList<TileLink>? source, int[]? oldToNew)
+        {
+            if (source == null || source.Count == 0)
+            {
+                return Array.Empty<TileLink>();
+            }
+            if (oldToNew == null)
+            {
+                return CopyLinks(source);
+            }
+            List<TileLink> kept = new List<TileLink>(source.Count);
+            for (int i = 0; i < source.Count; i++)
+            {
+                TileLink link = source[i];
+                if (link.NeighborId < 0 || link.NeighborId >= oldToNew.Length)
+                {
+                    continue; // 越界旧 id：丢弃（不能让链接悄悄指向另一个格）
+                }
+                int mapped = oldToNew[link.NeighborId];
+                if (mapped < 0)
+                {
+                    continue; // 目标格已被删除：丢弃该链接（不静默坏）
+                }
+                kept.Add(new TileLink(mapped, link.DefShortHash));
+            }
+            return kept.ToArray();
         }
 
         private static int[] CopyInts(IReadOnlyList<int>? source)
@@ -135,6 +169,25 @@ namespace PioneerFramework.Tiles
         public TileInit? Init;
         public Action<TileInit>? Edit;
         public TileHandle[]? Neighbors;
+        /// <summary>仅 Remove：被删格上引用的显式处置（null = 默认全部 Refuse）。纯草稿不读它，由 EditService 在引用预检/迁移里用。</summary>
+        public TileRemovalDisposition? Disposition;
+    }
+
+    /// <summary>
+    /// 被删格上引用的**显式处置**（计划 §八：默认全部拒绝；调用方在批次里显式给出处置才继续）。
+    /// 只作用于"被删除的格"上的引用；被**搬动**的末格上的引用（对象/地标）自动随格迁移、无需处置。
+    /// <list type="bullet">
+    /// <item><see cref="MoveObjectsTo"/>：把被删格上的全部 WorldObject 迁到该句柄所指的格（必须存活且同层；不能是被删格自己）；</item>
+    /// <item><see cref="AllowDropFeatures"/>：允许丢弃被删格上的 <c>Tile.feature</c> 引用（WorldFeature 对象本身不动）；</item>
+    /// <item><see cref="AllowDropLandmarks"/>：允许移除被删格上的地标字典键（Landmark 对象不销毁；可回滚复原）。</item>
+    /// </list>
+    /// 不提供 Destroy 口径（MapParent 会连带销毁地图/殖民地，首版不做；要删对象请调用方自行先 Destroy 再来）。
+    /// </summary>
+    public sealed class TileRemovalDisposition
+    {
+        public TileHandle? MoveObjectsTo { get; init; }
+        public bool AllowDropFeatures { get; init; }
+        public bool AllowDropLandmarks { get; init; }
     }
 
     /// <summary>
@@ -204,10 +257,13 @@ namespace PioneerFramework.Tiles
             return handle;
         }
 
-        /// <summary>删除一格（交换删除：末格填洞；批量里可删已有格或本批新增格）。</summary>
-        public void RemoveTile(TileHandle tile)
+        /// <summary>
+        /// 删除一格（交换删除：末格填洞；批量里可删已有格或本批新增格）。
+        /// <paramref name="disposition"/>：仅对"被删格上的引用"生效的显式处置；null = 默认全部拒绝（存在任何未处置引用 → 整批拒绝）。
+        /// </summary>
+        public void RemoveTile(TileHandle tile, TileRemovalDisposition? disposition = null)
         {
-            operations.Add(new PlanetTileOp { Kind = PlanetTileOpKind.Remove, Handle = tile });
+            operations.Add(new PlanetTileOp { Kind = PlanetTileOpKind.Remove, Handle = tile, Disposition = disposition });
         }
 
         /// <summary>改一格的多边形（位置/形状）；邻接缺省按新几何重新从共享边推导。</summary>

@@ -308,6 +308,27 @@ namespace PioneerFramework.Tiles
                 return PlanetTileDraftResult.Failed(Distinct(errors));
             }
 
+            // ── ③b id 映射（交换删除 + 新句柄分配）——必须在拼逐格数据**之前**算好：
+            //        道路/河流链接的邻居 id 是源旧 id，要按 oldToNew 改写（指向已删格的链接丢弃）。──
+            int[] oldToNew = new int[sourceCount];
+            for (int i = 0; i < oldToNew.Length; i++)
+            {
+                oldToNew[i] = -1;
+            }
+            Dictionary<int, int> addedBySequence = new Dictionary<int, int>();
+            for (int i = 0; i < count; i++)
+            {
+                TileHandle handle = cells[i].Handle;
+                if (handle.IsExisting)
+                {
+                    oldToNew[handle.Value] = i;
+                }
+                else
+                {
+                    addedBySequence[handle.AddedSequence] = i;
+                }
+            }
+
             // ── ④ 拼新状态并按同一套校验器复核 ──
             List<TileVec3> vertices = new List<TileVec3>();
             int[] vertexOffsets = new int[count];
@@ -328,7 +349,7 @@ namespace PioneerFramework.Tiles
                 {
                     neighbors.Add(new PlanetTileRef(list[k], source.LayerId));
                 }
-                outCells.Add(cell.Data.ToCellState(i, source.LayerId));
+                outCells.Add(cell.Data.ToCellState(i, source.LayerId, oldToNew));
             }
             // 平均格大小：格数/形状变了必须重算（原版 CalculateAverageTileSize 同式的纯函数）；
             // 对未改动几何的层重算值与原版存下的值逐位一致，故同态重写不改变几何指纹。
@@ -356,25 +377,7 @@ namespace PioneerFramework.Tiles
                 return PlanetTileDraftResult.Failed(Distinct(nextErrors));
             }
 
-            // ── ⑤ id 映射（交换删除 + 新句柄分配）──
-            int[] oldToNew = new int[sourceCount];
-            for (int i = 0; i < oldToNew.Length; i++)
-            {
-                oldToNew[i] = -1;
-            }
-            Dictionary<int, int> addedBySequence = new Dictionary<int, int>();
-            for (int i = 0; i < count; i++)
-            {
-                TileHandle handle = cells[i].Handle;
-                if (handle.IsExisting)
-                {
-                    oldToNew[handle.Value] = i;
-                }
-                else
-                {
-                    addedBySequence[handle.AddedSequence] = i;
-                }
-            }
+            // ── ⑤ remap 已在 ③b 算好 ──
             TileIdRemap remap = new TileIdRemap(sourceCount, count, oldToNew, addedBySequence);
             return PlanetTileDraftResult.Ok(next, remap);
         }
