@@ -44,6 +44,10 @@ namespace PioneerFramework.Pure.Tests
             Assert.Equal(0, empty.CellCount);
             Assert.Equal(1f, empty.AverageTileSize);
             Assert.Equal(1f, PlanetTileGeometry.AverageTileSize(empty));
+            // 只有 1 个孤立格（没有任何邻居对）→ 同为 1f（确定约定，见 PlanetTileGeometry 注释）
+            PlanetLayerState isolated = TileTestStates.BuildState(new[] { new[] { TileTestStates.P0, TileTestStates.P1, TileTestStates.P2 } }, new[] { Array.Empty<int>() });
+            Assert.Equal(1f, isolated.AverageTileSize);
+            Assert.Equal(1f, PlanetTileGeometry.AverageTileSize(isolated));
         }
 
         [Fact]
