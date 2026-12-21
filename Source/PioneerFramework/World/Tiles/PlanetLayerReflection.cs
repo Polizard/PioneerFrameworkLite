@@ -40,6 +40,30 @@ namespace PioneerFramework.Tiles
         internal static readonly FieldInfo ReachabilityFieldsField = RequireField(typeof(WorldReachability), "layerFields");
         internal static readonly FieldInfo RandomizedTilesField = RequireField(typeof(WorldTilesInRandomOrder), "randomizedTiles");
         internal static readonly FieldInfo TemperatureCacheField = RequireField(typeof(TileTemperaturesComp), "cache");
+        /// <summary>WorldSelector.selectedTile（私有）：删除/搬动格时直接改这个字段，避免 SelectedTile setter 连带切 SelectedLayer。</summary>
+        internal static readonly FieldInfo SelectedTileField = RequireField(typeof(WorldSelector), "selectedTile");
+
+        /// <summary>WorldObject.tile（私有）：仅当被搬旧 id 在覆写后的层里已越界时绕过 <c>WorldObject.Tile</c> setter 的 DirtyTile(previous)。</summary>
+        internal static readonly FieldInfo WorldObjectTileField = RequireField(typeof(WorldObject), "tile");
+
+        /// <summary>反射调用 <c>WorldObject.PositionChanged(previous, current)</c>（protected virtual，虚派发到实际子类重写）。</summary>
+        internal static void InvokeWorldObjectPositionChanged(WorldObject obj, PlanetTile previous, PlanetTile current)
+        {
+            if (obj == null)
+            {
+                throw new ArgumentNullException(nameof(obj));
+            }
+            MethodInfo method = AccessTools.Method(obj.GetType(), "PositionChanged", new[] { typeof(PlanetTile), typeof(PlanetTile) })
+                ?? throw new MissingMethodException(obj.GetType().FullName, "PositionChanged");
+            try
+            {
+                method.Invoke(obj, new object[] { previous, current });
+            }
+            catch (TargetInvocationException invocation)
+            {
+                throw new InvalidOperationException("WorldObject " + obj.GetType().Name + " 的 PositionChanged 抛异常", invocation.InnerException ?? invocation);
+            }
+        }
 
         internal static readonly MethodInfo TilesToRawDataMethod = RequireTilesToRawData();
 

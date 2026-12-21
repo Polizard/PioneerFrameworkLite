@@ -59,6 +59,16 @@ namespace PioneerFramework.Tiles
             harmony.Patch(exposeBody,
                 prefix: new HarmonyMethod(typeof(PlanetLayerEditHooks), nameof(ExposeBodyPrefix)) { priority = Priority.First },
                 postfix: new HarmonyMethod(typeof(PlanetLayerEditHooks), nameof(ExposeBodyPostfix)) { priority = Priority.Last });
+            // 世界换新/读档完成（World.FinalizeInit）后清空扩展点注册表：迁移器/参与者可能持有旧世界的对象。
+            MethodInfo worldFinalize = AccessTools.Method(typeof(World), nameof(World.FinalizeInit), new[] { typeof(bool) })
+                ?? throw new MissingMethodException(typeof(World).FullName, nameof(World.FinalizeInit));
+            harmony.Patch(worldFinalize, postfix: new HarmonyMethod(typeof(PlanetLayerEditHooks), nameof(WorldFinalizeInitPostfix)));
+        }
+
+        /// <summary>清空 <see cref="PlanetTileEditExtensions"/> 的迁移器/参与者注册（静态注册表；见 §19 生命周期说明）。</summary>
+        private static void WorldFinalizeInitPostfix()
+        {
+            PlanetTileEditExtensions.Reset();
         }
 
         private static FieldInfo[] CollectSurfaceByteArrayFields()

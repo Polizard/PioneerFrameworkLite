@@ -586,5 +586,690 @@ namespace PioneerFramework.Tiles
             }
             return builder.ToString();
         }
+
+        // ════════════════ P4a：删除 / 引用预检与迁移（沙盒用；只在内存改，不存档）════════════════
+
+        private static int PickCleanCellId(PlanetLayerSnapshot snapshot, PlanetLayer layer, int startHint)
+        {
+            int oldCount = snapshot.State.CellCount;
+            if (oldCount == 0)
+            {
+                return -1;
+            }
+            HashSet<int> taken = new HashSet<int>();
+            List<WorldObject> objects = Find.WorldObjects.AllWorldObjectsOnLayer(layer);
+            for (int i = 0; i < objects.Count; i++)
+            {
+                WorldObject obj = objects[i];
+                if (obj != null && obj.Tile.tileId >= 0)
+                {
+                    taken.Add(obj.Tile.tileId);
+                }
+            }
+            WorldLandmarks? landmarks = Find.World != null ? Find.World.landmarks : null;
+            if (landmarks != null && landmarks.landmarks != null)
+            {
+                foreach (KeyValuePair<PlanetTile, Landmark> pair in landmarks.landmarks)
+                {
+                    if (pair.Key.tileId >= 0 && ReferenceEquals(pair.Key.Layer, layer))
+                    {
+                        taken.Add(pair.Key.tileId);
+                    }
+                }
+            }
+            for (int step = 0; step < oldCount; step++)
+            {
+                int id = (((startHint % oldCount) + oldCount) + step) % oldCount;
+                Tile? tile = snapshot.OldTileOrder[id];
+                if (tile != null && tile.feature != null)
+                {
+                    continue;
+                }
+                if (taken.Contains(id))
+                {
+                    continue;
+                }
+                return id;
+            }
+            return -1;
+        }
+
+        private static WorldObjectDef? PickTestObjectDef()
+        {
+            foreach (WorldObjectDef def in DefDatabase<WorldObjectDef>.AllDefs)
+            {
+                Type? type = def.worldObjectClass;
+                if (type == null)
+                {
+                    continue;
+                }
+                if (type.BaseType != typeof(WorldObject))
+                {
+                    continue; // 只选"直接继承 WorldObject"的轻量类型（无地图/商队/派系语义）
+                }
+                if (typeof(IThingHolder).IsAssignableFrom(type) || typeof(Caravan).IsAssignableFrom(type) || typeof(MapParent).IsAssignableFrom(type))
+                {
+                    continue; // 带物品栏/商队/地图父件的类型：构造重、有地图副作用，不能当哑对象
+                }
+                return def;
+            }
+            return null;
+        }
+
+        private static WorldObject? PlaceTestObject(PlanetLayer layer, int tileId, out string error)
+        {
+            error = string.Empty;
+            WorldObjectDef? def = PickTestObjectDef();
+            if (def == null)
+            {
+                error = "找不到轻量 WorldObjectDef（直接继承 WorldObject 的世界对象类型）";
+                return null;
+            }
+            try
+            {
+                WorldObject obj = WorldObjectMaker.MakeWorldObject(def);
+                obj.Tile = new PlanetTile(tileId, layer);
+                Find.WorldObjects.Add(obj);
+                return obj;
+            }
+            catch (Exception ex)
+            {
+                error = ex.GetType().Name + ": " + ex.Message;
+                return null;
+            }
+        }
+
+        private static void RemoveTestObject(WorldObject? obj)
+        {
+            if (obj == null)
+            {
+                return;
+            }
+            try
+            {
+                if (Find.WorldObjects.Contains(obj))
+                {
+                    Find.WorldObjects.Remove(obj);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(Tag + "清理测试对象失败：" + ex.Message);
+            }
+        }
+
+        private static string NeighborList(PlanetLayer layer, int tileId)
+        {
+            List<PlanetTile> buffer = new List<PlanetTile>();
+            layer.GetTileNeighbors(new PlanetTile(tileId, layer), buffer);
+            return JoinNeighbors(buffer);
+        }
+
+        private static int CountUnchanged(TileIdRemap remap, int oldCount)
+        {
+            int unchanged = 0;
+            for (int old = 0; old < oldCount; old++)
+            {
+                if (remap.MapOld(old) == old)
+                {
+                    unchanged++;
+                }
+            }
+            return unchanged;
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4a·删除1格·最小SurfaceLayer", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void DeleteOneTile()
+        {
+            PlanetLayer? layer = SmallestSurfaceLayer();
+            if (layer == null)
+            {
+                Log.Warning(Tag + "删除1格：找不到目标 SurfaceLayer");
+                return;
+            }
+            PlanetLayerSnapshot snapshot;
+            try
+            {
+                snapshot = PlanetLayerSnapshot.Capture(layer);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "删除1格 捕获失败：" + ex);
+                return;
+            }
+            int oldCount = snapshot.CellCount;
+            if (oldCount < 2)
+            {
+                Log.Warning(Tag + "删除1格：层太小（" + oldCount + " 格）");
+                return;
+            }
+            int target = PickCleanCellId(snapshot, layer, oldCount / 3);
+            if (target == oldCount - 1)
+            {
+                target = PickCleanCellId(snapshot, layer, oldCount / 3 + 1);
+            }
+            if (target < 0 || target == oldCount - 1)
+            {
+                Log.Warning(Tag + "删除1格：找不到非末格的干净格（无对象/地标/feature）");
+                return;
+            }
+            int lastId = oldCount - 1;
+            PlanetTileBatch batch = new PlanetTileBatch(snapshot.State, 1.0);
+            batch.RemoveTile(batch.HandleFor(target));
+            PlanetTileEditResult result;
+            Stopwatch watch = Stopwatch.StartNew();
+            try
+            {
+                result = PlanetLayerEditService.Apply(layer, batch);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "删除1格 抛异常：" + ex);
+                return;
+            }
+            watch.Stop();
+            LogResult("删除1格·最小SurfaceLayer", layer, result, watch.Elapsed.TotalMilliseconds);
+            if (!result.Success || result.Remap == null)
+            {
+                return;
+            }
+            TileIdRemap remap = result.Remap;
+            int movedNew = remap.MapOld(lastId);
+            Log.Message(Tag + "删除1格·remap 旧格数=" + oldCount.ToString(CultureInfo.InvariantCulture)
+                + " 新格数=" + remap.NewCount.ToString(CultureInfo.InvariantCulture)
+                + " 删=" + target.ToString(CultureInfo.InvariantCulture)
+                + " 末格" + lastId.ToString(CultureInfo.InvariantCulture) + "→" + movedNew.ToString(CultureInfo.InvariantCulture)
+                + " 未动=" + CountUnchanged(remap, oldCount).ToString(CultureInfo.InvariantCulture));
+            List<Tile> tiles = PlanetLayerSnapshot.ReadTileList(layer);
+            string movedTile = movedNew >= 0 && movedNew < tiles.Count
+                ? (tiles[movedNew].tile.tileId.ToString(CultureInfo.InvariantCulture) + " 指向本层=" + ReferenceEquals(tiles[movedNew].tile.Layer, layer))
+                : "?";
+            Log.Message(Tag + "删除1格·验收 TilesCount=" + layer.TilesCount.ToString(CultureInfo.InvariantCulture)
+                + " tiles=" + tiles.Count.ToString(CultureInfo.InvariantCulture)
+                + " 搬入格#" + movedNew.ToString(CultureInfo.InvariantCulture) + ".tile.tileId=" + movedTile
+                + " 搬入格邻居=[" + NeighborList(layer, movedNew) + "]"
+                + " 层状 " + DescribeLayer(layer));
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4a·删格带对象·拒绝", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void DeleteWithObjectRefused()
+        {
+            PlanetLayer? layer = SmallestSurfaceLayer();
+            if (layer == null)
+            {
+                Log.Warning(Tag + "删格带对象·拒绝：找不到目标 SurfaceLayer");
+                return;
+            }
+            PlanetLayerSnapshot snapshot;
+            try
+            {
+                snapshot = PlanetLayerSnapshot.Capture(layer);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "删格带对象·拒绝 捕获失败：" + ex);
+                return;
+            }
+            int oldCount = snapshot.CellCount;
+            int target = PickCleanCellId(snapshot, layer, oldCount / 2);
+            if (target < 0)
+            {
+                Log.Warning(Tag + "删格带对象·拒绝：找不到干净格");
+                return;
+            }
+            string error;
+            WorldObject? obj = PlaceTestObject(layer, target, out error);
+            if (obj == null)
+            {
+                Log.Warning(Tag + "删格带对象·拒绝：放测试对象失败：" + error);
+                return;
+            }
+            try
+            {
+                PlanetTileBatch batch = new PlanetTileBatch(snapshot.State, 1.0);
+                batch.RemoveTile(batch.HandleFor(target));
+                PlanetTileEditResult result = PlanetLayerEditService.Apply(layer, batch);
+                string afterHash = PlanetLayerSnapshot.ReadState(layer).StateHash();
+                bool objSame = obj.Tile.tileId == target && ReferenceEquals(obj.Tile.Layer, layer);
+                Log.Message(Tag + "删格带对象·拒绝 layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture)
+                    + " 测试对象=" + obj.GetType().Name + "#" + obj.ID.ToString(CultureInfo.InvariantCulture) + " 于格#" + target.ToString(CultureInfo.InvariantCulture)
+                    + " → 结果=" + (result.Success ? "成功(意外！)" : "失败(预期)") + " step=" + result.FinalStep
+                    + " 层hash未变=" + (afterHash == snapshot.StateHash) + " TilesCount=" + layer.TilesCount.ToString(CultureInfo.InvariantCulture)
+                    + " 对象Tile未变=" + objSame + " 问题数=" + result.Issues.Count.ToString(CultureInfo.InvariantCulture)
+                    + " 问题=" + string.Join(" | ", result.Issues));
+            }
+            finally
+            {
+                RemoveTestObject(obj);
+            }
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4a·删格带对象并MoveTo·成功", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void DeleteWithObjectMoved()
+        {
+            PlanetLayer? layer = SmallestSurfaceLayer();
+            if (layer == null)
+            {
+                Log.Warning(Tag + "MoveTo 用例：找不到目标 SurfaceLayer");
+                return;
+            }
+            PlanetLayerSnapshot snapshot;
+            try
+            {
+                snapshot = PlanetLayerSnapshot.Capture(layer);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "MoveTo 用例 捕获失败：" + ex);
+                return;
+            }
+            int oldCount = snapshot.CellCount;
+            int donor = PickCleanCellId(snapshot, layer, oldCount / 3);
+            if (donor == oldCount - 1)
+            {
+                donor = PickCleanCellId(snapshot, layer, oldCount / 3 + 1);
+            }
+            int destination = PickCleanCellId(snapshot, layer, donor + 37);
+            if (donor < 0 || donor == oldCount - 1 || destination < 0 || destination == donor)
+            {
+                Log.Warning(Tag + "MoveTo 用例：找不到两个干净格（donor=" + donor + " destination=" + destination + "）");
+                return;
+            }
+            string error;
+            WorldObject? obj = PlaceTestObject(layer, donor, out error);
+            if (obj == null)
+            {
+                Log.Warning(Tag + "MoveTo 用例：放测试对象失败：" + error);
+                return;
+            }
+            try
+            {
+                PlanetTileBatch batch = new PlanetTileBatch(snapshot.State, 1.0);
+                batch.RemoveTile(batch.HandleFor(donor), new TileRemovalDisposition { MoveObjectsTo = batch.HandleFor(destination) });
+                PlanetTileEditResult result = PlanetLayerEditService.Apply(layer, batch);
+                if (!result.Success || result.Remap == null)
+                {
+                    LogResult("删格带对象并MoveTo", layer, result, 0.0);
+                    return;
+                }
+                int expectedNew = result.Remap.MapOld(destination);
+                bool movedOk = obj.Tile.tileId == expectedNew && ReferenceEquals(obj.Tile.Layer, layer);
+                Log.Message(Tag + "MoveTo 用例 layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture)
+                    + " 对象原在#" + donor.ToString(CultureInfo.InvariantCulture) + " 目标格#" + destination.ToString(CultureInfo.InvariantCulture)
+                    + "(新#" + expectedNew.ToString(CultureInfo.InvariantCulture) + ")"
+                    + " → 对象现Tile=" + obj.Tile.tileId.ToString(CultureInfo.InvariantCulture) + " 一致=" + movedOk
+                    + " H0=" + result.H0 + " H1=" + result.H1 + " H5=" + result.H5
+                    + " TilesCount=" + layer.TilesCount.ToString(CultureInfo.InvariantCulture)
+                    + " 层状 " + DescribeLayer(layer));
+            }
+            finally
+            {
+                RemoveTestObject(obj);
+            }
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4a·末格对象随搬·成功", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void LastCellObjectFollows()
+        {
+            PlanetLayer? layer = SmallestSurfaceLayer();
+            if (layer == null)
+            {
+                Log.Warning(Tag + "末格对象随搬：找不到目标 SurfaceLayer");
+                return;
+            }
+            PlanetLayerSnapshot snapshot;
+            try
+            {
+                snapshot = PlanetLayerSnapshot.Capture(layer);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "末格对象随搬 捕获失败：" + ex);
+                return;
+            }
+            int oldCount = snapshot.CellCount;
+            int lastId = oldCount - 1;
+            int donor = PickCleanCellId(snapshot, layer, oldCount / 3);
+            if (donor == lastId)
+            {
+                donor = PickCleanCellId(snapshot, layer, oldCount / 3 + 1);
+            }
+            if (oldCount < 3 || donor < 0 || donor == lastId)
+            {
+                Log.Warning(Tag + "末格对象随搬：找不到合适的被删格");
+                return;
+            }
+            string error;
+            WorldObject? obj = PlaceTestObject(layer, lastId, out error);
+            if (obj == null)
+            {
+                Log.Warning(Tag + "末格对象随搬：放测试对象失败：" + error);
+                return;
+            }
+            try
+            {
+                PlanetTileBatch batch = new PlanetTileBatch(snapshot.State, 1.0);
+                batch.RemoveTile(batch.HandleFor(donor));
+                PlanetTileEditResult result = PlanetLayerEditService.Apply(layer, batch);
+                if (!result.Success || result.Remap == null)
+                {
+                    LogResult("末格对象随搬", layer, result, 0.0);
+                    return;
+                }
+                int expectedNew = result.Remap.MapOld(lastId);
+                bool movedOk = obj.Tile.tileId == expectedNew && ReferenceEquals(obj.Tile.Layer, layer);
+                Log.Message(Tag + "末格对象随搬 layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture)
+                    + " 删#" + donor.ToString(CultureInfo.InvariantCulture) + " 末格#" + lastId.ToString(CultureInfo.InvariantCulture)
+                    + "→新#" + expectedNew.ToString(CultureInfo.InvariantCulture)
+                    + " → 对象现Tile=" + obj.Tile.tileId.ToString(CultureInfo.InvariantCulture) + " 一致=" + movedOk
+                    + " H0=" + result.H0 + " H1=" + result.H1 + " H5=" + result.H5
+                    + " TilesCount=" + layer.TilesCount.ToString(CultureInfo.InvariantCulture)
+                    + " 层状 " + DescribeLayer(layer));
+            }
+            finally
+            {
+                RemoveTestObject(obj);
+            }
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4a·故障注入·S4+末格对象", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void FaultS4WithLastCellObject()
+        {
+            PlanetLayer? layer = SmallestSurfaceLayer();
+            if (layer == null)
+            {
+                Log.Warning(Tag + "S4+末格对象：找不到目标 SurfaceLayer");
+                return;
+            }
+            PlanetLayerSnapshot snapshot;
+            try
+            {
+                snapshot = PlanetLayerSnapshot.Capture(layer);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "S4+末格对象 捕获失败：" + ex);
+                return;
+            }
+            int oldCount = snapshot.CellCount;
+            int lastId = oldCount - 1;
+            int donor = PickCleanCellId(snapshot, layer, oldCount / 3);
+            if (donor == lastId)
+            {
+                donor = PickCleanCellId(snapshot, layer, oldCount / 3 + 1);
+            }
+            if (oldCount < 3 || donor < 0 || donor == lastId)
+            {
+                Log.Warning(Tag + "S4+末格对象：找不到合适的被删格");
+                return;
+            }
+            string error;
+            WorldObject? obj = PlaceTestObject(layer, lastId, out error);
+            if (obj == null)
+            {
+                Log.Warning(Tag + "S4+末格对象：放测试对象失败：" + error);
+                return;
+            }
+            string beforeHash = snapshot.StateHash;
+            try
+            {
+                PlanetTileBatch batch = new PlanetTileBatch(snapshot.State, 1.0);
+                batch.RemoveTile(batch.HandleFor(donor));
+                PlanetTileFaultInjection.Arm(PlanetTileFaultPoint.S4Refresh);
+                PlanetTileEditResult result;
+                try
+                {
+                    result = PlanetLayerEditService.Apply(layer, batch);
+                }
+                catch (Exception ex)
+                {
+                    PlanetTileFaultInjection.Clear();
+                    Log.Error(Tag + "S4+末格对象 抛异常：" + ex);
+                    return;
+                }
+                PlanetTileFaultInjection.Clear();
+                string afterHash = PlanetLayerSnapshot.ReadState(layer).StateHash();
+                bool objBack = obj.Tile.tileId == lastId && ReferenceEquals(obj.Tile.Layer, layer);
+                Log.Message(Tag + "S4+末格对象 layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture)
+                    + " 删#" + donor.ToString(CultureInfo.InvariantCulture) + " 对象在末格#" + lastId.ToString(CultureInfo.InvariantCulture)
+                    + " → 结果=" + (result.Success ? "成功(意外！)" : "失败(预期)") + " step=" + result.FinalStep
+                    + " 回滚后对象Tile回旧id=" + objBack + "(现" + obj.Tile.tileId.ToString(CultureInfo.InvariantCulture) + ")"
+                    + " 层hash==H0=" + (afterHash == beforeHash) + " TilesCount=" + layer.TilesCount.ToString(CultureInfo.InvariantCulture)
+                    + " 层状 " + DescribeLayer(layer));
+            }
+            finally
+            {
+                RemoveTestObject(obj);
+            }
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4a·删1添1·批量原子", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void DeleteOneAddOne()
+        {
+            PlanetLayer? layer = SmallestSurfaceLayer();
+            if (layer == null)
+            {
+                Log.Warning(Tag + "删1添1：找不到目标 SurfaceLayer");
+                return;
+            }
+            PlanetLayerState state;
+            try
+            {
+                state = PlanetLayerSnapshot.ReadState(layer);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "删1添1 读层失败：" + ex);
+                return;
+            }
+            int oldCount = state.CellCount;
+            int donor = oldCount / 3;
+            if (donor < 0 || donor >= oldCount - 1)
+            {
+                Log.Warning(Tag + "删1添1：层太小（" + oldCount + " 格）");
+                return;
+            }
+            TileVec3[] target = state.CellVertices(donor);
+            PlanetTileRef[] targetNeighbors = state.CellNeighbors(donor);
+            if (target.Length < 3 || targetNeighbors.Length < 1)
+            {
+                Log.Warning(Tag + "删1添1：被删格 #" + donor + " 没有可用共享边");
+                return;
+            }
+            int neighborId = targetNeighbors[0].TileId;
+            TileVec3 a = target[0];
+            TileVec3 b = target[1];
+            TileVec3[] neighborVerts = state.CellVertices(neighborId);
+            int edgeIndex = -1;
+            for (int i = 0; i < neighborVerts.Length; i++)
+            {
+                TileVec3 p = neighborVerts[i];
+                TileVec3 q = neighborVerts[(i + 1) % neighborVerts.Length];
+                if ((SamePoint(p, a) && SamePoint(q, b)) || (SamePoint(p, b) && SamePoint(q, a)))
+                {
+                    edgeIndex = i;
+                    break;
+                }
+            }
+            if (edgeIndex < 0)
+            {
+                Log.Warning(Tag + "删1添1：邻格 #" + neighborId + " 里找不到与 #" + donor + " 共享的边");
+                return;
+            }
+            TileVec3 p0 = neighborVerts[edgeIndex];
+            TileVec3 q0 = neighborVerts[(edgeIndex + 1) % neighborVerts.Length];
+            TileVec3 center = CenterOf(target);
+            TileVec3 mid = Midpoint(a, b);
+            TileVec3 t = new TileVec3((center.X - mid.X) * 0.6f, (center.Y - mid.Y) * 0.6f, (center.Z - mid.Z) * 0.6f);
+            TileVec3 c1 = new TileVec3(q0.X + t.X, q0.Y + t.Y, q0.Z + t.Z);
+            TileVec3 d1 = new TileVec3(p0.X + t.X, p0.Y + t.Y, p0.Z + t.Z);
+            PlanetTileBatch batch = new PlanetTileBatch(state, 1.0);
+            batch.RemoveTile(batch.HandleFor(donor));
+            TileHandle added = batch.AddTile(new TileShape(new[] { p0, q0, c1, d1 }), CopyInit(state.Cells[donor]));
+            PlanetTileEditResult result;
+            Stopwatch watch = Stopwatch.StartNew();
+            try
+            {
+                result = PlanetLayerEditService.Apply(layer, batch);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "删1添1 抛异常：" + ex);
+                return;
+            }
+            watch.Stop();
+            LogResult("删1添1·批量原子", layer, result, watch.Elapsed.TotalMilliseconds);
+            if (!result.Success || result.Remap == null)
+            {
+                return;
+            }
+            int addedNew = -1;
+            result.Remap.TryMapAdded(added, out addedNew);
+            int neighborNew = result.Remap.MapOld(neighborId);
+            Log.Message(Tag + "删1添1·验收 旧=" + oldCount.ToString(CultureInfo.InvariantCulture)
+                + " 新=" + layer.TilesCount.ToString(CultureInfo.InvariantCulture)
+                + " 删=" + donor.ToString(CultureInfo.InvariantCulture) + "(→" + result.Remap.MapOld(donor).ToString(CultureInfo.InvariantCulture) + ")"
+                + " 末格→" + result.Remap.MapOld(oldCount - 1).ToString(CultureInfo.InvariantCulture)
+                + " 新增#" + addedNew.ToString(CultureInfo.InvariantCulture) + " 邻居=[" + NeighborList(layer, addedNew) + "]"
+                + " 贴边邻格#" + neighborNew.ToString(CultureInfo.InvariantCulture) + " 邻居=[" + NeighborList(layer, neighborNew) + "]"
+                + " 层状 " + DescribeLayer(layer));
+        }
+
+        // ── 假迁移器 / 假参与者（证明扩展点链路；测试专用，注册在 finally 里撤销）──
+
+        private sealed class FakeMigrator : ITileReferenceMigrator
+        {
+            public static bool RaiseIssue;
+            public int Validated;
+            public int Migrated;
+            public int RolledBack;
+            public int Undone;
+            public string Id => "test.fake-migrator";
+
+            public void ValidateReferences(PlanetTileEditReferenceContext context, List<string> issues)
+            {
+                Validated++;
+                if (RaiseIssue)
+                {
+                    issues.Add("假迁移器：测试用预检拒绝（" + context.OldCount + "→" + context.NewCount + "）");
+                }
+            }
+
+            public void MigrateReferences(PlanetTileEditReferenceContext context, TileReferenceChangeLog log)
+            {
+                Migrated++;
+                for (int old = 0; old < context.OldCount; old++)
+                {
+                    if (context.IsDeleted(old))
+                    {
+                        log.Add(Id, "假迁移：旧格#" + old + " 已删", () => { Undone++; });
+                    }
+                }
+            }
+
+            public void RollbackReferences(PlanetTileEditReferenceContext context, TileReferenceChangeLog log)
+            {
+                RolledBack++;
+            }
+
+            /// <summary>跑一次"删除 1 格（干净格）"的编辑来验证扩展点链路；注册与清理都在这里做。</summary>
+            public static void Run(bool expectCommit, bool faultS4, bool raiseIssue = false)
+            {
+                PlanetTileEditExtensions.Reset();
+                RaiseIssue = raiseIssue;
+                FakeMigrator migrator = new FakeMigrator();
+                FakeParticipant participant = new FakeParticipant();
+                PlanetTileEditExtensions.Register(migrator);
+                PlanetTileEditExtensions.Register(participant);
+                try
+                {
+                    PlanetLayer? layer = SmallestSurfaceLayer();
+                    if (layer == null)
+                    {
+                        Log.Warning(Tag + "假迁移器：找不到目标 SurfaceLayer");
+                        return;
+                    }
+                    PlanetLayerSnapshot snapshot = PlanetLayerSnapshot.Capture(layer);
+                    int oldCount = snapshot.CellCount;
+                    int lastId = oldCount - 1;
+                    int donor = PickCleanCellId(snapshot, layer, oldCount / 3);
+                    if (donor == lastId)
+                    {
+                        donor = PickCleanCellId(snapshot, layer, oldCount / 3 + 1);
+                    }
+                    if (oldCount < 3 || donor < 0 || donor == lastId)
+                    {
+                        Log.Warning(Tag + "假迁移器：找不到合适的被删格");
+                        return;
+                    }
+                    PlanetTileBatch batch = new PlanetTileBatch(snapshot.State, 1.0);
+                    batch.RemoveTile(batch.HandleFor(donor));
+                    if (faultS4)
+                    {
+                        PlanetTileFaultInjection.Arm(PlanetTileFaultPoint.S4Refresh);
+                    }
+                    PlanetTileEditResult result;
+                    try
+                    {
+                        result = PlanetLayerEditService.Apply(layer, batch);
+                    }
+                    catch (Exception ex)
+                    {
+                        PlanetTileFaultInjection.Clear();
+                        Log.Error(Tag + "假迁移器 抛异常：" + ex);
+                        return;
+                    }
+                    PlanetTileFaultInjection.Clear();
+                    string afterHash = PlanetLayerSnapshot.ReadState(layer).StateHash();
+                    string label = raiseIssue ? "预检拒绝" : (expectCommit ? "删除成功" : "S4故障回滚");
+                    Log.Message(Tag + "假迁移器·" + label + " layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture)
+                        + " 删#" + donor.ToString(CultureInfo.InvariantCulture)
+                        + " → 结果=" + (result.Success ? "成功" : "失败") + " step=" + result.FinalStep
+                        + " validate=" + migrator.Validated.ToString(CultureInfo.InvariantCulture)
+                        + " migrate=" + migrator.Migrated.ToString(CultureInfo.InvariantCulture)
+                        + " undone=" + migrator.Undone.ToString(CultureInfo.InvariantCulture)
+                        + " migratorRollback=" + migrator.RolledBack.ToString(CultureInfo.InvariantCulture)
+                        + " participantCommit=" + participant.Committed.ToString(CultureInfo.InvariantCulture)
+                        + " participantRollback=" + participant.RolledBack.ToString(CultureInfo.InvariantCulture)
+                        + " H0=" + result.H0 + " H1=" + result.H1 + " H5=" + result.H5
+                        + " 层hash=" + afterHash + " ==H0:" + (afterHash == snapshot.StateHash)
+                        + " TilesCount=" + layer.TilesCount.ToString(CultureInfo.InvariantCulture)
+                        + " 问题数=" + result.Issues.Count.ToString(CultureInfo.InvariantCulture));
+                }
+                finally
+                {
+                    RaiseIssue = false;
+                    PlanetTileEditExtensions.Reset();
+                }
+            }
+        }
+
+        private sealed class FakeParticipant : IPlanetTileEditParticipant
+        {
+            public int Committed;
+            public int RolledBack;
+
+            public void OnAfterCommit(PlanetTileEditReferenceContext context) => Committed++;
+
+            public void OnAfterRollback(PlanetTileEditReferenceContext context) => RolledBack++;
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4a·假迁移器+参与者·删除成功", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void FakeMigratorCommit()
+        {
+            FakeMigrator.Run(true, false);
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4a·假迁移器·S4故障回滚", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void FakeMigratorRollback()
+        {
+            FakeMigrator.Run(false, true);
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4a·假迁移器·预检拒绝", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void FakeMigratorPrecheckRefuse()
+        {
+            FakeMigrator.Run(false, false, raiseIssue: true);
+        }
     }
 }

@@ -8,11 +8,11 @@ using Verse;
 
 namespace PioneerFramework.Tiles
 {
-    /// <summary>一次瓦片编辑的结果（成功或"失败并已回滚"）。</summary>
+    /// <summary>一次瓦片编辑的结果（成功或"失败并已回滚 / 零改动拒绝"）。</summary>
     public sealed class PlanetTileEditResult
     {
         internal PlanetTileEditResult(bool success, string finalStep, string h0, string h1, string h5,
-            string message, IReadOnlyList<string> issues, IReadOnlyList<string> trace)
+            string message, IReadOnlyList<string> issues, IReadOnlyList<string> trace, TileIdRemap? remap)
         {
             Success = success;
             FinalStep = finalStep;
@@ -22,12 +22,13 @@ namespace PioneerFramework.Tiles
             Message = message;
             Issues = issues;
             Trace = trace;
+            Remap = remap;
         }
 
-        /// <summary>true = 全部检查点通过、改动生效；false = 失败（S0/S1 零改动，S2 及以后已回滚到 H0）。</summary>
+        /// <summary>true = 全部检查点通过、改动生效；false = 失败（S0/S1/PRE 零改动；S2 及以后已回滚到 H0）。</summary>
         public bool Success { get; }
 
-        /// <summary>成功时为 "S5"；失败时为失败发生的步骤（"S0".."S5"）。</summary>
+        /// <summary>成功时为 "S5"；失败时为失败发生的步骤（"S0"/"S1"/"PRE"/"S2".."S5"）。</summary>
         public string FinalStep { get; }
 
         /// <summary>编辑前层的状态指纹 H0（捕获时）。</summary>
@@ -39,7 +40,7 @@ namespace PioneerFramework.Tiles
         /// <summary>成功后的最终指纹 H5（失败时为空串）。</summary>
         public string H5 { get; }
 
-        /// <summary>人类可读的一行结论（如"已回滚到 H0"）。</summary>
+        /// <summary>人类可读的一行结论（如"失败并已回滚到 H0"）。</summary>
         public string Message { get; }
 
         /// <summary>失败时的问题全集（一次列全）；成功时为空。</summary>
@@ -47,26 +48,36 @@ namespace PioneerFramework.Tiles
 
         /// <summary>步骤轨迹（step=… 结果=… hash=…）。</summary>
         public IReadOnlyList<string> Trace { get; }
+
+        /// <summary>成功时的 id 映射（旧 id → 新 id / -1 已删；新句柄 → 新 id）；失败时为 null（改动未生效）。</summary>
+        public TileIdRemap? Remap { get; }
     }
 
     /// <summary>
-    /// 同层瓦片编辑的门面（计划 §二/§五/§六）：<see cref="Preview"/> 干跑（纯逻辑，零写入）；
-    /// <see cref="Apply"/> 原子提交：S0 快照 → S1 草稿 → S2 新对象 → S3 覆写 → S4 刷新 → S5 收尾，
-    /// 任一步失败 → 回滚 R1/R2/R3 并校验回到 H0。
+    /// 同层瓦片编辑的静态门面（P3 定稿；接口版见 <see cref="IPlanetTileEditor"/> / <see cref="PlanetTileEditor"/>）。
+    /// <see cref="Preview"/> 干跑（纯逻辑，零写入）；<see cref="Apply"/> 原子提交：
+    /// 前置 → S0 快照 → S1 草稿 → **PRE 引用预检**（有删除/搬动时）→ S2 新对象 → S3 覆写(+邻居对拍) →
+    /// **S3b 引用迁移** → S4 外部刷新 → S5 收尾（参与者 OnAfterCommit、H5、释放旧对象）。
+    /// 任一步失败 → 回滚 R1（换回旧对象、hash==H0）→ **R1b 逆迁移引用** → R2 外部影子复原 → R3 终检；
+    /// 回滚成功 → <c>Diagnostics.Error("瓦片编辑", …)</c> 一次列全（红字+标 Faulted；抛出的 DiagnosticException
+    /// 转为失败结果返回，层已可用）；**回滚失败** → <c>Diagnostics.Fatal</c> + 抛。
     ///
-    /// 检查点与日志（固定格式，见计划 §5.2）：
-    /// <code>[lmilk] 瓦片编辑 step=S0 layer=#2 结果=OK hash=&lt;H0&gt;</code>
-    /// S0 = 捕获完（层现读 hash == 快照 hash）；S1 = 草稿校验 0 错；S2 = 新 NativeArray 从新数组读回 hash == H1；
-    /// S3 = 覆写层后从真实层读回 hash == H1 且 <c>GetTileNeighbors</c> 逐格与草稿一致；
-    /// S4 = 外部状态刷新后层读回 hash == H1 且六处外部状态的长度/值/置脏全部核对通过；
-    /// S5 = 收尾（H5 == H1）后释放旧对象。
-    /// 失败：若已动层 → 回滚（R1 换回旧对象并校验 hash==H0；R2 外部影子复原并核对；R3 最终 hash==H0），
-    /// 回滚成功后经 <c>Diagnostics.Error("瓦片编辑", …)</c> 一次列全（红字、标 Faulted；其抛出的
-    /// <see cref="DiagnosticException"/> 在此转为失败结果返回，层已可用）；**回滚失败**才
-    /// <c>Diagnostics.Fatal</c> 并抛 <see cref="InvalidOperationException"/>。
+    /// 引用预检/迁移覆盖（仅在 <see cref="PlanetTileEditReferenceContext.HasStructuralChanges"/> 时进行）：
+    /// <list type="number">
+    /// <item>本层 WorldObject（<c>WorldObjectsHolder.AllWorldObjectsOnLayer</c>）：被删格上的对象 → 默认拒绝；
+    /// <see cref="TileRemovalDisposition.MoveObjectsTo"/> 显式给目标格则迁到该格；被搬动的末格上的对象 → 随格迁移
+    /// （<c>WorldObject.Tile</c> setter 自带 DirtyTile/渲染通知）。</item>
+    /// <item><c>World.landmarks.landmarks</c>：被删格上的地标 → 默认拒绝，<see cref="TileRemovalDisposition.AllowDropLandmarks"/>
+    /// 则移除键（可回滚复原）；被搬格的键迁到新键；目标键已占 → 拒绝。</item>
+    /// <item><c>Tile.feature</c>：被删格上有 feature → 默认拒绝，<see cref="TileRemovalDisposition.AllowDropFeatures"/> 则丢弃该引用。</item>
+    /// <item>注册的 <see cref="ITileReferenceMigrator"/>：预检（只读）/ 迁移（登记 undo）/ 回滚收尾。</item>
+    /// <item>当前选中格（<c>WorldSelector.SelectedTile</c> 的私有字段）：被搬 → 映到新 id；被删 → 置 Invalid（直接写字段，不触发 SelectedLayer 切换）。</item>
+    /// </list>
+    /// 回滚顺序：先 R1 换回旧对象（旧数组/旧 finder 已就位 ⇒ 之后 <c>WorldObject.Tile</c> setter 的 DirtyTile 落在旧尺寸上，安全），
+    /// 再 R1b 逆迁移引用，再 R2 外部影子。`Tile.potentialRoads/potentialRivers` 的邻居 id 改写/丢弃在纯草稿（<see cref="PlanetTileDraft"/>）里完成。
     ///
-    /// 本阶段（P2）不做：删除/引用迁移、持久化/读档重放（P4）。<see cref="PlanetTileEditResult"/> 与
-    /// <see cref="PlanetTileFaultInjection"/> 是验收要点名用到的公共入口。
+    /// 本阶段（P4a）不做：持久化/读档重放（P4b）；不提供 Destroy 口径（要删对象请调用方先自行销毁）；原版任务/商队路径等
+    /// 不可枚举的私有 <c>PlanetTile</c> 引用不保证自动迁移（删这类格前请自行确认无引用，见 §19）。
     /// </summary>
     public static class PlanetLayerEditService
     {
@@ -74,6 +85,9 @@ namespace PioneerFramework.Tiles
         public const string Subsystem = "瓦片编辑";
 
         private const string LogPrefix = "[lmilk] 瓦片编辑 ";
+
+        /// <summary>全面层拷贝（委托 <see cref="PlanetLayerSnapshot.Capture"/>；只读）。</summary>
+        public static PlanetLayerSnapshot Capture(PlanetLayer layer) => PlanetLayerSnapshot.Capture(layer);
 
         /// <summary>干跑：只跑草稿（纯逻辑、零写入），返回新状态 + remap 或错误全集。</summary>
         public static PlanetTileDraftResult Preview(PlanetTileBatch batch)
@@ -150,12 +164,43 @@ namespace PioneerFramework.Tiles
                 return FailWithoutRollback("S1", layer, h0, string.Empty, issues, trace, "EditS1");
             }
             string h1 = draft.State.StateHash();
+            TileIdRemap remap = draft.Remap;
             trace.Add(Step("S1", layer, true, h1, "草稿 格数=" + draft.State.CellCount.ToString(CultureInfo.InvariantCulture)));
+
+            // ── PRE：引用预检（改层之前；只认有删除/搬动时）──
+            ITileReferenceMigrator[] migrators = PlanetTileEditExtensions.SnapshotMigrators();
+            IPlanetTileEditParticipant[] participants = PlanetTileEditExtensions.SnapshotParticipants();
+            PlanetTileEditReferenceContext precheckContext = new PlanetTileEditReferenceContext(layer, remap, isPrecheck: true);
+            bool structural = precheckContext.HasStructuralChanges;
+            ReferencePlan? plan = null;
+            if (structural)
+            {
+                plan = BuildReferencePlan(layer, snapshot, remap, batch, issues);
+                for (int i = 0; i < migrators.Length; i++)
+                {
+                    try
+                    {
+                        migrators[i].ValidateReferences(precheckContext, issues);
+                    }
+                    catch (Exception ex)
+                    {
+                        issues.Add("迁移器 " + migrators[i].Id + " 的 ValidateReferences 抛异常：" + Describe(ex));
+                    }
+                }
+                if (issues.Count > 0)
+                {
+                    trace.Add(Step("PRE", layer, false, h0, issues[0]));
+                    return FailWithoutRollback("PRE", layer, h0, h1, issues, trace, "EditPrecheck");
+                }
+                trace.Add(Step("PRE", layer, true, h0, "引用预检 0 问题：" + plan.Describe()));
+            }
 
             // ── S2..S5（任一步失败 → 回滚）──
             string step = "S2";
             PlanetLayerPrepared? prepared = null;
-            List<string>? externalAfter = null;
+            TileReferenceChangeLog? referenceLog = null;
+            bool referencesMigrated = false;
+            PlanetTileEditReferenceContext context = new PlanetTileEditReferenceContext(layer, remap, isPrecheck: false);
             try
             {
                 // S2：新对象 + 从新数组读回 H2 == H1
@@ -183,15 +228,38 @@ namespace PioneerFramework.Tiles
                 if (issues.Count > 0)
                 {
                     trace.Add(Step("S3", layer, false, h3, issues[0]));
-                    return FailAndRollback(layer, snapshot, prepared, "S3", h0, h1, issues, trace);
+                    return FailAndRollback(layer, snapshot, prepared, "S3", h0, h1, issues, trace,
+                        plan, null, migrators, participants, context);
                 }
                 trace.Add(Step("S3", layer, true, h3, "覆写+邻居对拍"));
 
-                // S4：外部刷新 + 读回 H4 == H1 + 外部核对
+                // S3b：引用迁移（内置对象/地标/选中格 + 注册迁移器；全部登记 undo）
+                if (structural && plan != null)
+                {
+                    step = "S3b";
+                    referenceLog = new TileReferenceChangeLog();
+                    ApplyBuiltInReferences(layer, plan);
+                    referencesMigrated = true;
+                    for (int i = 0; i < migrators.Length; i++)
+                    {
+                        try
+                        {
+                            migrators[i].MigrateReferences(context, referenceLog);
+                        }
+                        catch (Exception ex)
+                        {
+                            throw new InvalidOperationException("迁移器 " + migrators[i].Id + " 的 MigrateReferences 抛异常：" + Describe(ex), ex);
+                        }
+                    }
+                    trace.Add(Step("S3b", layer, true, h3, "引用迁移：" + plan.Describe()
+                        + " 迁移器=" + migrators.Length.ToString(CultureInfo.InvariantCulture)
+                        + " 登记=" + referenceLog.Count.ToString(CultureInfo.InvariantCulture)));
+                }
                 step = "S4";
-                externalAfter = PlanetLayerRefresher.Refresh(layer, draft.State.CellCount);
+
+                // S4：外部刷新 + 读回 H4 == H1 + 外部核对
+                issues.AddRange(PlanetLayerRefresher.Refresh(layer, draft.State.CellCount));
                 PlanetTileFaultInjection.Fire(PlanetTileFaultPoint.S4Refresh);
-                issues.AddRange(externalAfter);
                 PlanetLayerState afterRefresh = PlanetLayerSnapshot.ReadState(layer);
                 string h4 = afterRefresh.StateHash();
                 if (h4 != h1)
@@ -201,29 +269,43 @@ namespace PioneerFramework.Tiles
                 if (issues.Count > 0)
                 {
                     trace.Add(Step("S4", layer, false, h4, issues[0]));
-                    return FailAndRollback(layer, snapshot, prepared, "S4", h0, h1, issues, trace);
+                    return FailAndRollback(layer, snapshot, prepared, "S4", h0, h1, issues, trace,
+                        plan, referenceLog, migrators, participants, context);
                 }
                 trace.Add(Step("S4", layer, true, h4, "外部刷新: 路径格数组长度=" + draft.State.CellCount.ToString(CultureInfo.InvariantCulture)));
 
-                // S5：收尾校验（H5 == H1）后才释放旧对象
+                // S5：参与者回调 + 收尾校验（H5 == H1）后才释放旧对象
                 step = "S5";
                 PlanetTileFaultInjection.Fire(PlanetTileFaultPoint.S5Finalize);
+                for (int i = 0; i < participants.Length; i++)
+                {
+                    try
+                    {
+                        participants[i].OnAfterCommit(context);
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new InvalidOperationException("参与者 OnAfterCommit 抛异常：" + Describe(ex), ex);
+                    }
+                }
                 string h5 = PlanetLayerSnapshot.ReadState(layer).StateHash();
                 if (h5 != h1)
                 {
                     issues.Add("S5：最终读回 H5=" + h5 + " ≠ H1=" + h1);
                     trace.Add(Step("S5", layer, false, h5, issues[0]));
-                    return FailAndRollback(layer, snapshot, prepared, "S5", h0, h1, issues, trace);
+                    return FailAndRollback(layer, snapshot, prepared, "S5", h0, h1, issues, trace,
+                        plan, referenceLog, migrators, participants, context);
                 }
                 PlanetLayerWriter.ReleaseOld(snapshot);
-                trace.Add(Step("S5", layer, true, h5, "收尾 旧对象已释放"));
-                return new PlanetTileEditResult(true, "S5", h0, h1, h5, "已提交（H0→H1 一致）", Array.Empty<string>(), trace);
+                trace.Add(Step("S5", layer, true, h5, "收尾 旧对象已释放" + (structural ? "；引用已迁移" : string.Empty)));
+                return new PlanetTileEditResult(true, "S5", h0, h1, h5, "已提交（H0→H1 一致）", Array.Empty<string>(), trace, remap);
             }
             catch (Exception ex)
             {
                 issues.Add(step + " 抛异常：" + Describe(ex));
                 trace.Add(Step(step, layer, false, CurrentHash(layer), issues[issues.Count - 1]));
-                return FailAndRollback(layer, snapshot, prepared, step, h0, h1, issues, trace);
+                return FailAndRollback(layer, snapshot, prepared, step, h0, h1, issues, trace,
+                    plan, referenceLog, migrators, participants, context);
             }
         }
 
@@ -369,20 +451,466 @@ namespace PioneerFramework.Tiles
             return issues;
         }
 
+        // ── 引用预检/迁移（内置：本层 WorldObject / 地标 / feature / 选中格）──
+
+        private sealed class ObjectMove
+        {
+            public WorldObject Object = null!;
+            public PlanetTile OldTile;
+            public int NewId;
+            public string Why = string.Empty;
+        }
+
+        private sealed class LandmarkMove
+        {
+            public PlanetTile OldKey;
+            public PlanetTile NewKey;
+            public Landmark? Landmark;
+            public bool Dropped;
+        }
+
+        private sealed class ReferencePlan
+        {
+            public List<ObjectMove> Objects = new List<ObjectMove>();
+            public List<LandmarkMove> Landmarks = new List<LandmarkMove>();
+            public List<int> FeatureDrops = new List<int>();
+            public bool SelectedTileChanged;
+            public PlanetTile OldSelectedTile;
+            public PlanetTile NewSelectedTile;
+
+            public string Describe()
+                => "对象=" + Objects.Count.ToString(CultureInfo.InvariantCulture)
+                 + " 地标=" + Landmarks.Count.ToString(CultureInfo.InvariantCulture)
+                 + " 丢feature=" + FeatureDrops.Count.ToString(CultureInfo.InvariantCulture)
+                 + " 选中格变=" + (SelectedTileChanged ? "是" : "否");
+        }
+
+        /// <summary>
+        /// 预检（只读）：枚举本层 WorldObject / 地标 / 被删格 feature / 选中格，按 remap 与批次里的显式处置判断哪些"未处置引用"。
+        /// 同时把"需要迁移的动作"算出来（<see cref="ReferencePlan"/>）；**不修改任何东西**。返回问题列表（空 = 通过）。
+        /// </summary>
+        private static ReferencePlan BuildReferencePlan(PlanetLayer layer, PlanetLayerSnapshot snapshot, TileIdRemap remap, PlanetTileBatch batch,
+            List<string> issues)
+        {
+            int oldCount = snapshot.State.CellCount;
+            Dictionary<int, TileRemovalDisposition> dispositions = CollectDispositions(batch, oldCount);
+            ReferencePlan plan = new ReferencePlan();
+
+            // 处置目标有效性：MoveObjectsTo 必须指向最终仍存活的格（不能是被删格自己 / 已被删）
+            foreach (KeyValuePair<int, TileRemovalDisposition> pair in dispositions)
+            {
+                TileRemovalDisposition? disposition = pair.Value;
+                if (disposition != null && disposition.MoveObjectsTo is TileHandle target)
+                {
+                    if (!TryResolveHandle(remap, target, out _))
+                    {
+                        issues.Add("被删格 #" + pair.Key.ToString(CultureInfo.InvariantCulture) + " 的 MoveObjectsTo 目标 "
+                            + target + " 在最终层里不存在（不能指向被删格自己/已被删的格）");
+                    }
+                }
+            }
+
+            // ① 本层 WorldObject
+            List<WorldObject> objects = Find.WorldObjects.AllWorldObjectsOnLayer(layer);
+            for (int i = 0; i < objects.Count; i++)
+            {
+                WorldObject obj = objects[i];
+                if (obj == null)
+                {
+                    continue;
+                }
+                PlanetTile tile = obj.Tile;
+                if (tile.tileId < 0 || tile.tileId >= oldCount)
+                {
+                    continue;
+                }
+                int oldId = tile.tileId;
+                int newId = remap.MapOld(oldId);
+                if (newId < 0)
+                {
+                    TileRemovalDisposition? disposition = dispositions.TryGetValue(oldId, out TileRemovalDisposition? d) ? d : null;
+                    if (disposition != null && disposition.MoveObjectsTo is TileHandle target && TryResolveHandle(remap, target, out int targetNewId))
+                    {
+                        plan.Objects.Add(new ObjectMove { Object = obj, OldTile = tile, NewId = targetNewId, Why = "被删格#" + oldId + "→" + targetNewId });
+                    }
+                    else if (disposition == null || disposition.MoveObjectsTo == null)
+                    {
+                        issues.Add("被删格 #" + oldId.ToString(CultureInfo.InvariantCulture) + " 上有 WorldObject：" + DescribeObject(obj)
+                            + "（未给处置；可 RemoveTile(tile, new TileRemovalDisposition { MoveObjectsTo = <目标格句柄> })）");
+                    }
+                }
+                else if (newId != oldId)
+                {
+                    plan.Objects.Add(new ObjectMove { Object = obj, OldTile = tile, NewId = newId, Why = "末格#" + oldId + "→" + newId });
+                }
+            }
+
+            // ② 地标（Odyssey；字典键 = PlanetTile）
+            WorldLandmarks? landmarks = Find.World != null ? Find.World.landmarks : null;
+            if (landmarks != null && landmarks.landmarks != null)
+            {
+                List<PlanetTile> keys = new List<PlanetTile>(landmarks.landmarks.Keys);
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    PlanetTile key = keys[i];
+                    if (key.tileId < 0 || key.tileId >= oldCount)
+                    {
+                        continue;
+                    }
+                    if (!ReferenceEquals(key.Layer, layer))
+                    {
+                        continue;
+                    }
+                    int oldId = key.tileId;
+                    int newId = remap.MapOld(oldId);
+                    if (newId < 0)
+                    {
+                        TileRemovalDisposition? disposition = dispositions.TryGetValue(oldId, out TileRemovalDisposition? d) ? d : null;
+                        if (disposition != null && disposition.AllowDropLandmarks)
+                        {
+                            plan.Landmarks.Add(new LandmarkMove { OldKey = key, NewKey = PlanetTile.Invalid, Landmark = landmarks.landmarks[key], Dropped = true });
+                        }
+                        else
+                        {
+                            issues.Add("被删格 #" + oldId.ToString(CultureInfo.InvariantCulture) + " 上有地标（Landmark）：默认拒绝；可显式 AllowDropLandmarks");
+                        }
+                    }
+                    else if (newId != oldId)
+                    {
+                        PlanetTile newKey = new PlanetTile(newId, layer);
+                        if (landmarks.landmarks.ContainsKey(newKey))
+                        {
+                            issues.Add("地标迁移冲突：旧键 " + key + " 要迁到 " + newKey + "，但目标键已有地标");
+                        }
+                        else
+                        {
+                            plan.Landmarks.Add(new LandmarkMove { OldKey = key, NewKey = newKey, Landmark = landmarks.landmarks[key], Dropped = false });
+                        }
+                    }
+                }
+            }
+
+            // ③ 被删格上的 feature（WorldFeature 引用）
+            for (int oldId = 0; oldId < oldCount; oldId++)
+            {
+                if (remap.MapOld(oldId) >= 0)
+                {
+                    continue;
+                }
+                Tile? oldTile = snapshot.OldTileOrder[oldId];
+                if (oldTile == null || oldTile.feature == null)
+                {
+                    continue;
+                }
+                TileRemovalDisposition? disposition = dispositions.TryGetValue(oldId, out TileRemovalDisposition? d) ? d : null;
+                if (disposition != null && disposition.AllowDropFeatures)
+                {
+                    plan.FeatureDrops.Add(oldId);
+                }
+                else
+                {
+                    issues.Add("被删格 #" + oldId.ToString(CultureInfo.InvariantCulture) + " 上有 feature（WorldFeature uniqueID="
+                        + oldTile.feature.uniqueID.ToString(CultureInfo.InvariantCulture) + "）：默认拒绝；可显式 AllowDropFeatures");
+                }
+            }
+
+            // ④ 当前选中格：被搬 → 映到新 id；被删 → Invalid（直接写私有字段，不触 SelectedLayer 切换）
+            WorldSelector? selector = Find.WorldSelector;
+            if (selector != null)
+            {
+                PlanetTile selected = selector.SelectedTile;
+                if (selected.Valid && selected.tileId >= 0 && selected.tileId < oldCount)
+                {
+                    if (ReferenceEquals(selected.Layer, layer))
+                    {
+                        int newId = remap.MapOld(selected.tileId);
+                        if (newId != selected.tileId)
+                        {
+                            plan.SelectedTileChanged = true;
+                            plan.OldSelectedTile = selected;
+                            plan.NewSelectedTile = newId >= 0 ? new PlanetTile(newId, layer) : PlanetTile.Invalid;
+                        }
+                    }
+                }
+            }
+
+            return plan;
+        }
+
+        private static Dictionary<int, TileRemovalDisposition> CollectDispositions(PlanetTileBatch batch, int oldCount)
+        {
+            Dictionary<int, TileRemovalDisposition> dispositions = new Dictionary<int, TileRemovalDisposition>();
+            IReadOnlyList<PlanetTileOp> operations = batch.Operations;
+            for (int i = 0; i < operations.Count; i++)
+            {
+                PlanetTileOp op = operations[i];
+                if (op.Kind != PlanetTileOpKind.Remove)
+                {
+                    continue;
+                }
+                if (op.Disposition == null)
+                {
+                    continue;
+                }
+                if (op.Handle.IsExisting)
+                {
+                    int oldId = op.Handle.Value;
+                    if (oldId >= 0 && oldId < oldCount)
+                    {
+                        dispositions[oldId] = op.Disposition;
+                    }
+                }
+            }
+            return dispositions;
+        }
+
+        private static bool TryResolveHandle(TileIdRemap remap, TileHandle handle, out int newId)
+        {
+            if (handle.IsExisting)
+            {
+                return remap.TryMapOld(handle.Value, out newId);
+            }
+            return remap.TryMapAdded(handle, out newId);
+        }
+
+        /// <summary>
+        /// 把 WorldObject 的 Tile 改成 <paramref name="newTile"/>。
+        /// 一般走原版 <c>WorldObject.Tile</c> setter（自带 DirtyTile / 渲染通知 / PositionChanged）。
+        /// 但 setter 里有 <c>previous.Tile.Layer.FastTileFinder.DirtyTile(previous)</c>：当 previous 的旧格在**覆写后的层**里
+        /// 已不存在（被搬的末格 = 旧末 id；或末尾被删格 ≥ 新格数）时 <c>layer[previous]</c> 返回 null ⇒ 原版 setter 会 NRE。
+        /// 这种情形改为：直接写私有 <c>tile</c> 字段 → Spawned 时通知静态对象位置已变 → 反射调 <c>PositionChanged(previous, current)</c>
+        /// （新层的 finder 是新建且 cacheDirty=true，两次 DirtyTile 本就是空操作）。
+        /// </summary>
+        private static void MoveWorldObject(WorldObject obj, PlanetTile newTile)
+        {
+            PlanetTile previous = obj.Tile;
+            if (previous == newTile)
+            {
+                return;
+            }
+            int newCount = newTile.Layer.TilesCount;
+            if (previous.tileId < 0 || previous.tileId < newCount)
+            {
+                obj.Tile = newTile;
+                return;
+            }
+            PlanetLayerReflection.WorldObjectTileField.SetValue(obj, newTile);
+            if (obj.Spawned)
+            {
+                Find.World.renderer.Notify_StaticWorldObjectPosChanged();
+            }
+            PlanetLayerReflection.InvokeWorldObjectPositionChanged(obj, previous, newTile);
+        }
+
+        private static void ApplyBuiltInReferences(PlanetLayer layer, ReferencePlan plan)
+        {
+            WorldLandmarks? landmarks = Find.World != null ? Find.World.landmarks : null;
+            for (int i = 0; i < plan.Objects.Count; i++)
+            {
+                ObjectMove move = plan.Objects[i];
+                MoveWorldObject(move.Object, new PlanetTile(move.NewId, layer));
+            }
+            if (landmarks != null && landmarks.landmarks != null)
+            {
+                for (int i = 0; i < plan.Landmarks.Count; i++)
+                {
+                    LandmarkMove move = plan.Landmarks[i];
+                    if (move.Dropped)
+                    {
+                        landmarks.landmarks.Remove(move.OldKey);
+                    }
+                    else
+                    {
+                        Landmark? landmark = move.Landmark;
+                        landmarks.landmarks.Remove(move.OldKey);
+                        if (landmark != null)
+                        {
+                            landmarks.landmarks[move.NewKey] = landmark;
+                        }
+                    }
+                }
+            }
+            if (plan.SelectedTileChanged)
+            {
+                PlanetLayerReflection.SelectedTileField.SetValue(Find.WorldSelector, plan.NewSelectedTile);
+            }
+        }
+
+        /// <summary>R1b：逆迁移内置引用（仅当本次确实迁移过）。逆序：选中格 → 地标 → 对象（对象最后，用旧尺寸的 finder）。</summary>
+        private static List<string> UndoBuiltInReferences(PlanetLayer layer, ReferencePlan plan)
+        {
+            List<string> issues = new List<string>();
+            WorldLandmarks? landmarks = Find.World != null ? Find.World.landmarks : null;
+            if (plan.SelectedTileChanged)
+            {
+                PlanetLayerReflection.SelectedTileField.SetValue(Find.WorldSelector, plan.OldSelectedTile);
+            }
+            if (landmarks != null && landmarks.landmarks != null)
+            {
+                for (int i = plan.Landmarks.Count - 1; i >= 0; i--)
+                {
+                    LandmarkMove move = plan.Landmarks[i];
+                    if (move.Dropped)
+                    {
+                        if (move.Landmark != null)
+                        {
+                            landmarks.landmarks[move.OldKey] = move.Landmark;
+                        }
+                    }
+                    else
+                    {
+                        if (move.Landmark != null)
+                        {
+                            landmarks.landmarks.Remove(move.NewKey);
+                            landmarks.landmarks[move.OldKey] = move.Landmark;
+                        }
+                    }
+                }
+            }
+            for (int i = plan.Objects.Count - 1; i >= 0; i--)
+            {
+                ObjectMove move = plan.Objects[i];
+                MoveWorldObject(move.Object, move.OldTile);
+            }
+            return issues;
+        }
+
+        /// <summary>R1b 核对：内置引用必须逐项回到旧值。</summary>
+        private static List<string> VerifyBuiltInRestored(PlanetLayer layer, ReferencePlan plan)
+        {
+            List<string> issues = new List<string>();
+            WorldLandmarks? landmarks = Find.World != null ? Find.World.landmarks : null;
+            for (int i = 0; i < plan.Objects.Count; i++)
+            {
+                ObjectMove move = plan.Objects[i];
+                PlanetTile now = move.Object.Tile;
+                if (now.tileId != move.OldTile.tileId || !ReferenceEquals(now.Layer, layer))
+                {
+                    issues.Add("R1b：WorldObject " + DescribeObject(move.Object) + " 的 Tile 未回到旧值（现 " + now + "，旧 " + move.OldTile + "）");
+                }
+            }
+            if (landmarks != null && landmarks.landmarks != null)
+            {
+                for (int i = 0; i < plan.Landmarks.Count; i++)
+                {
+                    LandmarkMove move = plan.Landmarks[i];
+                    if (move.Dropped)
+                    {
+                        if (!landmarks.landmarks.ContainsKey(move.OldKey))
+                        {
+                            issues.Add("R1b：被移除的地标键 " + move.OldKey + " 未恢复");
+                        }
+                    }
+                    else
+                    {
+                        if (!landmarks.landmarks.ContainsKey(move.OldKey))
+                        {
+                            issues.Add("R1b：地标旧键 " + move.OldKey + " 未恢复");
+                        }
+                        if (landmarks.landmarks.ContainsKey(move.NewKey))
+                        {
+                            issues.Add("R1b：地标新键 " + move.NewKey + " 未清除");
+                        }
+                    }
+                }
+            }
+            if (plan.SelectedTileChanged)
+            {
+                PlanetTile selected = Find.WorldSelector != null ? Find.WorldSelector.SelectedTile : PlanetTile.Invalid;
+                if (!(selected == plan.OldSelectedTile))
+                {
+                    issues.Add("R1b：选中格未恢复（现 " + selected + "，旧 " + plan.OldSelectedTile + "）");
+                }
+            }
+            return issues;
+        }
+
+        /// <summary>
+        /// R1b：逆迁移引用 —— 先内置（对象/地标/选中格），再统一执行 log 里登记的 undo（逆序），
+        /// 最后按登记逆序调用各迁移器的 <see cref="ITileReferenceMigrator.RollbackReferences"/>，并核对内置引用回到旧值。
+        /// </summary>
+        private static List<string> UndoReferences(PlanetLayer layer, ReferencePlan? plan, TileReferenceChangeLog? log,
+            ITileReferenceMigrator[] migrators, PlanetTileEditReferenceContext context)
+        {
+            List<string> issues = new List<string>();
+            if (plan != null)
+            {
+                try
+                {
+                    issues.AddRange(UndoBuiltInReferences(layer, plan));
+                }
+                catch (Exception ex)
+                {
+                    issues.Add("内置引用逆迁移抛异常：" + Describe(ex));
+                }
+            }
+            if (log != null)
+            {
+                try
+                {
+                    log.UndoAll();
+                }
+                catch (Exception ex)
+                {
+                    issues.Add("ReferenceChangeLog.UndoAll 抛异常：" + Describe(ex));
+                }
+            }
+            for (int i = migrators.Length - 1; i >= 0; i--)
+            {
+                try
+                {
+                    migrators[i].RollbackReferences(context, log ?? new TileReferenceChangeLog());
+                }
+                catch (Exception ex)
+                {
+                    issues.Add("迁移器 " + migrators[i].Id + " 的 RollbackReferences 抛异常：" + Describe(ex));
+                }
+            }
+            if (log != null && log.Count != 0)
+            {
+                issues.Add("ReferenceChangeLog 仍有 " + log.Count.ToString(CultureInfo.InvariantCulture) + " 条未撤销");
+            }
+            if (plan != null)
+            {
+                issues.AddRange(VerifyBuiltInRestored(layer, plan));
+            }
+            return issues;
+        }
+
+        private static string DescribeObject(WorldObject obj)
+            => obj.GetType().Name + " #" + obj.ID.ToString(CultureInfo.InvariantCulture) + "「" + obj.Label + "」";
+
+        private static string DescribeObjectSafe(WorldObject obj)
+        {
+            try
+            {
+                return DescribeObject(obj);
+            }
+            catch (Exception)
+            {
+                return obj.GetType().Name + " #" + obj.ID.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
         // ── 失败路径 ──
 
-        /// <summary>S0/S1 失败：层一点没动 → 直接 Diagnostics.Error（转失败结果）。</summary>
+        /// <summary>S0/S1/PRE 失败：层一点没动 → 直接 Diagnostics.Error（转失败结果）。</summary>
         private static PlanetTileEditResult FailWithoutRollback(string step, PlanetLayer layer, string h0, string h1,
             List<string> issues, List<string> trace, string code)
         {
             trace.Add(Step(step, layer, false, CurrentHash(layer), issues.Count > 0 ? issues[0] : "失败"));
             ReportError(code, issues);
-            return new PlanetTileEditResult(false, step, h0, h1, string.Empty, step + " 失败（层未改动）", issues.ToArray(), trace.ToArray());
+            return new PlanetTileEditResult(false, step, h0, h1, string.Empty, step + " 失败（层未改动）", issues.ToArray(), trace.ToArray(), null);
         }
 
-        /// <summary>已动层后的失败：回滚 R1→R2→R3 并校验回到 H0；回滚成功 → Diagnostics.Error（转失败结果）；回滚失败 → FATAL + 抛。</summary>
+        /// <summary>
+        /// 已动层后的失败：回滚 —— R1 换回旧对象（校验 hash==H0）→ R1b 逆迁移引用 → R2 外部影子 → R3 终检；
+        /// 回滚成功 → 参与者 OnAfterRollback → Diagnostics.Error（转失败结果）；回滚失败 → Diagnostics.Fatal + 抛。
+        /// </summary>
         private static PlanetTileEditResult FailAndRollback(PlanetLayer layer, PlanetLayerSnapshot snapshot, PlanetLayerPrepared? prepared,
-            string step, string h0, string h1, List<string> issues, List<string> trace)
+            string step, string h0, string h1, List<string> issues, List<string> trace,
+            ReferencePlan? plan, TileReferenceChangeLog? referenceLog, ITileReferenceMigrator[] migrators,
+            IPlanetTileEditParticipant[] participants, PlanetTileEditReferenceContext context)
         {
             List<string> rollbackIssues = new List<string>();
             bool rollbackOk = false;
@@ -399,6 +927,14 @@ namespace PioneerFramework.Tiles
                     rollbackIssues.Add("R1：层读回 hash=" + r1Hash + " ≠ H0=" + h0);
                 }
                 trace.Add(Step("R1", layer, r1Hash == h0, r1Hash, "换回旧对象"));
+
+                // R1b：逆迁移引用（层已恢复旧尺寸/旧 finder ⇒ WorldObject.Tile setter 的 DirtyTile 安全）
+                if (plan != null || referenceLog != null || migrators.Length > 0)
+                {
+                    List<string> refIssues = UndoReferences(layer, plan, referenceLog, migrators, context);
+                    rollbackIssues.AddRange(refIssues);
+                    trace.Add(Step("R1b", layer, refIssues.Count == 0, "引用", refIssues.Count == 0 ? "逆迁移引用" : refIssues[0]));
+                }
 
                 // R2：写回外部影子 + 清缓存 + TilesToRawData + SetAllLayersDirty → 核对外部影子
                 PlanetLayerRefresher.RestoreExternal(layer, snapshot);
@@ -443,11 +979,28 @@ namespace PioneerFramework.Tiles
                 }
             }
 
+            // 参与者：回滚完成后通知（抛异常 = 回滚失败）
             if (rollbackOk)
             {
-                issues.Add("已回滚并校验：R1/R2/R3 通过，Hash==H0（" + h0 + "）");
+                for (int i = 0; i < participants.Length; i++)
+                {
+                    try
+                    {
+                        participants[i].OnAfterRollback(context);
+                    }
+                    catch (Exception ex)
+                    {
+                        rollbackIssues.Add("参与者 OnAfterRollback 抛异常：" + Describe(ex));
+                        rollbackOk = false;
+                    }
+                }
+            }
+
+            if (rollbackOk)
+            {
+                issues.Add("已回滚并校验：R1/R1b/R2/R3 通过，Hash==H0（" + h0 + "）");
                 ReportError("Edit" + step, issues);
-                return new PlanetTileEditResult(false, step, h0, h1, string.Empty, "失败并已回滚到 H0", issues.ToArray(), trace.ToArray());
+                return new PlanetTileEditResult(false, step, h0, h1, string.Empty, "失败并已回滚到 H0", issues.ToArray(), trace.ToArray(), null);
             }
 
             List<string> fatalIssues = new List<string>(issues);
