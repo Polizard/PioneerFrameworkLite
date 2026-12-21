@@ -49,9 +49,11 @@ namespace PioneerFramework.Tiles
     /// <item>缺省推导的格：若它是已有格、且"原邻格（按旧 id）映射后的集合"与新推导集合相同，则保留原顺序
     /// （只改属性时几何邻居顺序不变 ⇒ 几何指纹不变）；否则用边序。</item>
     /// <item>拼新状态 → <see cref="PlanetTileRules.Validate"/> 再校验一遍（顶点过少、扇形退化、float 非有限等）。</item>
+    /// <item><see cref="PlanetLayerState.AverageTileSize"/> 按新几何重算
+    /// （<see cref="PlanetTileGeometry.AverageTileSize"/>，与原版 <c>CalculateAverageTileSize</c> 同式）；
+    /// 未改几何的层重算值与原值逐位一致。旧的"原样带过"已废止（P2 要求重算并纳入几何指纹）。</item>
     /// <item>生成 <see cref="TileIdRemap"/>：旧 id → 新 id（-1 = 已删）；新句柄 → 新 id。</item>
     /// </list>
-    /// 本阶段**不**重算 <see cref="PlanetLayerState.AverageTileSize"/>（原样带过；写层时由 P2 决定是否重算）。
     /// </summary>
     public static class PlanetTileDraft
     {
@@ -337,6 +339,11 @@ namespace PioneerFramework.Tiles
                 }
                 outCells.Add(cell.Data.ToCellState(i, source.LayerId));
             }
+            // 平均格大小：格数/形状变了必须重算（原版 CalculateAverageTileSize 同式的纯函数）；
+            // 对未改动几何的层重算值与原版存下的值逐位一致，故同态重写不改变几何指纹。
+            TileVec3[] nextVertices = vertices.ToArray();
+            PlanetTileRef[] nextNeighbors = neighbors.ToArray();
+            float averageTileSize = PlanetTileGeometry.AverageTileSize(nextVertices, vertexOffsets, neighborOffsets, nextNeighbors);
             PlanetLayerState next = new PlanetLayerState
             {
                 LayerId = source.LayerId,
@@ -345,11 +352,11 @@ namespace PioneerFramework.Tiles
                 Origin = source.Origin,
                 ViewCenter = source.ViewCenter,
                 ViewAngle = source.ViewAngle,
-                AverageTileSize = source.AverageTileSize,
-                Vertices = vertices.ToArray(),
+                AverageTileSize = averageTileSize,
+                Vertices = nextVertices,
                 VertexOffsets = vertexOffsets,
                 NeighborOffsets = neighborOffsets,
-                Neighbors = neighbors.ToArray(),
+                Neighbors = nextNeighbors,
                 Cells = outCells.ToArray(),
             };
             IReadOnlyList<PlanetTileError> nextErrors = PlanetTileRules.Validate(next);

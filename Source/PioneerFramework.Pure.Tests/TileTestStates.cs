@@ -148,9 +148,51 @@ namespace PioneerFramework.Pure.Tests
                  + BitConverter.SingleToInt32Bits(p.Z).ToString("X8", CultureInfo.InvariantCulture);
         }
 
-        /// <summary>按给定面与邻居表拼一个 PlanetLayerState（逐格数据取确定且互不相同的默认值）。</summary>
+        /// <summary>
+        /// 测试侧独立的"平均格大小"镜像（与生产公式分开写，用于对拍）：格中心=顶点 float 累加平均；
+        /// 距离=float 差→float 平方和→double sqrt→float；对所有格×邻居 double 累加；空层返回 1f。
+        /// </summary>
+        public static float AverageTileSizeMirror(TileVec3[][] cells, int[][] neighbors)
+        {
+            if (cells.Length == 0)
+            {
+                return 1f;
+            }
+            TileVec3 Center(int tile)
+            {
+                float x = 0f, y = 0f, z = 0f;
+                for (int k = 0; k < cells[tile].Length; k++)
+                {
+                    x += cells[tile][k].X;
+                    y += cells[tile][k].Y;
+                    z += cells[tile][k].Z;
+                }
+                int n = cells[tile].Length;
+                return new TileVec3(x / n, y / n, z / n);
+            }
+            double sum = 0.0;
+            int count = 0;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                TileVec3 c1 = Center(i);
+                for (int k = 0; k < neighbors[i].Length; k++)
+                {
+                    TileVec3 c2 = Center(neighbors[i][k]);
+                    float dx = c1.X - c2.X;
+                    float dy = c1.Y - c2.Y;
+                    float dz = c1.Z - c2.Z;
+                    float distance = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                    sum += (double)distance;
+                    count++;
+                }
+            }
+            return (float)(sum / (double)count);
+        }
+
+        /// <summary>按给定面与邻居表拼一个 PlanetLayerState（逐格数据取确定且互不相同的默认值）。
+        /// averageTileSize 不给（null）时用测试侧镜像按几何算出——与生产重算结果应逐位一致。</summary>
         public static PlanetLayerState BuildState(TileVec3[][] cells, int[][] neighbors, int layerId = 7, string defName = "TestSurface",
-            float radius = 100f, TileVec3? origin = null, TileVec3? viewCenter = null, float viewAngle = 180f, float averageTileSize = 2.5f)
+            float radius = 100f, TileVec3? origin = null, TileVec3? viewCenter = null, float viewAngle = 180f, float? averageTileSize = null)
         {
             List<TileVec3> vertices = new List<TileVec3>();
             int[] vertexOffsets = new int[cells.Length];
@@ -184,6 +226,20 @@ namespace PioneerFramework.Pure.Tests
                     PotentialRivers = Array.Empty<TileLink>(),
                 });
             }
+            float computedAverage;
+            if (averageTileSize.HasValue)
+            {
+                computedAverage = averageTileSize.Value;
+            }
+            else if (NeighborsUsable(cells, neighbors))
+            {
+                computedAverage = AverageTileSizeMirror(cells, neighbors);
+            }
+            else
+            {
+                // 故意构造的非法邻居表（越界/自邻等负例）：平均格大小取中性占位值，避免引入无关错误码
+                computedAverage = 2.5f;
+            }
             return new PlanetLayerState
             {
                 LayerId = layerId,
@@ -192,13 +248,32 @@ namespace PioneerFramework.Pure.Tests
                 Origin = origin ?? new TileVec3(0.5f, 0.25f, -0.75f),
                 ViewCenter = viewCenter ?? new TileVec3(0f, 0.5f, -0.5f),
                 ViewAngle = viewAngle,
-                AverageTileSize = averageTileSize,
+                AverageTileSize = computedAverage,
                 Vertices = vertices.ToArray(),
                 VertexOffsets = vertexOffsets,
                 NeighborOffsets = neighborOffsets,
                 Neighbors = neighborRefs.ToArray(),
                 Cells = cellStates.ToArray(),
             };
+        }
+
+        private static bool NeighborsUsable(TileVec3[][] cells, int[][] neighbors)
+        {
+            if (cells.Length == 0)
+            {
+                return true;
+            }
+            for (int i = 0; i < neighbors.Length; i++)
+            {
+                for (int k = 0; k < neighbors[i].Length; k++)
+                {
+                    if (neighbors[i][k] < 0 || neighbors[i][k] >= cells.Length)
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
         }
 
         /// <summary>拷贝状态并替换指定字段（其余原样）。</summary>
