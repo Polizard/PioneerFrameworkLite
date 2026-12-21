@@ -260,6 +260,7 @@ namespace PioneerFramework.Tiles
             for (int i = 0; i < count; i++)
             {
                 WorkingCell cell = cells[i];
+                finalNeighbors[i] = Array.Empty<int>(); // 顶点有问题时下面会 continue，保持非 null（校验器会报 TileVerticesTooFew 等，不在此 NRE）
                 int[] geometryNeighbors = inferredUsable[i] ? InferredList(inferred[i]) : Array.Empty<int>();
                 if (cell.ExplicitNeighbors != null)
                 {
