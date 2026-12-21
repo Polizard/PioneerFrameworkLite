@@ -216,6 +216,138 @@ namespace PioneerFramework.Tiles
             };
         }
 
+        /// <summary>
+        /// 读档重放用（P4b）：读"刚由原版 InitializeLayer 重建、还没读 tiles"的**基线几何状态**——
+        /// 四数组 + averageTileSize + 身份字段；逐格用占位数据（BiomeShortHash=0 / FeatureUniqueId=-1 / 其余 0 / 空链接）。
+        /// 草稿的几何与邻接推导只依赖顶点/邻居表，不依赖逐格数据；重放结果只取其几何与 id 顺序。
+        /// </summary>
+        internal static PlanetLayerState ReadGeometryState(PlanetLayer layer)
+        {
+            int layerId = layer.LayerID;
+            PlanetLayerDef? def = layer.Def ?? throw new InvalidOperationException("PlanetLayer.Def 为 null：layerId=" + layerId);
+            NativeArray<Vector3> verts = (NativeArray<Vector3>)(PlanetLayerReflection.VertsField.GetValue(layer) ?? throw new InvalidOperationException("verts 为 null"));
+            NativeArray<int> vertexOffsets = (NativeArray<int>)(PlanetLayerReflection.VertexOffsetsField.GetValue(layer) ?? throw new InvalidOperationException("tileIDToVerts_offsets 为 null"));
+            NativeArray<int> neighborOffsets = (NativeArray<int>)(PlanetLayerReflection.NeighborOffsetsField.GetValue(layer) ?? throw new InvalidOperationException("tileIDToNeighbors_offsets 为 null"));
+            NativeArray<PlanetTile> neighborValues = (NativeArray<PlanetTile>)(PlanetLayerReflection.NeighborValuesField.GetValue(layer) ?? throw new InvalidOperationException("tileIDToNeighbors_values 为 null"));
+            if (!verts.IsCreated || !vertexOffsets.IsCreated || !neighborOffsets.IsCreated || !neighborValues.IsCreated)
+            {
+                throw new InvalidOperationException("基线几何数组未创建（InitializeLayer 未执行？）layerId=" + layerId);
+            }
+            TileVec3[] vertices = new TileVec3[verts.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector3 point = verts[i];
+                vertices[i] = new TileVec3(point.x, point.y, point.z);
+            }
+            int[] vertexOffsetsOut = new int[vertexOffsets.Length];
+            for (int i = 0; i < vertexOffsetsOut.Length; i++)
+            {
+                vertexOffsetsOut[i] = vertexOffsets[i];
+            }
+            int[] neighborOffsetsOut = new int[neighborOffsets.Length];
+            for (int i = 0; i < neighborOffsetsOut.Length; i++)
+            {
+                neighborOffsetsOut[i] = neighborOffsets[i];
+            }
+            PlanetTileRef[] neighbors = new PlanetTileRef[neighborValues.Length];
+            for (int i = 0; i < neighbors.Length; i++)
+            {
+                neighbors[i] = new PlanetTileRef(neighborValues[i].tileId, layerId);
+            }
+            float averageTileSize = (float)(PlanetLayerReflection.AverageTileSizeField.GetValue(layer) ?? throw new InvalidOperationException("averageTileSize 为 null"));
+            int count = neighborOffsetsOut.Length;
+            TileCellState[] cells = new TileCellState[count];
+            for (int i = 0; i < count; i++)
+            {
+                cells[i] = new TileCellState
+                {
+                    TileId = i,
+                    LayerId = layerId,
+                    BiomeShortHash = 0,
+                    FeatureUniqueId = -1,
+                    Mutators = Array.Empty<int>(),
+                    PotentialRoads = Array.Empty<TileLink>(),
+                    PotentialRivers = Array.Empty<TileLink>(),
+                };
+            }
+            Vector3 origin = layer.Origin;
+            Vector3 viewCenter = layer.ViewCenter;
+            return new PlanetLayerState
+            {
+                LayerId = layerId,
+                DefName = def.defName,
+                Radius = layer.Radius,
+                Origin = new TileVec3(origin.x, origin.y, origin.z),
+                ViewCenter = new TileVec3(viewCenter.x, viewCenter.y, viewCenter.z),
+                ViewAngle = layer.ViewAngle,
+                AverageTileSize = averageTileSize,
+                Vertices = vertices,
+                VertexOffsets = vertexOffsetsOut,
+                NeighborOffsets = neighborOffsetsOut,
+                Neighbors = neighbors,
+                Cells = cells,
+            };
+        }
+
+        /// <summary>
+        /// 读档终检用（P4b）：读当前层状态，但逐格 <c>FeatureUniqueId</c> 取自原版 <c>SurfaceLayer.tileFeature</c> 原始字节
+        /// （读档 LoadingVars 阶段 <c>tile.feature</c> 尚未被 WorldFeatures 在 PostLoadInit 回填；原始字节才是存档里的事实）。
+        /// 其它字段与 <see cref="ReadState"/> 相同。
+        /// </summary>
+        internal static PlanetLayerState ReadStateWithRawFeatures(PlanetLayer layer)
+        {
+            PlanetLayerState state = ReadState(layer);
+            if (!(layer is SurfaceLayer surface))
+            {
+                return state;
+            }
+            byte[]? raw = surface.tileFeature;
+            int count = state.CellCount;
+            if (raw == null || raw.Length == 0 || count == 0)
+            {
+                return state;
+            }
+            int[] featureIds = new int[count];
+            DataSerializeUtility.LoadUshort(raw, count, (int index, ushort data) => featureIds[index] = data == ushort.MaxValue ? -1 : data);
+            TileCellState[] cells = new TileCellState[count];
+            for (int i = 0; i < count; i++)
+            {
+                TileCellState c = state.Cells[i];
+                cells[i] = new TileCellState
+                {
+                    TileId = c.TileId,
+                    LayerId = c.LayerId,
+                    BiomeShortHash = c.BiomeShortHash,
+                    Elevation = c.Elevation,
+                    Hilliness = c.Hilliness,
+                    Temperature = c.Temperature,
+                    Rainfall = c.Rainfall,
+                    Swampiness = c.Swampiness,
+                    Pollution = c.Pollution,
+                    FeatureUniqueId = featureIds[i],
+                    Mutators = c.Mutators,
+                    RiverDist = c.RiverDist,
+                    PotentialRoads = c.PotentialRoads,
+                    PotentialRivers = c.PotentialRivers,
+                };
+            }
+            return new PlanetLayerState
+            {
+                LayerId = state.LayerId,
+                DefName = state.DefName,
+                Radius = state.Radius,
+                Origin = state.Origin,
+                ViewCenter = state.ViewCenter,
+                ViewAngle = state.ViewAngle,
+                AverageTileSize = state.AverageTileSize,
+                Vertices = state.Vertices,
+                VertexOffsets = state.VertexOffsets,
+                NeighborOffsets = state.NeighborOffsets,
+                Neighbors = state.Neighbors,
+                Cells = cells,
+            };
+        }
+
         private static TileCellState ReadCell(Tile? tile, int layerId, int index)
         {
             if (tile == null)

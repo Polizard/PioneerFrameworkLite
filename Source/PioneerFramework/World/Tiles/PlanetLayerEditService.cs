@@ -195,6 +195,19 @@ namespace PioneerFramework.Tiles
                 trace.Add(Step("PRE", layer, true, h0, "引用预检 0 问题：" + plan.Describe()));
             }
 
+            // 持久化（P4b）：把本批次的几何操作录成编辑日志的一步（纯逻辑、不碰层）。
+            // 失败（如句柄映射异常）⇒ 层尚未动，零改动拒绝。只有成功走到 S5 收尾才追加进该层的日志。
+            PlanetTileEditStep? stepRecord = null;
+            try
+            {
+                stepRecord = PlanetTileEditLog.RecordStep(batch);
+            }
+            catch (Exception ex)
+            {
+                issues.Add("S1 记录编辑日志失败：" + Describe(ex));
+                return FailWithoutRollback("S1", layer, h0, h1, issues, trace, "EditS1");
+            }
+
             // ── S2..S5（任一步失败 → 回滚）──
             string step = "S2";
             PlanetLayerPrepared? prepared = null;
@@ -296,6 +309,10 @@ namespace PioneerFramework.Tiles
                     return FailAndRollback(layer, snapshot, prepared, "S5", h0, h1, issues, trace,
                         plan, referenceLog, migrators, participants, context);
                 }
+                // 持久化（P4b）：把本步追加进该层的编辑日志（此时旧对象仍扣在快照里 ⇒ 抛异常还能回滚）。
+                // 纯数据批次（UpdateTile，stepRecord==null）不改几何 → 不追加步骤；回滚/失败路径不会走到这里。
+                PlanetLayerTilesPersistence.RecordCommit(layer, stepRecord, remap.OldCount, draft.State.CellCount,
+                    draft.State.GeometryHash(), h5, draft.State.AverageTileSize);
                 PlanetLayerWriter.ReleaseOld(snapshot);
                 trace.Add(Step("S5", layer, true, h5, "收尾 旧对象已释放" + (structural ? "；引用已迁移" : string.Empty)));
                 return new PlanetTileEditResult(true, "S5", h0, h1, h5, "已提交（H0→H1 一致）", Array.Empty<string>(), trace, remap);

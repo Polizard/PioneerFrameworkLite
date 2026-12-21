@@ -175,6 +175,127 @@ namespace PioneerFramework.Tiles
             PlanetLayerReflection.FillerField.SetValue(layer, filler);
         }
 
+        /// <summary>
+        /// 读档重放安装（P4b，在 <c>ExposeBody</c> 前缀里调用——此时原版 <c>InitializeLayer()</c> 刚把**基线**几何建好、
+        /// <c>tiles</c> 列表还是空的）：把重放得到的最终几何**直接装进层**（反射写 5 个字段），
+        /// 随后按最终 <c>TilesCount</c> 新建并装上 <c>FastTileFinder</c> / <c>WorldPathing</c> / <c>WorldFloodFiller</c>；
+        /// **不碰 tiles 列表**（接下来的原版 <c>RawDataToTiles</c> 会按最终 TilesCount 造 tiles）。
+        /// 释放基线旧 NativeArray ×4 与基线旧 finder/pather。WorldDrawLayers 保持 InitializeLayer 建的那批（只置脏）。
+        /// 数组全部分配成功后才写字段；分配失败先释放新建的局部数组再抛。
+        /// </summary>
+        internal static void InstallReplayGeometry(PlanetLayer layer, PlanetLayerState finalState)
+        {
+            if (layer == null)
+            {
+                throw new ArgumentNullException(nameof(layer));
+            }
+            if (finalState == null)
+            {
+                throw new ArgumentNullException(nameof(finalState));
+            }
+            int count = finalState.CellCount;
+            NativeArray<Vector3> oldVerts = (NativeArray<Vector3>)(PlanetLayerReflection.VertsField.GetValue(layer) ?? default(NativeArray<Vector3>));
+            NativeArray<int> oldVertexOffsets = (NativeArray<int>)(PlanetLayerReflection.VertexOffsetsField.GetValue(layer) ?? default(NativeArray<int>));
+            NativeArray<int> oldNeighborOffsets = (NativeArray<int>)(PlanetLayerReflection.NeighborOffsetsField.GetValue(layer) ?? default(NativeArray<int>));
+            NativeArray<PlanetTile> oldNeighborValues = (NativeArray<PlanetTile>)(PlanetLayerReflection.NeighborValuesField.GetValue(layer) ?? default(NativeArray<PlanetTile>));
+            FastTileFinder? oldFinder = PlanetLayerReflection.FinderField.GetValue(layer) as FastTileFinder;
+            WorldPathing? oldPather = PlanetLayerReflection.PatherField.GetValue(layer) as WorldPathing;
+
+            NativeArray<Vector3> verts = default;
+            NativeArray<int> vertexOffsets = default;
+            NativeArray<int> neighborOffsets = default;
+            NativeArray<PlanetTile> neighborValues = default;
+            FastTileFinder? finder = null;
+            WorldPathing? pather = null;
+            try
+            {
+                verts = new NativeArray<Vector3>(finalState.Vertices.Count, Allocator.Persistent);
+                for (int i = 0; i < finalState.Vertices.Count; i++)
+                {
+                    TileVec3 point = finalState.Vertices[i];
+                    verts[i] = new Vector3(point.X, point.Y, point.Z);
+                }
+                vertexOffsets = new NativeArray<int>(count, Allocator.Persistent);
+                neighborOffsets = new NativeArray<int>(count, Allocator.Persistent);
+                for (int i = 0; i < count; i++)
+                {
+                    vertexOffsets[i] = finalState.VertexOffsets[i];
+                    neighborOffsets[i] = finalState.NeighborOffsets[i];
+                }
+                neighborValues = new NativeArray<PlanetTile>(finalState.Neighbors.Count, Allocator.Persistent);
+                for (int i = 0; i < finalState.Neighbors.Count; i++)
+                {
+                    neighborValues[i] = new PlanetTile(finalState.Neighbors[i].TileId, layer);
+                }
+                PlanetLayerReflection.VertsField.SetValue(layer, verts);
+                PlanetLayerReflection.VertexOffsetsField.SetValue(layer, vertexOffsets);
+                PlanetLayerReflection.NeighborOffsetsField.SetValue(layer, neighborOffsets);
+                PlanetLayerReflection.NeighborValuesField.SetValue(layer, neighborValues);
+                PlanetLayerReflection.AverageTileSizeField.SetValue(layer, finalState.AverageTileSize);
+                verts = default;
+                vertexOffsets = default;
+                neighborOffsets = default;
+                neighborValues = default;
+                // 新 finder/pather/filler 按 layer.TilesCount（= 最终 neighborOffsets 长度）定容，必须在数组换好之后构造。
+                finder = new FastTileFinder(layer);
+                finder.DirtyCache();
+                pather = new WorldPathing(layer);
+                WorldFloodFiller filler = new WorldFloodFiller(layer);
+                PlanetLayerReflection.FinderField.SetValue(layer, finder);
+                PlanetLayerReflection.PatherField.SetValue(layer, pather);
+                PlanetLayerReflection.FillerField.SetValue(layer, filler);
+                finder = null;
+                pather = null;
+            }
+            finally
+            {
+                if (verts.IsCreated)
+                {
+                    verts.Dispose();
+                }
+                if (vertexOffsets.IsCreated)
+                {
+                    vertexOffsets.Dispose();
+                }
+                if (neighborOffsets.IsCreated)
+                {
+                    neighborOffsets.Dispose();
+                }
+                if (neighborValues.IsCreated)
+                {
+                    neighborValues.Dispose();
+                }
+                if (finder != null)
+                {
+                    finder.Dispose();
+                }
+                if (pather != null)
+                {
+                    pather.Dispose();
+                }
+            }
+            // 释放基线旧 NativeArray 与基线旧 finder/pather（新对象已装上）。
+            if (oldVerts.IsCreated)
+            {
+                oldVerts.Dispose();
+            }
+            if (oldVertexOffsets.IsCreated)
+            {
+                oldVertexOffsets.Dispose();
+            }
+            if (oldNeighborOffsets.IsCreated)
+            {
+                oldNeighborOffsets.Dispose();
+            }
+            if (oldNeighborValues.IsCreated)
+            {
+                oldNeighborValues.Dispose();
+            }
+            oldFinder?.Dispose();
+            oldPather?.Dispose();
+            layer.SetAllLayersDirty();
+        }
+
         /// <summary>回滚 R1：把快照扣住的旧对象原样换回层（旧 NativeArray 原对象、旧 tiles 顺序、旧 averageTileSize、旧 finder/pather/filler）。</summary>
         internal static void RestoreLayer(PlanetLayer layer, PlanetLayerSnapshot snapshot)
         {

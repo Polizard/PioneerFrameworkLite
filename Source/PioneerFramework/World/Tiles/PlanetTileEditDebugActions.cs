@@ -1271,5 +1271,351 @@ namespace PioneerFramework.Tiles
         {
             FakeMigrator.Run(false, false, raiseIssue: true);
         }
+
+        // ════════════════ P4b：持久化 / 读档重放 / 读档后再编辑（沙盒用）════════════════
+
+        private static string NeighborDigest(PlanetLayer layer)
+        {
+            ulong hash = 14695981039346656037UL;
+            List<PlanetTile> buffer = new List<PlanetTile>();
+            int count = layer.TilesCount;
+            for (int i = 0; i < count; i++)
+            {
+                buffer.Clear();
+                layer.GetTileNeighbors(new PlanetTile(i, layer), buffer);
+                DigestInt(ref hash, i);
+                DigestInt(ref hash, buffer.Count);
+                for (int k = 0; k < buffer.Count; k++)
+                {
+                    DigestInt(ref hash, buffer[k].tileId);
+                }
+            }
+            return hash.ToString("x16", CultureInfo.InvariantCulture);
+        }
+
+        private static void DigestInt(ref ulong hash, int value)
+        {
+            uint u = unchecked((uint)value);
+            for (int b = 0; b < 4; b++)
+            {
+                hash ^= (byte)(u >> (8 * b));
+                hash *= 1099511628211UL;
+            }
+        }
+
+        private static void LogP4bDigest(string label, PlanetLayer layer)
+        {
+            StringBuilder sb = new StringBuilder(Tag + label + " layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture) + " ");
+            try
+            {
+                PlanetLayerState state = PlanetLayerSnapshot.ReadState(layer);
+                float avg = (float)PlanetLayerReflection.AverageTileSizeField.GetValue(layer);
+                sb.Append("StateHash=").Append(state.StateHash())
+                  .Append(" GeometryHash=").Append(state.GeometryHash())
+                  .Append(" avgBits=").Append(BitConverter.SingleToInt32Bits(avg).ToString("X8", CultureInfo.InvariantCulture))
+                  .Append(" 邻居摘要=").Append(NeighborDigest(layer))
+                  .Append(" 已编辑=").Append(PlanetLayerTilesPersistence.IsEdited(layer) ? "是" : "否")
+                  .Append(" 日志步数=").Append(PlanetLayerTilesPersistence.StepCount(layer).ToString(CultureInfo.InvariantCulture))
+                  .Append(" 基线格数=").Append(PlanetLayerTilesPersistence.BaseCountOf(layer).ToString(CultureInfo.InvariantCulture))
+                  .Append(' ');
+            }
+            catch (Exception ex)
+            {
+                sb.Append("读状态失败=").Append(ex.GetType().Name).Append(':').Append(ex.Message).Append(' ');
+            }
+            sb.Append(DescribeLayer(layer));
+            int n = layer.TilesCount;
+            sb.Append(" 样本#0=[").Append(n > 0 ? NeighborList(layer, 0) : string.Empty)
+              .Append("] #1=[").Append(n > 1 ? NeighborList(layer, 1) : string.Empty)
+              .Append("] #").Append((n - 1).ToString(CultureInfo.InvariantCulture)).Append("=[").Append(n > 0 ? NeighborList(layer, n - 1) : string.Empty).Append(']');
+            List<WorldObject> objects = Find.WorldObjects.AllWorldObjectsOnLayer(layer);
+            sb.Append(" 本层对象=").Append(objects.Count.ToString(CultureInfo.InvariantCulture)).Append('[');
+            for (int i = 0; i < objects.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(',');
+                }
+                WorldObject obj = objects[i];
+                if (obj == null)
+                {
+                    sb.Append("null");
+                    continue;
+                }
+                sb.Append(obj.GetType().Name).Append('#').Append(obj.ID.ToString(CultureInfo.InvariantCulture)).Append('@').Append(obj.Tile.tileId.ToString(CultureInfo.InvariantCulture));
+            }
+            sb.Append(']');
+            Log.Message(sb.ToString());
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4b·核对层·最小SurfaceLayer", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void P4bCheckLayer()
+        {
+            PlanetLayer? layer = SmallestSurfaceLayer();
+            if (layer == null)
+            {
+                Log.Warning(Tag + "P4b·核对：找不到目标 SurfaceLayer");
+                return;
+            }
+            LogP4bDigest("P4b·核对", layer);
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4b·核对全部SurfaceLayer", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void P4bCheckAllLayers()
+        {
+            if (Find.WorldGrid == null)
+            {
+                return;
+            }
+            foreach (KeyValuePair<int, PlanetLayer> pair in Find.WorldGrid.PlanetLayers)
+            {
+                PlanetLayer layer = pair.Value;
+                if (layer is SurfaceLayer && layer.Tiles.Count > 0)
+                {
+                    LogP4bDigest("P4b·核对", layer);
+                }
+            }
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4b·跨多次Apply编辑·最小SurfaceLayer", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void P4bEditSequence()
+        {
+            PlanetLayer? layer = SmallestSurfaceLayer();
+            if (layer == null)
+            {
+                Log.Warning(Tag + "P4b·编辑序列：找不到目标 SurfaceLayer");
+                return;
+            }
+            LogP4bDigest("P4b·初始", layer);
+            ReshapeOneTile();  // E1 改形（反向绕序；格数不变）
+            AddOneTile();      // E2 追加 1 格（删 1 格 + 贴 2 块四边形；净 +1）
+            DeleteOneTile();   // E3 删除 1 个干净格（交换删除；-1）
+            // E4 末格带测试对象：删另一个干净格 → 对象随末格搬到新 id（-1）；对象保留供存读档核对
+            PlanetLayerSnapshot snap;
+            try
+            {
+                snap = PlanetLayerSnapshot.Capture(layer);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "P4b·E4 捕获失败：" + ex);
+                LogP4bDigest("P4b·编辑后", layer);
+                return;
+            }
+            int oldCount = snap.CellCount;
+            int lastId = oldCount - 1;
+            int donor = PickCleanCellId(snap, layer, oldCount / 3);
+            if (donor == lastId)
+            {
+                donor = PickCleanCellId(snap, layer, oldCount / 3 + 1);
+            }
+            if (oldCount < 3 || donor < 0 || donor == lastId)
+            {
+                Log.Warning(Tag + "P4b·E4：找不到合适的被删格（干净且非末格）");
+                LogP4bDigest("P4b·编辑后", layer);
+                return;
+            }
+            string error;
+            WorldObject? obj = PlaceTestObject(layer, lastId, out error);
+            if (obj == null)
+            {
+                Log.Warning(Tag + "P4b·E4：放测试对象失败：" + error);
+                LogP4bDigest("P4b·编辑后", layer);
+                return;
+            }
+            PlanetTileBatch batch = new PlanetTileBatch(snap.State, 1.0);
+            batch.RemoveTile(batch.HandleFor(donor));
+            PlanetTileEditResult result;
+            Stopwatch watch = Stopwatch.StartNew();
+            try
+            {
+                result = PlanetLayerEditService.Apply(layer, batch);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "P4b·E4 抛异常：" + ex);
+                RemoveTestObject(obj);
+                LogP4bDigest("P4b·编辑后", layer);
+                return;
+            }
+            watch.Stop();
+            LogResult("P4b·E4末格对象随搬", layer, result, watch.Elapsed.TotalMilliseconds);
+            if (!result.Success || result.Remap == null)
+            {
+                RemoveTestObject(obj);
+                LogP4bDigest("P4b·编辑后", layer);
+                return;
+            }
+            int expectedNew = result.Remap.MapOld(lastId);
+            Log.Message(Tag + "P4b·E4验收 layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture)
+                + " 删#" + donor.ToString(CultureInfo.InvariantCulture) + " 末格#" + lastId.ToString(CultureInfo.InvariantCulture)
+                + "→新#" + expectedNew.ToString(CultureInfo.InvariantCulture)
+                + " 对象=" + obj.GetType().Name + "#" + obj.ID.ToString(CultureInfo.InvariantCulture)
+                + " 现Tile=" + obj.Tile.tileId.ToString(CultureInfo.InvariantCulture)
+                + " 一致=" + (obj.Tile.tileId == expectedNew) + "（对象保留，供存读档核对）");
+            LogP4bDigest("P4b·编辑后", layer);
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4b·再编辑一次·最小SurfaceLayer", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void P4bEditAgain()
+        {
+            PlanetLayer? layer = SmallestSurfaceLayer();
+            if (layer == null)
+            {
+                Log.Warning(Tag + "P4b·再编辑：找不到目标 SurfaceLayer");
+                return;
+            }
+            LogP4bDigest("P4b·再编辑前", layer);
+            DeleteOneTile();
+            LogP4bDigest("P4b·再编辑后", layer);
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4b·失败不计入日志·最小SurfaceLayer", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void P4bFailedEditDoesNotLog()
+        {
+            PlanetLayer? layer = SmallestSurfaceLayer();
+            if (layer == null)
+            {
+                Log.Warning(Tag + "P4b·失败不计入日志：找不到目标 SurfaceLayer");
+                return;
+            }
+            int stepsBefore = PlanetLayerTilesPersistence.StepCount(layer);
+            string hashBefore = PlanetLayerSnapshot.ReadState(layer).StateHash();
+            // ① PRE 拒绝：被删格上放测试对象
+            PlanetLayerSnapshot snap;
+            try
+            {
+                snap = PlanetLayerSnapshot.Capture(layer);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "P4b·失败用例 捕获失败：" + ex);
+                return;
+            }
+            int target = PickCleanCellId(snap, layer, snap.CellCount / 2);
+            string error = string.Empty;
+            WorldObject? obj = target >= 0 ? PlaceTestObject(layer, target, out error) : null;
+            if (obj != null)
+            {
+                try
+                {
+                    PlanetTileBatch batch = new PlanetTileBatch(snap.State, 1.0);
+                    batch.RemoveTile(batch.HandleFor(target));
+                    PlanetTileEditResult r = PlanetLayerEditService.Apply(layer, batch);
+                    Log.Message(Tag + "P4b·PRE拒绝后 layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture)
+                        + " 结果=" + (r.Success ? "成功(意外！)" : "失败(预期)") + " step=" + r.FinalStep
+                        + " 日志步数=" + PlanetLayerTilesPersistence.StepCount(layer).ToString(CultureInfo.InvariantCulture)
+                        + "(前=" + stepsBefore.ToString(CultureInfo.InvariantCulture) + ")"
+                        + " 层hash==前=" + (PlanetLayerSnapshot.ReadState(layer).StateHash() == hashBefore));
+                }
+                finally
+                {
+                    RemoveTestObject(obj);
+                }
+            }
+            else
+            {
+                Log.Warning(Tag + "P4b·失败用例：放测试对象失败：" + error);
+            }
+            // ② 故障注入 S4：已迁移后失败 → 回滚，日志不追加
+            PlanetLayerSnapshot snap2;
+            try
+            {
+                snap2 = PlanetLayerSnapshot.Capture(layer);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag + "P4b·故障用例 捕获失败：" + ex);
+                return;
+            }
+            int target2 = PickCleanCellId(snap2, layer, snap2.CellCount / 3);
+            if (target2 >= 0)
+            {
+                PlanetTileBatch batch2 = new PlanetTileBatch(snap2.State, 1.0);
+                batch2.RemoveTile(batch2.HandleFor(target2));
+                PlanetTileFaultInjection.Arm(PlanetTileFaultPoint.S4Refresh);
+                PlanetTileEditResult r2;
+                try
+                {
+                    r2 = PlanetLayerEditService.Apply(layer, batch2);
+                }
+                catch (Exception ex)
+                {
+                    PlanetTileFaultInjection.Clear();
+                    Log.Error(Tag + "P4b·故障用例 抛异常：" + ex);
+                    return;
+                }
+                PlanetTileFaultInjection.Clear();
+                Log.Message(Tag + "P4b·S4故障回滚后 layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture)
+                    + " 结果=" + (r2.Success ? "成功(意外！)" : "失败(预期)") + " step=" + r2.FinalStep
+                    + " 日志步数=" + PlanetLayerTilesPersistence.StepCount(layer).ToString(CultureInfo.InvariantCulture)
+                    + "(前=" + stepsBefore.ToString(CultureInfo.InvariantCulture) + ")"
+                    + " 层hash==前=" + (PlanetLayerSnapshot.ReadState(layer).StateHash() == hashBefore)
+                    + " " + DescribeLayer(layer));
+            }
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4b·清理测试对象·最小SurfaceLayer", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void P4bRemoveTestObjects()
+        {
+            PlanetLayer? layer = SmallestSurfaceLayer();
+            if (layer == null)
+            {
+                return;
+            }
+            WorldObjectDef? def = PickTestObjectDef();
+            if (def == null)
+            {
+                return;
+            }
+            List<WorldObject> objects = Find.WorldObjects.AllWorldObjectsOnLayer(layer);
+            List<WorldObject> toRemove = new List<WorldObject>();
+            for (int i = 0; i < objects.Count; i++)
+            {
+                if (objects[i] != null && ReferenceEquals(objects[i].def, def))
+                {
+                    toRemove.Add(objects[i]);
+                }
+            }
+            for (int i = 0; i < toRemove.Count; i++)
+            {
+                RemoveTestObject(toRemove[i]);
+            }
+            Log.Message(Tag + "P4b·清理测试对象 layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture) + " 移除=" + toRemove.Count.ToString(CultureInfo.InvariantCulture));
+        }
+
+        [LudeonTK.DebugAction("PFL", "瓦片 P4b·往返镜像自检·全部层", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
+        private static void P4bRoundTripMirrorSelfCheck()
+        {
+            if (Find.WorldGrid == null)
+            {
+                return;
+            }
+            foreach (KeyValuePair<int, PlanetLayer> pair in Find.WorldGrid.PlanetLayers)
+            {
+                PlanetLayer layer = pair.Value;
+                if (!(layer is SurfaceLayer) || layer.Tiles.Count == 0)
+                {
+                    continue;
+                }
+                try
+                {
+                    PlanetLayerState live = PlanetLayerSnapshot.ReadState(layer);
+                    PlanetLayerState predicted = PlanetTileRoundTrip.PredictReloadedState(live);
+                    PlanetLayerState predicted2 = PlanetTileRoundTrip.PredictReloadedState(predicted);
+                    Log.Message(Tag + "P4b·往返镜像 layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture)
+                        + " type=" + layer.GetType().Name + " TilesCount=" + live.CellCount.ToString(CultureInfo.InvariantCulture)
+                        + " actualState=" + live.StateHash() + " predictedState=" + predicted.StateHash()
+                        + " 一致=" + (live.StateHash() == predicted.StateHash())
+                        + " geom一致=" + (live.GeometryHash() == predicted.GeometryHash())
+                        + " predicted不动点=" + (predicted.StateHash() == predicted2.StateHash())
+                        + " 已编辑=" + (PlanetLayerTilesPersistence.IsEdited(layer) ? "是" : "否"));
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(Tag + "P4b·往返镜像 layer=#" + layer.LayerID.ToString(CultureInfo.InvariantCulture) + " 失败：" + ex.GetType().Name + ": " + ex.Message);
+                }
+            }
+        }
     }
 }

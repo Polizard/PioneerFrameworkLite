@@ -11,38 +11,26 @@ using Verse;
 namespace PioneerFramework.Tiles
 {
     /// <summary>
-    /// 同层瓦片增删（World/Tiles 子系统）的持久化接点。
+    /// 同层瓦片增删（World/Tiles 子系统）的持久化接点（P4b；替换 P0 的只读探针）。
     ///
-    /// P0 阶段**只装探针**：在 <c>PlanetLayer.ExposeData</c> 与 <c>PlanetLayer.ExposeBody</c> 上各挂
-    /// 一个前缀 + 一个后缀，只读/只打日志，不改任何层状态。要回答计划 §七/§十 的两个问题：
-    ///   1. LoadingVars 的 <c>ExposeData</c> 前缀能否用 <c>Scribe_Values.Look</c> **先读到**
-    ///      "追加在层节点末尾"的子字段（在原版读 def / layerId 之前）；读的那一刻 def / layerId 是否可用。
-    ///   2. <c>ExposeBody</c>（PlanetLayer 的 internal virtual，SurfaceLayer 重写里第一句是
-    ///      <c>base.ExposeBody()</c>）的前缀/后缀，能否插在 <c>tileBiome</c> 与 SurfaceLayer
-    ///      各数组被读之前——用"读前是 null、读后非 null"的字段状态证明先后。
-    ///
-    /// 写模式（Saving）时在**层节点末尾**追加探针字段 <see cref="ProbeField"/>（值恒为 <see cref="ProbeValue"/>），
-    /// 供下一次读档验证问题 1。探针字段只是验证手段；正式持久化（编辑日志）属 P4，本轮不做。
-    /// 安装方式：[StaticConstructorOnStartup]，游戏启动即装（默认安装）。
-    /// 日志前缀：<c>[PFL Tiles/P0]</c>。
+    /// 挂点（均默认安装，[StaticConstructorOnStartup]）：
+    /// <list type="bullet">
+    /// <item><c>PlanetLayer.ExposeData</c> 前缀（Priority.First）：读档 LoadingVars 时最先用 <c>Scribe_Values.Look</c>
+    /// 按名读追加字段 <c>pflLayerTiles</c>（此刻 def/layerId 尚不可用 ⇒ pending 以 **PlanetLayer 实例**为键）；
+    /// 没有该字段（旧档 / 未编辑层）→ 什么都不做。</item>
+    /// <item><c>PlanetLayer.ExposeBody</c> 前缀（Priority.First，在原版读 tileBiome 与 SurfaceLayer 16 数组之前）：
+    /// 有 pending → 在刚由原版 <c>InitializeLayer()</c> 建好的基线几何上重放编辑日志并直接把最终几何装进层。</item>
+    /// <item><c>PlanetLayer.ExposeData</c> 后缀（Priority.Last）：Saving 时**仅对已编辑的层**在层节点末尾追加
+    /// <c>pflLayerTiles</c>（未编辑层一个字段都不写）；LoadingVars 结束时用真实层重算 GeometryHash/StateHash 与存档值比对。</item>
+    /// <item><c>World.FinalizeInit(bool)</c> 后缀：清空扩展点注册表 + 清理旧世界残留 + WorldPathGrid/WorldReachability 数组长度安全网。</item>
+    /// </list>
+    /// 业务逻辑都在 <see cref="PlanetLayerTilesPersistence"/>；本类只做 Harmony 转发（并保留一个只读调试动作"层概况"）。
     /// </summary>
     [StaticConstructorOnStartup]
     internal static class PlanetLayerEditHooks
     {
-        /// <summary>探针字段名（追加在层节点末尾；老档没有它就是"没读到"）。</summary>
-        internal const string ProbeField = "pflTilesProbe";
-
-        /// <summary>探针字段的值（固定字符串，便于在存档里 grep 与在日志里比对）。</summary>
-        internal const string ProbeValue = "p0";
-
         private const string HarmonyId = "PioneerFrameworkLite.Tiles";
-        private const string LogPrefix = "[PFL Tiles/P0] ";
-
-        /// <summary>PlanetLayer.tileBiome（private byte[]）——读前 null、读后非 null 的证据字段。</summary>
-        private static readonly FieldInfo? TileBiomeField = AccessTools.Field(typeof(PlanetLayer), "tileBiome");
-
-        /// <summary>SurfaceLayer 自己声明的 byte[] 字段（16 个存档缓冲）——用来数"读前有几个非空"。</summary>
-        private static readonly FieldInfo[] SurfaceByteArrayFields = CollectSurfaceByteArrayFields();
+        private const string LogPrefix = "[lmilk] 瓦片编辑 ";
 
         static PlanetLayerEditHooks()
         {
@@ -51,40 +39,27 @@ namespace PioneerFramework.Tiles
                 ?? throw new MissingMethodException(typeof(PlanetLayer).FullName, nameof(PlanetLayer.ExposeData));
             MethodInfo exposeBody = AccessTools.Method(typeof(PlanetLayer), "ExposeBody")
                 ?? throw new MissingMethodException(typeof(PlanetLayer).FullName, "ExposeBody");
-            // 前缀 Priority.First：保证在别的 ExposeData 前缀（例如人工表面读存档头）之前跑；
-            // 后缀 Priority.Last：保证在原版写完/读完之后跑（追加字段落在层节点末尾）。
+            // 前缀 Priority.First：保证在别的 ExposeData 前缀之前跑；后缀 Priority.Last：保证在原版写完/读完之后跑
+            // （追加字段落在层节点末尾；读档终检在 RawDataToTiles 之后）。
             harmony.Patch(exposeData,
                 prefix: new HarmonyMethod(typeof(PlanetLayerEditHooks), nameof(ExposeDataPrefix)) { priority = Priority.First },
                 postfix: new HarmonyMethod(typeof(PlanetLayerEditHooks), nameof(ExposeDataPostfix)) { priority = Priority.Last });
             harmony.Patch(exposeBody,
-                prefix: new HarmonyMethod(typeof(PlanetLayerEditHooks), nameof(ExposeBodyPrefix)) { priority = Priority.First },
-                postfix: new HarmonyMethod(typeof(PlanetLayerEditHooks), nameof(ExposeBodyPostfix)) { priority = Priority.Last });
-            // 世界换新/读档完成（World.FinalizeInit）后清空扩展点注册表：迁移器/参与者可能持有旧世界的对象。
+                prefix: new HarmonyMethod(typeof(PlanetLayerEditHooks), nameof(ExposeBodyPrefix)) { priority = Priority.First });
+            // 世界换新/读档完成（World.FinalizeInit）后清空扩展点注册表并做持久化收尾。
             MethodInfo worldFinalize = AccessTools.Method(typeof(World), nameof(World.FinalizeInit), new[] { typeof(bool) })
                 ?? throw new MissingMethodException(typeof(World).FullName, nameof(World.FinalizeInit));
             harmony.Patch(worldFinalize, postfix: new HarmonyMethod(typeof(PlanetLayerEditHooks), nameof(WorldFinalizeInitPostfix)));
+            Log.Message(LogPrefix + "持久化钩子已安装（已编辑层保存追加字段 " + PlanetLayerTilesPersistence.FieldName + "；未编辑层/旧档不写不读，走原版）");
         }
 
-        /// <summary>清空 <see cref="PlanetTileEditExtensions"/> 的迁移器/参与者注册（静态注册表；见 §19 生命周期说明）。</summary>
         private static void WorldFinalizeInitPostfix()
         {
             PlanetTileEditExtensions.Reset();
+            PlanetLayerTilesPersistence.OnWorldFinalizeInit();
         }
 
-        private static FieldInfo[] CollectSurfaceByteArrayFields()
-        {
-            List<FieldInfo> list = new List<FieldInfo>();
-            foreach (FieldInfo field in typeof(SurfaceLayer).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-            {
-                if (field.FieldType == typeof(byte[]))
-                {
-                    list.Add(field);
-                }
-            }
-            return list.ToArray();
-        }
-
-        // ── ExposeData：问题 1 ─────────────────────────────────────────────
+        // ── ExposeData ──
 
         [HarmonyPriority(Priority.First)]
         private static void ExposeDataPrefix(PlanetLayer __instance)
@@ -93,15 +68,9 @@ namespace PioneerFramework.Tiles
             {
                 return;
             }
-            string probe = string.Empty;
-            Scribe_Values.Look(ref probe, ProbeField, string.Empty);
-            Log.Message(LogPrefix + "ExposeData 前缀 mode=" + Scribe.mode
-                        + " type=" + __instance.GetType().Name
-                        + " 读回" + ProbeField + "=[" + probe + "]"
-                        + "（空串=没有这个子节点/没读到）"
-                        + " 此刻 def=" + (__instance.Def?.defName ?? "null")
-                        + " layerId=" + __instance.LayerID.ToString(CultureInfo.InvariantCulture)
-                        + " TilesCount=" + __instance.TilesCount.ToString(CultureInfo.InvariantCulture));
+            string payload = string.Empty;
+            Scribe_Values.Look(ref payload, PlanetLayerTilesPersistence.FieldName, string.Empty);
+            PlanetLayerTilesPersistence.OnExposeDataPrefix(__instance, payload);
         }
 
         [HarmonyPriority(Priority.Last)]
@@ -109,24 +78,22 @@ namespace PioneerFramework.Tiles
         {
             if (Scribe.mode == LoadSaveMode.Saving)
             {
-                string probe = ProbeValue;
-                Scribe_Values.Look(ref probe, ProbeField, string.Empty);
-                Log.Message(LogPrefix + "ExposeData 后缀(Saving) type=" + __instance.GetType().Name
-                            + " def=" + (__instance.Def?.defName ?? "null")
-                            + " 已追加 " + ProbeField + "=[" + ProbeValue + "] 到层节点末尾");
+                string payload = PlanetLayerTilesPersistence.BuildPayloadForSaving(__instance);
+                if (payload.Length == 0)
+                {
+                    return; // 未编辑层：一个字段都不写（原版 XML 保持原样）
+                }
+                string value = payload;
+                Scribe_Values.Look(ref value, PlanetLayerTilesPersistence.FieldName, string.Empty, forceSave: true);
                 return;
             }
             if (Scribe.mode == LoadSaveMode.LoadingVars)
             {
-                Log.Message(LogPrefix + "ExposeData 后缀(已读完) type=" + __instance.GetType().Name
-                            + " def=" + (__instance.Def?.defName ?? "null")
-                            + " layerId=" + __instance.LayerID.ToString(CultureInfo.InvariantCulture)
-                            + " TilesCount=" + __instance.TilesCount.ToString(CultureInfo.InvariantCulture)
-                            + " tiles=" + __instance.Tiles.Count.ToString(CultureInfo.InvariantCulture));
+                PlanetLayerTilesPersistence.OnExposeDataPostfix(__instance);
             }
         }
 
-        // ── ExposeBody：问题 2 ─────────────────────────────────────────────
+        // ── ExposeBody ──
 
         [HarmonyPriority(Priority.First)]
         private static void ExposeBodyPrefix(PlanetLayer __instance)
@@ -135,47 +102,11 @@ namespace PioneerFramework.Tiles
             {
                 return;
             }
-            Log.Message(LogPrefix + "ExposeBody 前缀(数组读取之前) type=" + __instance.GetType().Name + " " + DescribeArrays(__instance));
+            PlanetLayerTilesPersistence.OnExposeBodyPrefix(__instance);
         }
 
-        [HarmonyPriority(Priority.Last)]
-        private static void ExposeBodyPostfix(PlanetLayer __instance)
-        {
-            if (Scribe.mode != LoadSaveMode.LoadingVars)
-            {
-                return;
-            }
-            Log.Message(LogPrefix + "ExposeBody 后缀(base 已返回、本层后续读取之前) type=" + __instance.GetType().Name + " " + DescribeArrays(__instance));
-        }
+        // ── 调试动作：层概况（只读；开发者菜单手动触发，不在启动/存档时打印）──
 
-        /// <summary>tileBiome 与 SurfaceLayer 各 byte[] 缓冲的当前状态（null = 还没读）。</summary>
-        private static string DescribeArrays(PlanetLayer layer)
-        {
-            object? biome = TileBiomeField?.GetValue(layer);
-            int biomeLength = biome is byte[] bytes ? bytes.Length : -1;
-            int declared = 0;
-            int nonNull = 0;
-            if (layer is SurfaceLayer)
-            {
-                foreach (FieldInfo field in SurfaceByteArrayFields)
-                {
-                    declared++;
-                    if (field.GetValue(layer) is byte[] array && array.Length > 0)
-                    {
-                        nonNull++;
-                    }
-                }
-            }
-            return "tileBiome=" + (biome == null ? "null" : "len" + biomeLength.ToString(CultureInfo.InvariantCulture))
-                 + " Surface数组非空=" + nonNull.ToString(CultureInfo.InvariantCulture) + "/" + declared.ToString(CultureInfo.InvariantCulture);
-        }
-
-        // ── 层概况：实测 TilesCount 与 PlanetLayers ────────────────────────
-
-        /// <summary>
-        /// 调试动作（开发者模式 → PFL 菜单）：把所有 PlanetLayer 的类型/def/LayerID/TilesCount/数组长度
-        /// 打进一行日志（只读）。用来实测各层格数，并确认 PlanetLayers 这到底是什么集合。
-        /// </summary>
         [LudeonTK.DebugAction("PFL", "瓦片 P0·层概况", allowedGameStates = LudeonTK.AllowedGameStates.Playing)]
         private static void DebugLayersOverview()
         {
@@ -201,6 +132,8 @@ namespace PioneerFramework.Tiles
                   .Append(" nVals=").Append(layer.UnsafeTileIDToNeighbors_values.IsCreated ? layer.UnsafeTileIDToNeighbors_values.Length.ToString(CultureInfo.InvariantCulture) : "-1")
                   .Append(" radius=").Append(layer.Radius.ToString("F1", CultureInfo.InvariantCulture))
                   .Append(" root=").Append(layer.IsRootSurface ? "true" : "false")
+                  .Append(" 已编辑=").Append(PlanetLayerTilesPersistence.IsEdited(layer) ? "是" : "否")
+                  .Append(" 日志步数=").Append(PlanetLayerTilesPersistence.StepCount(layer).ToString(CultureInfo.InvariantCulture))
                   .Append("]");
             }
             sb.Append(" 共").Append(count.ToString(CultureInfo.InvariantCulture)).Append("层");
