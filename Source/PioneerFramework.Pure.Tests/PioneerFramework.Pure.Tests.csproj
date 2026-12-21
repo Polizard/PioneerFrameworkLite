@@ -47,6 +47,12 @@
     <Compile Include="..\PioneerFramework\Gameplay\SpaceAI\Core\*.cs" Link="SpaceAI\%(Filename)%(Extension)" />
     <Compile Include="..\PioneerFramework\World\RingWorld\Core\*.cs" Link="RingWorld\%(Filename)%(Extension)" />
     <Compile Include="..\PioneerFramework\World\Megastructures\Core\**\*.cs" Link="Megastructures\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- 同层瓦片真增删（2026-12-21，P1）：纯数据 + 纯逻辑（TileShape/TileCellState/PlanetLayerState/校验器/哈希/批量草稿）。
+         零 Verse/UnityEngine 引用，链进来用纯测试钉住：hash 稳定与逐字段敏感、-0/+0 同值、NaN 拒、异形与共享边邻接、remap 对拍、批量原子。 -->
+    <Compile Include="..\PioneerFramework\World\Tiles\*.cs" Link="Tiles\%(Filename)%(Extension)" Exclude="..\PioneerFramework\World\Tiles\PlanetLayerEditHooks.cs" />
+    <!-- 渲染核心（2026-11-27，R1）：队列带表 + 纯排序 —— 零引擎引用，链进来钉住
+         "带表严格递增 / 2500 分界 / 排序可传递 / 防抖桶内不换序 / 是一一排列"。 -->
+    <Compile Include="..\PioneerFramework\Rendering\Core\*.cs" Link="Rendering\%(Filename)%(Extension)" />
     <Compile Include="..\PioneerFramework\Gameplay\Launch\LaunchTransitPath.cs" Link="Pure\LaunchTransitPath.cs" />
     <Compile Include="..\PioneerFramework\Gameplay\Landing\LandingTransitPath.cs" Link="Pure\LandingTransitPath.cs" />
     <!-- 2026-12-08：P0-1 找落点纯核（BFS 环 / 环内 tileId 升序 / 谓词）——只 System，无 Verse。 -->
