@@ -266,7 +266,7 @@ namespace PioneerFramework.Combat
                     var part = parts[i];
                     if (part == null || part.noCollide) continue;
                     DVector3 half = part.boundsSizeShip * 0.5;
-                    DVector3 center = PartWorld.PartGroupLocalPos(entity, groupRot, part);
+                    DVector3 center = PartWorld.PartBoundsCenterGroupLocal(entity, groupRot, part);
                     bool partIdentity = PartGeometry.IsIdentityOrZero(part.rotationShip);
                     if (entityIdentity && partIdentity)
                     {

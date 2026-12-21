@@ -421,9 +421,10 @@ namespace PioneerFramework
         {
             PartGeometry.Axes(part.rotationShip, out var x, out var y, out var z);
             var size = part.boundsSizeShip * .5;
+            var center = PartGeometry.EnvelopeCenterLocal(part.positionShip, part.boundsCenterShip, part.rotationShip);
             for (int i = 0; i < corners.Length; i++)
             {
-                var point = part.positionShip + x * ((i & 1) == 0 ? -size.x : size.x)
+                var point = center + x * ((i & 1) == 0 ? -size.x : size.x)
                     + y * ((i & 2) == 0 ? -size.y : size.y) + z * ((i & 4) == 0 ? -size.z : size.z);
                 var screen = new Vector2((float)point.x, (float)-point.z);
                 if (!float.IsFinite(screen.x) || !float.IsFinite(screen.y)) return false;

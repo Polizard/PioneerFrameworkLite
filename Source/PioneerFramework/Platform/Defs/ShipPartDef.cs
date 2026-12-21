@@ -36,6 +36,13 @@ namespace PioneerFramework
         /// <summary>B3：形状预设（Box/Cylinder/Sphere）；只影响惯量/渲染/OBB，不影响质量口径。</summary>
         public InertiaTensor.Shape shape = InertiaTensor.Shape.Box;
 
+        /// <summary>
+        /// P0-2（2026-12-20）：可选气动零件数据引用（翼面/操纵面）。**无引用 = 无翼面**（合法缺席；
+        /// 机体盒仍由 part 物理盒承担）；有引用但解析不到 AeroPartDef ⇒ ConfigErrors 红，不当作无翼面。
+        /// 引用格式（XML）：`&lt;aeroRef&gt;PF_AeroPart_X&lt;/aeroRef&gt;`。
+        /// </summary>
+        public AeroPartDefReference? aeroRef;
+
         // ── §11.1 装甲（2026-10-22）：只影响伤害计算，**不参与质量/几何/命中** ──
         /// <summary>装甲材料（Def 引用；null = 无装甲）。XML 写 `<armorMaterial>PF_Armor_Steel</armorMaterial>`。</summary>
         public ArmorMaterialDef? armorMaterial;
@@ -75,5 +82,15 @@ namespace PioneerFramework
         /// 未写本元素 = 空表（旧目录条目零变化）。
         /// </summary>
         public List<PartComponentPreset> presets = new();
+
+        public override IEnumerable<string> ConfigErrors()
+        {
+            foreach (string error in base.ConfigErrors()) yield return error;
+            if (aeroRef == null) yield break;
+            if (string.IsNullOrWhiteSpace(aeroRef.defName))
+                yield return "aeroRef is configured but has no defName";
+            else if (aeroRef.Resolve() == null)
+                yield return $"aeroRef '{aeroRef.defName}' does not resolve to an AeroPartDef";
+        }
     }
 }

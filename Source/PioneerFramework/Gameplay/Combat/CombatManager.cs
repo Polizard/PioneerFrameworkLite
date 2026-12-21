@@ -2831,7 +2831,8 @@ namespace PioneerFramework.Combat
 
                     var partRot = PartGeometry.EffectiveRotation(part.rotationShip);
                     // 2026-11-29：盒中心 = 零件世界位（唯一收口）；姿态仍用"实体绝对姿态 × 件姿态"。
-                    var boxCenter = PartWorld.PartWorldPos(boxPos,
+                    // 2026-12-20：盒中心取物理包络中心（含 boundsCenterShip，地图件 y +2.5）。
+                    var boxCenter = PartWorld.PartBoundsCenterWorldPos(boxPos,
                         PartGeometry.EffectiveRotation(boxGroup.CurrentOrbit.rotation), entity, part);
                     var boxRot = entityRot * partRot;
 
@@ -3376,7 +3377,7 @@ namespace PioneerFramework.Combat
                         // 2026-11-29：爆炸判定落点 = 零件**世界位**（唯一收口）。
                         // 旧写法 `gpos + entity.Position + part.positionShip` 漏了组旋转与实体相对旋转
                         // ⇒ 旋转过的/多实体船会"炸空气"。
-                        DVector3 pw = PartWorld.PartWorldPos(gpos, groupRot, entity, part);
+                        DVector3 pw = PartWorld.PartBoundsCenterWorldPos(gpos, groupRot, entity, part);
                         double dist = (pw - center).magnitude;
                         if (dist > R) continue;
                         double dmg = D0 * (1.0 - dist / R);
@@ -3456,7 +3457,7 @@ namespace PioneerFramework.Combat
                     foreach (var part in entity.Parts)
                     {
                         if (part.isDestroyed) continue;
-                        if ((PartWorld.PartWorldPos(gpos, groupRot, entity, part) - center).magnitude <= R) { partInRange = true; break; }
+                        if ((PartWorld.PartBoundsCenterWorldPos(gpos, groupRot, entity, part) - center).magnitude <= R) { partInRange = true; break; }
                     }
                     if (partInRange) break;
                 }

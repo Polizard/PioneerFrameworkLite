@@ -172,7 +172,8 @@ namespace PioneerFramework
             }
 
             var half = new DVector3(hx, hy, hz);
-            var center = piece.Shift + part.positionShip;
+            var center = piece.Shift
+                + PartGeometry.EnvelopeCenterLocal(part.positionShip, part.boundsCenterShip, part.rotationShip);
             min = center - half;
             max = center + half;
         }

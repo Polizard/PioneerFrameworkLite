@@ -35,7 +35,7 @@ namespace PioneerFramework.Tests
             max = new DVector3(double.MinValue, double.MinValue, double.MinValue);
             foreach (var part in e.Parts)
             {
-                PartGeometry.WorldAabb(part.positionShip, part.boundsSizeShip,
+                PartGeometry.WorldAabb(part.positionShip, part.boundsCenterShip, part.boundsSizeShip,
                     e.Rotation, part.rotationShip, out DVector3 pMin, out DVector3 pMax);
                 min = DVector3.Min(min, pMin);
                 max = DVector3.Max(max, pMax);
@@ -52,6 +52,19 @@ namespace PioneerFramework.Tests
             Assert.Equal(rMax.x, max.x, 12);
             Assert.Equal(rMax.y, max.y, 12);
             Assert.Equal(rMax.z, max.z, 12);
+        }
+
+        [Fact]
+        public void CenterOffsetPart_MatchesPartLoop_AndFitsVoxelBand()
+        {
+            // 2026-12-20：地图件包络中心 +2.5 ⇒ 实体局部 AABB y∈[-1,6)，不是旧 50 m 的 [-25,25)。
+            var p = Part(1, new DVector3(0, 0, 0), new DVector3(60, 7, 40));
+            p.boundsCenterShip = new DVector3(0, 2.5, 0);
+            var e = Entity(p);
+            AssertMatch(e);
+            Assert.True(e.TryGetLocalBounds(out DVector3 min, out DVector3 max));
+            Assert.Equal(-1.0, min.y, 12);
+            Assert.Equal(6.0, max.y, 12);
         }
 
         [Fact]

@@ -226,6 +226,115 @@ namespace PioneerFramework
         }
 
         /// <summary>
+        /// B2b2（2026-12-20）：生成单 part 无 Map 翼面飞机（地球大气 5 km；aeroRef → 自动 T2；手动键飞行控制）。
+        /// 仅调试；离开场（不自动清场）。aeroDef/XML 未加载时明确失败。
+        /// </summary>
+        public static SpaceEntityGroup? SpawnAircraftDebug(bool freeFlight = false)
+        {
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null)
+            {
+                Log.Warning("[B2b2飞机] 不在太空场景（缺 SpaceGameComp）");
+                return null;
+            }
+            var shipDef = DefDatabase<ShipPartDef>.GetNamedSilentFail("PF_ShipPart_Aircraft_Debug");
+            if (shipDef?.aeroRef == null || shipDef.aeroRef.Resolve() == null)
+            {
+                Log.Error("[B2b2飞机] 气动 XML 未加载：PF_ShipPart_Aircraft_Debug / aeroRef / " +
+                    "PF_AeroPart_Aircraft_Debug / PF_Airfoil_Debug 至少一处缺失；不生成飞机。");
+                return null;
+            }
+            var celestialMgr = Current.Game.GetComponent<CelestialBodyManager>();
+            var earth = celestialMgr?.GetBodyById(EARTH_BODY_ID);
+            if (celestialMgr == null || earth == null)
+            {
+                Log.Warning("[B2b2飞机] 缺 CelestialBodyManager/地球，无法取大气高度");
+                return null;
+            }
+            double omega = GetSurfaceState.RotationOmega(celestialMgr, EARTH_BODY_ID);
+            double tick = TimeScaleManager.GetPhysicsTickSafe();
+            var (pos, velSurf) = SurfaceFrame.SurfaceState(earth.radius + 5000.0, 0.0, 0.0, omega, tick);
+            DVector3 up = pos.normalized;
+            DVector3 east = SurfaceFrame.SurfaceVelocity(pos, omega).normalized;
+            if (!(east.sqrMagnitude > 0.5) || !(up.sqrMagnitude > 0.5))
+            {
+                Log.Warning("[B2b2飞机] 地表姿态/东向速度退化，取消生成");
+                return null;
+            }
+            DQuaternion rotation = (DQuaternion)Quaternion.LookRotation((Vector3)east, (Vector3)up);
+            DVector3 velocity = velSurf + east * 50.0;
+
+            var group = CreateShipNoMap(spaceGame, Faction.OfPlayer?.loadID ?? 0, pos,
+                new DVector3(2, 2, 6), Quaternion.identity, "调试翼面飞机", velocity, 1200f);
+            if (group == null)
+            {
+                Log.Error("[B2b2飞机] CreateShipNoMap 失败");
+                return null;
+            }
+            group.CurrentOrbit.rotation = rotation;
+            // B6b：默认还是 B3d 测试组（引力掩码 + 保持，供验收）；freeFlight=true 才是完整飞行载具
+            // （真实重力、真实碰撞、无 B3d 保持、手动键/SAS/前向油门）。
+            group.exemptPlanetCollision = !freeFlight;
+            // B3c（2026-12-21）：测试机固定在 5 km 做气动/操纵面验证；不让它掉进地球
+            // （日志已证：掉到地心后 rho 被钳到海平面、|vAir|≈12.8 km/s、Mach 37.7，T2 必红）。
+            // B6b：完整飞行模式不设这个掩码。
+            if (!freeFlight && !group.SetGravityMask(new List<int> { EARTH_BODY_ID }))
+                Log.Warning("[B2b2飞机] 引力掩码设置失败（组已闩锁？）——测试机可能继续坠落");
+            SpaceEntity? entity = null;
+            foreach (int eid in group.GetEntityIds())
+            {
+                entity = spaceGame.GetEntityById(eid);
+                if (entity != null) break;
+            }
+            if (entity == null || entity.Parts.Count == 0)
+            {
+                Log.Error($"[B2b2飞机] G{group.GroupId} 无实体/part；跳过");
+                return null;
+            }
+            var part = entity.Parts[0];
+            part.defName = "PF_ShipPart_Aircraft_Debug";
+            part.boundsSizeShip = new DVector3(2, 2, 6);
+            part.NotifyGeometryChanged();
+            // B3a：调试机推进/燃料（数据在 ShipPartDef；这里挂组件并由既有聚合器合成网络）。
+            if (shipDef.exhaustVelocity > 0f && shipDef.massFlowRate > 0f)
+                part.AddComponent(new EngineComponentData
+                {
+                    exhaustVelocity = shipDef.exhaustVelocity,
+                    massFlowRate = shipDef.massFlowRate,
+                    // 引擎约定：thrustAxis 是喷口/排气方向，推力相反 ⇒ Back（-Z 排气）才是前向推力。
+                    thrustAxis = ThrustAxis.Back,
+                    propellantDefName = shipDef.propellantDefName,
+                });
+            if (shipDef.tankCapacityKg > 0f)
+            {
+                double initial = shipDef.tankInitialKg > 0f ? shipDef.tankInitialKg : shipDef.tankCapacityKg;
+                part.AddComponent(new PropellantTankComponentData
+                {
+                    propellantDefName = shipDef.propellantDefName,
+                    capacityKg = shipDef.tankCapacityKg,
+                    massKg = initial,
+                });
+            }
+            PartPropulsionBuilder.BuildForMapless(entity);
+            entity.InvalidateStats();
+            // B6g：HUD 首帧就读 useFlightControl；表仍由下一物理步 PrepareGroupAeroTables 正常建。
+            group.useFlightControl = true;
+            Log.Message($"[B2b2飞机] 已生成 G{group.GroupId} E{entity.EntityId}：地球 5 km、东向 50 m/s；" +
+                $"aeroRef={shipDef.aeroRef.defName}；hasPropulsion={entity.HasPropulsionData}；" +
+                (freeFlight
+                    ? "真实飞行模式（重力开、无保持、手动键/SAS/前向油门）。"
+                    : "下一物理步建 T2/操纵面表；手动键进入飞行控制。"));
+            Messages.Message(freeFlight
+                ? "单part小飞机已生成（真实飞行模式，重力开启）。在 PFView 选中它：手动键 = 飞行控制；按住前进 = 引擎；SAS 可切换。"
+                : "调试翼面飞机已生成（地球 5 km）。手动键 = 飞行控制通道；看日志 [B2b2飞机]。",
+                MessageTypeDefOf.TaskCompletion, false);
+            return group;
+        }
+
+        /// <summary>B6b：完整飞行模式的单 part 小飞机（真实重力、真实碰撞、无 B3d 保持）。</summary>
+        public static SpaceEntityGroup? SpawnAircraftFlightDemo() => SpawnAircraftDebug(freeFlight: true);
+
+        /// <summary>
         /// 创建无 Map 的纯物理航天器（linkedMapId=-1，单 part），用于船-船碰撞测试。
         /// 支持指定尺寸 / 姿态（验证旋转感知碰撞盒 GetAabbSystem）/ 初始速度。
         /// </summary>
@@ -1693,7 +1802,8 @@ namespace PioneerFramework
                 partId = 2,
                 defName = "PF_ShipPart_Cube",
                 positionShip = new DVector3(60, 0, 0),
-                boundsSizeShip = new DVector3(40, 50, 40),
+                boundsSizeShip = MapPartEnvelope.Size(40, 40),
+                boundsCenterShip = MapPartEnvelope.CenterOffset,
                 hp = 100f,
                 isIndestructible = true,
             };
@@ -2037,6 +2147,9 @@ namespace PioneerFramework
         {
             // 2026-12-11：物理动刀一键验收挂在这条既有每步钩子上（不新增后端调用点；空闲第一行返回）。
             PhysicsChangeAcceptanceRunner.Tick();
+            // P0-1 力矩闭环一键验收（2026-12-20）：同一每步钩子；空闲第一行返回。
+            AttitudeTorqueAcceptanceRunner.Tick();
+            AircraftAcceptanceRunner.Tick();
             // G-03：起飞上升段监视与一键验收（空闲第一行返回；不新增后端调用点）。
             TakeoffAscentMonitor.Tick();
             TakeoffAscentAcceptanceRunner.Tick();

@@ -18,6 +18,16 @@ public class SteeringRuntimeTests : IDisposable
         CurrentOrbit = new OrbitState { rotation = DQuaternion.identity }, maxAngularRate = .02f
     };
 
+    /// <summary>P0-1：转向命令现在只写控制目标；测试用快路径（能力内）把目标应用为当前 ω。</summary>
+    private static DVector3 ApplyFastPath(SpaceEntityGroup group)
+    {
+        Assert.True(group.controlTargetValid, "expected a control target");
+        DVector3 target = group.controlTargetOmega;
+        group.angularVelocity = target;
+        group.controlTargetValid = false;
+        return target;
+    }
+
     [Fact]
     public void RemappedInputPublishesOnlyItsActionAndRequiresReleaseAfterSuspension()
     {
@@ -52,6 +62,31 @@ public class SteeringRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void FlightControlManualInputSetsChannelsAndClearsP01Target()
+    {
+        var group = Group();
+        group.useFlightControl = true;
+        group.SetControlTargetOmega(new DVector3(0.1, 0, 0));
+        try
+        {
+            SteeringController.KeyPitchU = SteeringController.KeyRollL = SteeringController.KeyYawL = true;
+            SteeringController.ApplyManualRotation(group, .12);
+            Assert.False(group.controlTargetValid);
+            Assert.Equal(-1.0, group.flightControlCommand.x, 9);   // pitch（键 pitchUp 与 AngularCommand 同号）
+            Assert.Equal(1.0, group.flightControlCommand.y, 9);    // roll
+            Assert.Equal(-1.0, group.flightControlCommand.z, 9);   // yaw
+
+            SteeringController.KeyPitchU = SteeringController.KeyRollL = SteeringController.KeyYawL = false;
+            SteeringController.ApplyManualRotation(group, .12);
+            Assert.Equal(0.0, group.flightControlCommand.magnitude, 9);
+        }
+        finally
+        {
+            SteeringController.KeyPitchU = SteeringController.KeyRollL = SteeringController.KeyYawL = false;
+        }
+    }
+
+    [Fact]
     public void ManualTurnExitsSasAndAssistedReleaseStopsSpin()
     {
         var group = Group();
@@ -59,13 +94,16 @@ public class SteeringRuntimeTests : IDisposable
         SteeringController.KeyPitchU = true;
         SteeringController.ApplyManualRotation(group, .12);
         Assert.Equal(SasTargetKind.None, SteeringController.SasKind);
-        double initial = group.angularVelocity.magnitude;
+        DVector3 first = ApplyFastPath(group);
+        double initial = first.magnitude;
         SteeringController.KeyPitchU = false;
         SteeringController.ApplyManualRotation(group, .12);
-        Assert.Equal(initial / Math.E, group.angularVelocity.magnitude, 10);
+        DVector3 released = ApplyFastPath(group);
+        Assert.Equal(initial / Math.E, released.magnitude, 10);
         SteeringController.SasKind = SasTargetKind.Retrograde;
         double before = group.angularVelocity.magnitude;
         SteeringController.ApplyManualRotation(group, .12);
+        Assert.False(group.controlTargetValid);   // SAS 由 ApplySteering 的 AlignMainAxis 写目标，不由手动旋转写
         Assert.Equal(before, group.angularVelocity.magnitude);
     }
 
@@ -80,11 +118,13 @@ public class SteeringRuntimeTests : IDisposable
         var group = Group();
         SteeringController.KeyPitchU = true;
         SteeringController.ApplyManualRotation(group, .12);
-        Assert.True(group.angularVelocity.x > 0);
-        double initial = group.angularVelocity.x;
+        DVector3 first = ApplyFastPath(group);
+        Assert.True(first.x > 0);
+        double initial = first.x;
         SteeringController.KeyPitchU = false;
         SteeringController.ApplyManualRotation(group, .12);
-        Assert.Equal(initial, group.angularVelocity.x);
+        DVector3 released = ApplyFastPath(group);
+        Assert.Equal(initial, released.x);
     }
 
     [Fact]

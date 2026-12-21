@@ -57,6 +57,24 @@ namespace PioneerFramework
             return entity.Position + DVector3.Rotate(part.positionShip, entityLocal);
         }
 
+        /// <summary>物理包络中心在**实体局部**的位置（含 `boundsCenterShip` 偏移与件旋转）。</summary>
+        public static DVector3 PartBoundsCenterEntityLocal(SpacePart part)
+            => PartGeometry.EnvelopeCenterLocal(part.positionShip, part.boundsCenterShip, part.rotationShip);
+
+        /// <summary>物理包络中心在**组体系**的位置（米）：`entity.Position + R_el · (positionShip + R_part·偏移)`。
+        /// 偏移全 0 时与 <see cref="PartGroupLocalPos"/> 逐位一致。</summary>
+        public static DVector3 PartBoundsCenterGroupLocal(SpaceEntity entity, DQuaternion groupRotation, SpacePart part)
+        {
+            DQuaternion entityLocal = EntityLocalRotation(groupRotation, entity.Rotation);
+            return entity.Position + DVector3.Rotate(PartBoundsCenterEntityLocal(part), entityLocal);
+        }
+
+        /// <summary>物理包络中心的世界位：`groupPos + R_g · PartBoundsCenterGroupLocal`。</summary>
+        public static DVector3 PartBoundsCenterWorldPos(DVector3 groupPos, DQuaternion groupRotation,
+            SpaceEntity entity, SpacePart part)
+            => groupPos + DVector3.Rotate(PartBoundsCenterGroupLocal(entity, groupRotation, part),
+                PartGeometry.EffectiveRotation(groupRotation));
+
         /// <summary>零件在**组体系**的姿态：`R_el · R_p`（identity 时逐位返回 identity）。</summary>
         public static DQuaternion PartGroupLocalRotation(SpaceEntity entity, DQuaternion groupRotation, SpacePart part)
         {

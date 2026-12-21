@@ -29,7 +29,9 @@ namespace PioneerFramework.Tests
             Assert.Same(cabin, parts[0]);
             Assert.Equal(1, cabin.partId);
             Assert.Equal(DVector3.zero, cabin.positionShip);
-            Assert.Equal(new DVector3(50, 50, 50), cabin.boundsSizeShip);
+            // 2026-12-20（50mAABB 改 MapPart 尺寸）：物理包络 = 地图体素带（宽 × 7 m × 高），中心 +2.5。
+            Assert.Equal(new DVector3(50, 7, 50), cabin.boundsSizeShip);
+            Assert.Equal(new DVector3(0, 2.5, 0), cabin.boundsCenterShip);
             Assert.True(cabin.isIndestructible);
             Assert.Equal(-1, cabin.linkedMapId);
             // B8：part 层不再逐个兜底 1kg；空舱盒 mass=0，整船质量 0 时实体层兜底 1kg。
@@ -91,7 +93,8 @@ namespace PioneerFramework.Tests
             Assert.Equal(1234.0, parts[1].Mass, 3);
             // 2026-10-28 轴改：目录的 boundsY(5) = 堆叠长度 ⇒ 落到 Z；横向 X=3、Y=7
             Assert.Equal(new DVector3(3, 7, 5), parts[1].boundsSizeShip);
-            Assert.Equal(-25.0 - 2.5, parts[1].positionShip.z, 9);   // 舱盒厚 50 ⇒ 底面 -25，stack 5 中心再 -2.5
+            // 2026-12-20：舱盒轴改回 Y 后，z 长 = mapHeight = 12 ⇒ 后面 -6；stack 5 中心再 -2.5。
+            Assert.Equal(-6.0 - 2.5, parts[1].positionShip.z, 9);
             // B6 习惯默认：多 part 船 ⇒ 舱盒封闭 ⇒ 100kg 占位（不是 1kg 地板）
             Assert.Equal(SpacePart.SealedPlaceholderMassKg, cabin.Mass, 3);
         }

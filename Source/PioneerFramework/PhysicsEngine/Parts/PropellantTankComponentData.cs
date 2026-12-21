@@ -64,6 +64,10 @@ namespace PioneerFramework.Components
                     if (!TryParseFloat(value, out float cap)) return false;
                     capacityKg = cap;
                     return true;
+                case "massKg":
+                    if (!TryParseFloat(value, out float mass)) return false;
+                    massKg = mass;
+                    return true;
                 case "propellant":
                     propellantDefName = value;
                     return true;

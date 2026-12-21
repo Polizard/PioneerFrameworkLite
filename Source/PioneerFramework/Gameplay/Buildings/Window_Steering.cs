@@ -78,7 +78,9 @@ namespace PioneerFramework
             var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
             var group = spaceGame != null ? spaceGame.GetGroupById(SteeringController.GroupId) : null;
             var mapComp = group?.GetLinkedMapComp();
-            if (group == null || !group.IsActive || mapComp == null || !CompSteeringConsole.HasConsole(mapComp.map))
+            if (group == null || !group.IsActive || (mapComp == null
+                ? !group.useFlightControl
+                : !CompSteeringConsole.HasConsole(mapComp.map)))
             {
                 Close();
                 return;
@@ -101,11 +103,18 @@ namespace PioneerFramework
             DrawAttitudeInfo(inRect, ref y, group);
             DrawHint(inRect, ref y, DrivingHelp());
             DrawHint(inRect, ref y, TranslationHelp());
-            DrawPointerButtons(inRect, ref y);
+            if (mapComp != null)
+            {
+                DrawPointerButtons(inRect, ref y);
 
-            // ── 平移区 ──
-            DrawSectionTitle(inRect, ref y, "PFV_Pilot_AvailableThrust".Translate());
-            DrawAxisThrusts(inRect, ref y, mapComp);
+                // ── 平移区 ──
+                DrawSectionTitle(inRect, ref y, "PFV_Pilot_AvailableThrust".Translate());
+                DrawAxisThrusts(inRect, ref y, mapComp);
+            }
+            else
+            {
+                DrawHint(inRect, ref y, "无 Map 飞行控制：手动旋转键 + SAS；前进键 = 前向油门（扣工质）。");
+            }
 
             // ── 旋转区 ──
             DrawRotationInfo(inRect, ref y, group);
@@ -114,13 +123,18 @@ namespace PioneerFramework
             DrawSectionTitle(inRect, ref y, "惯量（批 0：绕质心主轴 / 质心偏移 / 绕原点）");
             DrawInertiaInfo(inRect, ref y, group);
 
-            // ── 主推进方向 ──
-            DrawSectionTitle(inRect, ref y, "PFV_Pilot_Axis".Translate());
-            DrawMainAxisSelector(inRect, ref y, mapComp);
+            if (mapComp != null)
+            {
+                // ── 主推进方向 ──
+                DrawSectionTitle(inRect, ref y, "PFV_Pilot_Axis".Translate());
+                DrawMainAxisSelector(inRect, ref y, mapComp);
 
-            // ── 动作组 ──
-            DrawSectionTitle(inRect, ref y, "PFV_Pilot_Groups".Translate());
-            DrawActionGroups(inRect, ref y, mapComp);
+                // ── 动作组 ──
+                DrawSectionTitle(inRect, ref y, "PFV_Pilot_Groups".Translate());
+                DrawActionGroups(inRect, ref y, mapComp);
+            }
+
+            if (mapComp == null) DrawTrimButtons(inRect, ref y, group);
 
             // ── SAS ──
             DrawSectionTitle(inRect, ref y, "PFV_Pilot_SasTitle".Translate());
@@ -299,6 +313,39 @@ namespace PioneerFramework
                 TooltipHandler.TipRegion(rect, SteeringInputHost.Label(SteeringAction.Group1 + g));
             }
             y += RowH + 2f;
+        }
+
+        /// <summary>B6e：无 Map 飞行配平（SAS 关闭时与手动输入叠加，实际落操纵面）。</summary>
+        private static void DrawTrimButtons(Rect inRect, ref float y, SpaceEntityGroup group)
+        {
+            DrawSectionTitleStatic(inRect, ref y, "配平（SAS 关闭时生效）");
+            var trim = group.flightTrimCommand;
+            float width = (inRect.width - 22f) * 0.5f;
+            float x = inRect.x + 6f;
+            if (Widgets.ButtonText(new Rect(x, y, width, RowH - 4f), "抬头")) trim.x -= 0.05;
+            if (Widgets.ButtonText(new Rect(x + width + 8f, y, width, RowH - 4f), "低头")) trim.x += 0.05;
+            y += RowH;
+            if (Widgets.ButtonText(new Rect(x, y, width, RowH - 4f), "左滚")) trim.y += 0.05;
+            if (Widgets.ButtonText(new Rect(x + width + 8f, y, width, RowH - 4f), "右滚")) trim.y -= 0.05;
+            y += RowH;
+            if (Widgets.ButtonText(new Rect(x, y, width, RowH - 4f), "左偏")) trim.z -= 0.05;
+            if (Widgets.ButtonText(new Rect(x + width + 8f, y, width, RowH - 4f), "右偏")) trim.z += 0.05;
+            y += RowH;
+            if (Widgets.ButtonText(new Rect(x, y, width, RowH - 4f), "配平清零")) trim = DVector3.zero;
+            Widgets.Label(new Rect(x + width + 8f, y, width, RowH - 4f),
+                $"配平=({trim.x:F2},{trim.y:F2},{trim.z:F2})");
+            y += RowH + 2f;
+            group.flightTrimCommand = new DVector3(
+                Mathf.Clamp((float)trim.x, -1f, 1f), Mathf.Clamp((float)trim.y, -1f, 1f),
+                Mathf.Clamp((float)trim.z, -1f, 1f));
+        }
+
+        private static void DrawSectionTitleStatic(Rect inRect, ref float y, string title)
+        {
+            Text.Font = GameFont.Medium;
+            Widgets.Label(new Rect(inRect.x + 6f, y, inRect.width - 12f, RowH), title);
+            Text.Font = GameFont.Small;
+            y += RowH - 4f;
         }
 
         private void DrawSasButtons(Rect inRect, ref float y)

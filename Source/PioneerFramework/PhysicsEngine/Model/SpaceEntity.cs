@@ -54,8 +54,8 @@ namespace PioneerFramework
 
         /// <summary>
         /// AABB 半边长 = BoundsSize × 0.5（真实尺寸）。
-        /// 空间站 Part 尺寸 = mapWidth×50m×mapHeight → AABB 面积与 Map 1:1、高 50m，
-        /// 3D 物理 ↔ Map 直接映射（贯穿弹道入口点落在 Map 边缘）。
+        /// 空间站 Part 物理包络 = 地图足迹 × 7 m 体素带（中心 +2.5；见 MapPartEnvelope）→
+        /// AABB 面积与 Map 1:1、高 7 m，3D 物理 ↔ Map 直接映射（贯穿弹道入口点落在 Map 边缘）。
         /// 注意：不做旋转保守 2 倍放大——轴对齐 AABB 忽略旋转时角部有覆盖缺口，
         /// 以面积精确对齐换取 1:1 映射（空间站本体旋转不参与近战碰撞判定）。
         /// </summary>
@@ -71,21 +71,32 @@ namespace PioneerFramework
             // 2026-12-11 C：命中粗筛必须含 part.rotationShip。
             // broadphaseLocal 已在 OnPartsChanged 里按 WorldAabb(identity, rotationShip) 算好；
             // 旧路径返回的 localAabb 是未旋转 extents，倾斜件会漏检（TiltedPartTests 实证）。
+            if (TryGetLocalBounds(out min, out max)) return;
+            DVector3 h = BoundsSize * 0.5;
+            min = -h;
+            max = h;
+        }
+
+        /// <summary>
+        /// 尝试取**真实的**零件局部包围盒（含包络中心偏移）。没有可用零件 ⇒ false（不猜默认盒）。
+        /// 2026-12-20：相机等消费者要真实底面时用这个；<see cref="GetLocalBounds"/> 的旧 fallback 不用于此。
+        /// </summary>
+        public bool TryGetLocalBounds(out DVector3 min, out DVector3 max)
+        {
             if (broadphaseLocalValid)
             {
                 min = broadphaseLocalMin;
                 max = broadphaseLocalMax;
-                return;
+                return true;
             }
             if (localAabbValid)
             {
                 min = localAabbMin;
                 max = localAabbMax;
-                return;
+                return true;
             }
-            DVector3 h = BoundsSize * 0.5;
-            min = -h;
-            max = h;
+            min = max = DVector3.zero;
+            return false;
         }
 
         /// <summary>
@@ -125,7 +136,7 @@ namespace PioneerFramework
                 max = new DVector3(double.MinValue, double.MinValue, double.MinValue);
                 foreach (var part in Parts)
                 {
-                    PartGeometry.WorldAabb(part.positionShip, part.boundsSizeShip,
+                    PartGeometry.WorldAabb(part.positionShip, part.boundsCenterShip, part.boundsSizeShip,
                         Rotation, part.rotationShip, out DVector3 pMin, out DVector3 pMax);
                     min = DVector3.Min(min, pMin);
                     max = DVector3.Max(max, pMax);
@@ -170,7 +181,7 @@ namespace PioneerFramework
             var part = Parts[index];
             if (part == null) return false;
 
-            PartGeometry.WorldAabb(part.positionShip, part.boundsSizeShip,
+            PartGeometry.WorldAabb(part.positionShip, part.boundsCenterShip, part.boundsSizeShip,
                 Rotation, part.rotationShip, out min, out max);
             return true;
         }
@@ -565,6 +576,23 @@ namespace PioneerFramework
         /// <summary>P0-2：**罐内工质质量版本**。只影响 COM/惯量（燃料不进 `ShipStats.mass`），
         /// 不进功能 stats、不打脏群信号。燃烧/加注/漏光只自增它，不再走 `InvalidateStats`。</summary>
         internal int tankMassVersion;
+
+        /// <summary>
+        /// P0-4 **独立几何版本**（2026-12-20）：只由物理形状改变的事件递增（件集/件位置/bounds/旋转/
+        /// 摧毁/实体相对位姿等）；HP/condition/燃料/质心/控制偏转**不**递增。气动缓存读它（group 级），
+        /// 禁止复用 stats 口径的 `partSetVersion`。不写存档；读档后缓存为空。
+        /// </summary>
+        public int GeometryVersion { get; private set; }
+
+        /// <summary>几何事件：本实体版本 +1，并把 group 版本一起推进（气动缓存按 group 比较）。</summary>
+        internal void NotifyGeometryChanged()
+        {
+            GeometryVersion++;
+            SpaceGameComp.GetCached()?.GetGroupById(GroupId)?.NotifyGeometryChanged();
+        }
+
+        /// <summary>part 侧几何变化（形状/位置/旋转/摧毁等）→ 本实体几何事件。</summary>
+        internal void NotifyPartGeometryChanged() => NotifyGeometryChanged();
 
         /// <summary>P0-1：**图链版本**（挂图/解挂/主图切换/部件集变化）。`GetPartLinkedMapIdsCached` 的缓存指纹。</summary>
         internal int mapLinkVersion;
@@ -1137,7 +1165,12 @@ namespace PioneerFramework
         public DVector3 Position
         {
             get => positionMeters;
-            set => positionMeters = value;
+            set
+            {
+                if (positionMeters == value) return;
+                positionMeters = value;
+                NotifyGeometryChanged();   // P0-4：实体相对组的局部位置改变
+            }
         }
 
         public DVector3 Velocity
@@ -1151,11 +1184,23 @@ namespace PioneerFramework
             get => rotation;
             set
             {
+                if (rotation == value) return;
                 rotation = value;
                 cachedAabbTick = -1;          // 旋转参与 GetAabbSystem → 失效缓存
                 aabbDirty = true;
                 cachedRotInvTick = -1;        // 姿态逆四元数随之失效
+                NotifyGeometryChanged();      // P0-4：实体相对组的姿态改变
             }
+        }
+
+        /// <summary>P0-4：组姿态同步用——实体随组一起转不改变相对几何，**不**递增几何版本。</summary>
+        internal void SetRotationFromGroup(DQuaternion rot)
+        {
+            if (rotation == rot) return;
+            rotation = rot;
+            cachedAabbTick = -1;
+            aabbDirty = true;
+            cachedRotInvTick = -1;
         }
 
         /// <summary>Unity 渲染/UI 边界（B2：物理状态全程 DQuaternion，只有这里截断成 float）。</summary>
@@ -1174,7 +1219,7 @@ namespace PioneerFramework
 
         public void SetPositionVelocity(DVector3 posMeters, DVector3 velMeters)
         {
-            positionMeters = posMeters;
+            Position = posMeters;   // P0-4：setter 只在位置真的变化时递增几何版本
             velocityMeters = velMeters;
         }
 
@@ -1196,7 +1241,12 @@ namespace PioneerFramework
         /// </summary>
         public void SetParts(List<SpacePart> newParts, bool recalculateBounds = true)
         {
+            // P0-4：换件前解除旧件 owner、换后挂新 owner；件集变化是几何事件。
+            for (int i = 0; i < parts.Count; i++)
+                if (parts[i] != null) parts[i].owner = null;
             parts = newParts ?? new List<SpacePart>();
+            for (int i = 0; i < parts.Count; i++)
+                if (parts[i] != null) parts[i].owner = this;
             fuelPlanVersion++;
             SyncNextPartIdFromParts();
             SyncControlCorePresence();   // 一次性换件也要重算控制核心（SetParts 不走 OnPartsChanged）
@@ -1207,6 +1257,7 @@ namespace PioneerFramework
             RecalculateLocalAabb();
             if (recalculateBounds)
                 ApplyBoundsSizeFromLocal();
+            NotifyGeometryChanged();
         }
 
         /// <summary>
@@ -1229,6 +1280,7 @@ namespace PioneerFramework
             {
                 nextPartId = System.Math.Max(nextPartId, part.partId + 1);
             }
+            part.owner = this;   // P0-4：part 几何事件回传 owner
             parts.Add(part);
             fuelPlanVersion++;
             OnPartsChanged(recalculateBounds);
@@ -1255,6 +1307,7 @@ namespace PioneerFramework
                 SpaceMapGenerator.DestroyRoomMap(removedMapId);   // B6：只毁这一张
             }
             part.DetachComponents();
+            part.owner = null;   // P0-4：出列后不再向本实体回传几何事件
             parts.RemoveAt(index);
             fuelPlanVersion++;
             OnPartsChanged(true);
@@ -1300,6 +1353,7 @@ namespace PioneerFramework
                     mapRemoved = true;
                 }
                 part.DetachComponents();
+                part.owner = null;   // P0-4：出列后不再向本实体回传几何事件
                 parts.RemoveAt(index);
                 removed++;
             }
@@ -1354,6 +1408,7 @@ namespace PioneerFramework
             RecalculateLocalAabb();            // MovePart(false) 也必须更新局部几何
             if (recalculateBounds)
                 ApplyBoundsSizeFromLocal();
+            NotifyGeometryChanged();           // P0-4：件集/MovePart/RecenterParts/MarkPartDestroyed 等几何事件
         }
 
         private int IndexOfPart(int partId)
@@ -1444,7 +1499,8 @@ namespace PioneerFramework
                 if (part == null) continue;
                 // B5：损毁件仍在、仍有体积（残骸参与碰撞/包围盒）⇒ 不跳过。
                 DVector3 half = part.boundsSizeShip * 0.5;
-                double px = part.positionShip.x, py = part.positionShip.y, pz = part.positionShip.z;
+                DVector3 c = PartGeometry.EnvelopeCenterLocal(part.positionShip, part.boundsCenterShip, part.rotationShip);
+                double px = c.x, py = c.y, pz = c.z;
                 if (px - half.x < minX) minX = px - half.x;
                 if (px + half.x > maxX) maxX = px + half.x;
                 if (py - half.y < minY) minY = py - half.y;
@@ -1464,7 +1520,7 @@ namespace PioneerFramework
                 else
                 {
                     hasPartRotation = true;
-                    PartGeometry.WorldAabb(part.positionShip, part.boundsSizeShip,
+                    PartGeometry.WorldAabb(part.positionShip, part.boundsCenterShip, part.boundsSizeShip,
                         DQuaternion.identity, part.rotationShip, out DVector3 pMin, out DVector3 pMax);
                     if (pMin.x < bMinX) bMinX = pMin.x;
                     if (pMin.y < bMinY) bMinY = pMin.y;
@@ -1783,6 +1839,12 @@ namespace PioneerFramework
             // 部件列表序列化
             Scribe_Collections.Look(ref parts, "parts", LookMode.Deep);
             Scribe_Values.Look(ref nextPartId, "nextPartId", 1);
+            if (Scribe.mode == LoadSaveMode.LoadingVars && parts != null)
+            {
+                // P0-4：headless 读档不走 PostLoadInit 时也要重挂 owner。
+                for (int i = 0; i < parts.Count; i++)
+                    if (parts[i] != null) parts[i].owner = this;
+            }
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
             {
                 if (parts == null) parts = new List<SpacePart>();
@@ -1795,6 +1857,7 @@ namespace PioneerFramework
                 {
                     part.ResolveReferences();
                     part.PostLoad();
+                    part.owner = this;   // P0-4：读档后重挂几何事件 owner
                 }
                 if (parts.Count > 0)
                     RecalculateBoundsFromParts();

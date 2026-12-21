@@ -85,8 +85,9 @@ namespace PioneerFramework.Combat
             hit = default;
             if (part == null) return false;
             DQuaternion invPart = DQuaternion.Inverse(PartGeometry.EffectiveRotation(part.rotationShip));
-            DVector3 localStart = DVector3.Rotate(startEntity - part.positionShip, invPart);
-            DVector3 localEnd = DVector3.Rotate(endEntity - part.positionShip, invPart);
+            DVector3 center = PartGeometry.EnvelopeCenterLocal(part.positionShip, part.boundsCenterShip, part.rotationShip);
+            DVector3 localStart = DVector3.Rotate(startEntity - center, invPart);
+            DVector3 localEnd = DVector3.Rotate(endEntity - center, invPart);
             DVector3 half = part.boundsSizeShip * 0.5;
             if (!CombatGrid.RaySlabIntersection(localStart, localEnd, -half, half,
                     out double tEntry, out double tExit, out _))

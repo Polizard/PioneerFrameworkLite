@@ -11,7 +11,7 @@ namespace PioneerFramework
     /// 映射基准：
     /// - **B6 多图**：图挂在 part 上 ⇒ 地图中心 = 该 part 的 `positionShip`（含 part 自身旋转）；
     ///   旧单图（`ownerPartId < 0`）仍 = 实体原点，逐位不变。
-    /// - 地图 1 格 = 船体 1 米（Part 尺寸 = mapWidth × 50m × mapHeight）
+    /// - 地图 1 格 = 船体 1 米（Part 物理包络 = 地图足迹 × 7 m 体素带，见 MapPartEnvelope）
     /// - 地图 xz 平面 = 该 part 的局部 xz 平面；part 的 y = 地图地面高度。
     /// </summary>
     public static class MapCoordMapper

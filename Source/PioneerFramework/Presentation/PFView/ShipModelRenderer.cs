@@ -123,8 +123,10 @@ namespace PioneerFramework
                 if (skipPartIds != null && skipPartIds.Contains(part.PartId)) continue;
                 Mesh? source = PartShapeMeshes.For(part.Shape, mesh);
                 if (source == null) continue;
+                DVector3 centerGroup = part.PositionGroup
+                    + DVector3.Rotate(part.BoundsCenterShip, part.RotationGroup);
                 WorldQuadBatch.AddMesh(source, PartMatrix(viewPos, rotation, part.RotationGroup,
-                    part.PositionGroup, part.BoundsSizeShip, metersToView, scale));
+                    centerGroup, part.BoundsSizeShip, metersToView, scale));
             }
             if (WorldQuadBatch.ItemCount > 0)
                 WorldQuadBatch.Flush(material, block, layer);
@@ -139,8 +141,10 @@ namespace PioneerFramework
                 if (skipPartIds != null && skipPartIds.Contains(part.PartId)) continue;
                 Mesh? source = PartShapeMeshes.For(part.Shape, mesh);
                 if (source == null) continue;
+                DVector3 centerGroup = part.PositionGroup
+                    + DVector3.Rotate(part.BoundsCenterShip, part.RotationGroup);
                 WorldQuadBatch.AddMesh(source, PartMatrix(viewPos, rotation, part.RotationGroup,
-                    part.PositionGroup, part.BoundsSizeShip, metersToView, scale));
+                    centerGroup, part.BoundsSizeShip, metersToView, scale));
             }
             if (WorldQuadBatch.ItemCount > 0)
                 WorldQuadBatch.Flush(material, block, layer);

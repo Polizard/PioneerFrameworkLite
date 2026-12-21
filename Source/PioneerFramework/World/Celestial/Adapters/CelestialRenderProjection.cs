@@ -26,6 +26,9 @@ namespace PioneerFramework.Celestial
                 atmosphereThickness = atmosphere.topAltitude,
                 atmosphereVisualThickness = air == null ? 0 : air.Profile.ShellHeightMeters * 2,
                 atmosphereRho0 = atmosphere.rho0, atmosphereScaleHeight = atmosphere.scaleHeight,
+                atmospherePressurePascals = atmosphere.pressureAtSurface,
+                atmosphereTemperatureKelvin = atmosphere.temperatureKelvin,
+                atmosphereSoundSpeedMps = atmosphere.soundSpeedMps,
                 atmosphereColor = air == null ? Color.clear : ColorOf(air.Profile), dayLengthTicks = dayLengthTicks };
         }
     }

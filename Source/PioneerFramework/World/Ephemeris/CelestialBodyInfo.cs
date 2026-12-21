@@ -25,6 +25,12 @@ namespace PioneerFramework
         public double atmosphereVisualThickness { get; init; }
         public double atmosphereRho0 { get; init; }
         public double atmosphereScaleHeight { get; init; }
+        /// <summary>P0-3：地表压力 (Pa)（v2 压力大气；v1/无大气 = 0）。</summary>
+        public double atmospherePressurePascals { get; init; }
+        /// <summary>P0-3：温度 (K)（当前等温；v1/无大气 = 0）。</summary>
+        public double atmosphereTemperatureKelvin { get; init; }
+        /// <summary>P0-3：当地音速 (m/s)（v1/无大气 = 0；消费者不得用常数补）。</summary>
+        public double atmosphereSoundSpeedMps { get; init; }
         public double atmosphereRestoreScaleHeights { get; init; } = 9.5;
         public Color atmosphereColor { get; init; } = new(0.35f, 0.55f, 0.85f, 1f);
         public Color baseSphereColor { get; init; } = Color.clear;
@@ -63,7 +69,8 @@ namespace PioneerFramework
         public void EnsureAtmosphereProfile()
         {
             if (atmosphereCached) return;
-            atmosphere = AtmosphereModel.Build(atmosphereRho0, atmosphereScaleHeight, atmosphereThickness);
+            atmosphere = AtmosphereModel.Build(atmosphereRho0, atmosphereScaleHeight, atmosphereThickness,
+                atmospherePressurePascals, atmosphereTemperatureKelvin, atmosphereSoundSpeedMps);
             atmosphereCached = true;
         }
         public AtmosphereProfile Atmosphere { get { EnsureAtmosphereProfile(); return atmosphere; } }

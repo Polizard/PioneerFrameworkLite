@@ -61,7 +61,7 @@ namespace PioneerFramework
         /// <summary>接管期间的近裁剪面：0.01 单位 = 500 m（见类注释"唯一的额外一行"）。</summary>
         private const float BackgroundNearClip = 0.01f;
 
-        /// <summary>相机出船壳的余量（米）：站体厚度 50 m ⇒ 舱底面向外再让开 25 m，确保镜头在壳外。</summary>
+        /// <summary>相机出船壳的余量（米）：从真实包络底面（local bounds min.y）再向下让开 25 m，确保镜头在壳外。</summary>
         private const float HullStandoffMeters = 25f;
 
         /// <summary>
@@ -70,6 +70,10 @@ namespace PioneerFramework
         /// `internal` 是为了让 `ShipMapBackgroundCameraTests` 钉住这三条映射（改反了当场红）。
         /// </summary>
         internal static readonly Quaternion DeckUndersideRotation = new(0.707106781f, 0f, 0f, 0.707106781f);
+
+        /// <summary>相机在船体局部系里的下移量：真实包络底面 `hullMin.y` 再让开出壳余量（2026-12-20）。</summary>
+        internal static DVector3 UndersideOffsetLocal(in DVector3 hullMin)
+            => new DVector3(0.0, hullMin.y - HullStandoffMeters, 0.0);
 
         // ── 每帧解析"这张图的船"的缓存。两条纪律都踩在点上：
         //    ① 不许每帧裸 `GetComponent`（[M1]/[O4]）⇒ 组件走 `GameComponentRef`（跨局自动失效），
@@ -161,10 +165,10 @@ namespace PioneerFramework
                 : group.CurrentOrbit.positionSystem.v;
             Quaternion attitude = SanitizeRotation(group.CurrentOrbit.rotation.ToQuaternion());
 
-            double hullHalfY = entity.BoundsSize.y * 0.5;
-            if (!(hullHalfY > 0.0) || hullHalfY > 500.0) hullHalfY = 25.0;   // 兜底 = 站体 50 m 厚的一半
-            DVector3 undersideOffset = DVector3.Rotate(
-                new DVector3(0.0, -(hullHalfY + HullStandoffMeters), 0.0), attitude);
+            // 2026-12-20：用**真实包络底面**（local bounds min.y；地图件 = 体素带底 y=-1），不再用
+            // BoundsSize.y/2（盒心在 y=0 的旧假设）或 25 m 厚度的兜底；取不到就不改写相机（不猜）。
+            if (!entity.TryGetLocalBounds(out DVector3 hullMin, out _)) return false;
+            DVector3 undersideOffset = DVector3.Rotate(UndersideOffsetLocal(hullMin), attitude);
 
             DVector3 shipSystem = groupSystem + entity.Position + undersideOffset;
 

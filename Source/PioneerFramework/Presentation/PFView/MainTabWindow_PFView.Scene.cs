@@ -533,6 +533,8 @@ namespace PioneerFramework
                 var entity = entityBuf[ei];
                 var liveEntity = space!.GetEntityById(entity.EntityId);
                 if (liveEntity == null) continue;
+                // B6a：有 aeroDef 的飞机构体/翼面由 DrawAeroSurfaces 程序化绘制，跳过原 part 盒体。
+                HashSet<int>? aeroSkip = CollectAeroPartIds(liveEntity);
                 // 2026-11-29：实体偏移是**组体系**量 ⇒ 必须过组旋转再进视图系（旧写法直接相加，
                 // 组一旋转、多实体船（抛级/对接段）的实体就画在错的方位）。
                 DVector3 eAbs = PartWorld.EntityWorldPos(groupPosAbs, group.Rotation, entity.Position);
@@ -562,7 +564,7 @@ namespace PioneerFramework
                     }
                     else
                     {
-                        DrawRuntimeParts(partBuf, eVp, gRot, scale, skinTint);
+                        DrawRuntimeParts(partBuf, eVp, gRot, scale, skinTint, aeroSkip);
                     }
                 }
                 else if (relief && !voxelWholeEntity && entity.PartCount > 0)
@@ -573,6 +575,7 @@ namespace PioneerFramework
                 }
 
                 DrawBuildingVisuals(liveEntity, liveGroup, eVp, gRot, scale, rocketHull);
+                DrawAeroSurfaces(liveEntity, liveGroup, eVp, gRot, scale);
 
                 // 2026-11-08：引擎喷焰采集。零件引擎（外壳/零件船、舱盒级地图的引擎件）+ 地图推进器建筑
                 // （旧式/遭遇舰）都收；实体级浮雕船没有可见零件，只走地图推进器路径。

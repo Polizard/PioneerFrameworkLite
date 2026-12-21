@@ -34,8 +34,11 @@ namespace PioneerFramework
         public const int WallMaxLayer = 6;
         public const int RoofLayer = 7;
 
-        /// <summary>网格原点在件局部的位置：y = −1（层 1 覆盖 [−1,0)），x/z = −地图中心。</summary>
-        public static DVector3 LocalOffsetFor(Map map) => new(-map.Center.x, -1, -map.Center.z);
+        /// <summary>体素带在件局部的 y 下界（网格原点）：层 1 地板覆盖 [−1, 0)。</summary>
+        public const double BandOriginY = -1.0;
+
+        /// <summary>网格原点在件局部的位置：y = BandOriginY（层 1 覆盖 [−1,0)），x/z = −地图中心。</summary>
+        public static DVector3 LocalOffsetFor(Map map) => new(-map.Center.x, BandOriginY, -map.Center.z);
 
         /// <summary>层号（1-based）→ 件局部 y。</summary>
         public static int PartYOf(int layer) => layer - 2;

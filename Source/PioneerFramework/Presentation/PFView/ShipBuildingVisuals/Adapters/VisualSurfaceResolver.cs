@@ -50,7 +50,9 @@ public static class VisualSurfaceResolver
             if (rocketHull || owner == null || owner.isDestroyed) return false;
             float halfX = (float)owner.boundsSizeShip.x * .5f, halfZ = (float)owner.boundsSizeShip.z * .5f;
             if (MathF.Abs(local.X) > halfX || MathF.Abs(local.Z) > halfZ) return false;
-            height = (float)owner.boundsSizeShip.y * (bottom ? -.5f : .5f);
+            // 2026-12-20：地图件包络中心在 +2.5（体素带 [-1,6)）；上下表面取真实包络的 min/max。
+            float centerY = (float)owner.boundsCenterShip.y;
+            height = centerY + (float)owner.boundsSizeShip.y * (bottom ? -.5f : .5f);
             if (!float.IsFinite(height)) return false;
         }
         local.Y = height + (bottom ? -mount.surfaceOffset : mount.surfaceOffset);

@@ -396,12 +396,12 @@ namespace PioneerFramework
                     float envFactor = 1f;
                     if (n.envelopeTerms != null)
                     {
-                        double rhoH = 0.0;
+                        double rhoH = 0.0, soundH = 0.0;
                         DVector3 vAirH = DVector3.zero;
-                        if (TryGetAeroContext(group, mgr, pos, vel, out double rhoCtx, out DVector3 vAirCtx))
-                        { rhoH = rhoCtx; vAirH = vAirCtx; }
+                        if (TryGetAeroContextWithSound(group, mgr, pos, vel, out double rhoCtx, out DVector3 vAirCtx, out double soundCtx))
+                        { rhoH = rhoCtx; vAirH = vAirCtx; soundH = soundCtx; }
                         double phiH = AirBreathingCore.EnvelopeFactor(n.envelopeTerms, n.Thrust, rhoH, body.Atmosphere.rho0,
-                            AirBreathingCore.MachFromAirSpeed(vAirH.magnitude));
+                            AirBreathingCore.MachFromAirSpeed(vAirH.magnitude, soundH));
                         if (!(phiH > 0.0)) continue;                     // 真空 ⇒ 吸气式网不出力（D5 同一条门控）
                         envFactor = (float)phiH;
                     }

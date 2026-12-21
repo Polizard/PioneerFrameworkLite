@@ -225,7 +225,10 @@ namespace PioneerFramework
             if (dropped.Count == 0) { reason = "empty-stage"; return null; }
 
             for (int i = 0; i < dropped.Count; i++)
+            {
                 dropped[i].positionShip -= sol.centerB;      // 子组原点 = 被抛级质心
+                dropped[i].NotifyGeometryChanged();          // P0-4：直接改位置是几何事件
+            }
             owner.RemoveParts(droppedIds);
             owner.RecenterParts(sol.centerA);                // 母舰原点 = 保留下来的那半质心
 
@@ -288,7 +291,10 @@ namespace PioneerFramework
                 var list = byBlock[i];
                 if (list == null) continue;
                 for (int j = 0; j < list.Count; j++)
+                {
                     list[j].positionShip -= sol.blockCenters[i];   // 每块原点 = 自身质心
+                    list[j].NotifyGeometryChanged();                // P0-4：直接改位置是几何事件
+                }
             }
 
             owner.RemoveParts(droppedIds);

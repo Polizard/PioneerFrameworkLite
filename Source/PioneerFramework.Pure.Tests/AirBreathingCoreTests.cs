@@ -211,14 +211,16 @@ namespace PioneerFramework.Pure.Tests
         }
 
         [Fact]
-        public void MachFromAirSpeed_UsesThePlaceholderSoundSpeed()
+        public void MachFromAirSpeed_UsesTheLocalSoundSpeed()
         {
-            Assert.Equal(1.0, AirBreathingCore.MachFromAirSpeed(340.0));
-            Assert.Equal(2.0, AirBreathingCore.MachFromAirSpeed(680.0));
-            Assert.Equal(0.0, AirBreathingCore.MachFromAirSpeed(0.0));
-            Assert.Equal(0.0, AirBreathingCore.MachFromAirSpeed(-10.0));
-            Assert.Equal(1.0, AirBreathingCore.MachFromAirSpeed(300.0, 300.0));   // 音速可换（参数）
-            Assert.Equal(0.0, AirBreathingCore.MachFromAirSpeed(300.0, 0.0));     // 音速缺席 ⇒ 0 = "无 Mach 信息"
+            // P0-3：a 必传（不再有 340 m/s 默认/常数）；缺 a 就 0 = 无 Mach 信息，不拿海平面常数补。
+            Assert.Equal(1.0, AirBreathingCore.MachFromAirSpeed(340.0, 340.0));
+            Assert.Equal(2.0, AirBreathingCore.MachFromAirSpeed(680.0, 340.0));
+            Assert.Equal(0.0, AirBreathingCore.MachFromAirSpeed(0.0, 340.0));
+            Assert.Equal(0.0, AirBreathingCore.MachFromAirSpeed(-10.0, 340.0));
+            Assert.Equal(1.0, AirBreathingCore.MachFromAirSpeed(300.0, 300.0));
+            Assert.Equal(0.5, AirBreathingCore.MachFromAirSpeed(150.0, 300.0));
+            Assert.Equal(0.0, AirBreathingCore.MachFromAirSpeed(300.0, 0.0));
         }
 
         [Fact]

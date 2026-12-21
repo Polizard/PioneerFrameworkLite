@@ -125,11 +125,34 @@ namespace PioneerFramework
         }
 
         /// <summary>
-        /// 零件在**实体体坐标系**里的 AABB（相对实体原点）。
+        /// **物理包络中心在实体局部**（`positionShip` 所在系）：`positionShip + R_part · boundsCenterShip`。
+        /// 偏移全 0 ⇒ 逐位返回 `positionShip`（既有零件零变化）。
+        /// </summary>
+        public static DVector3 EnvelopeCenterLocal(DVector3 positionShip, DVector3 boundsCenterShip,
+            DQuaternion rotationShip)
+        {
+            if (boundsCenterShip.x == 0.0 && boundsCenterShip.y == 0.0 && boundsCenterShip.z == 0.0)
+                return positionShip;
+            return positionShip + DVector3.Rotate(boundsCenterShip, Effective(rotationShip));
+        }
+
+        /// <summary>
+        /// 零件在**实体体坐标系**里的 AABB（相对实体原点），盒心 = `positionShip`（旧口径）。
         /// `entityRotation` 只影响零件的中心位置（entity 的旋转把 part 中心转出），
         /// 半尺寸由 `entityRotation * rotationShip` 的合成姿态投影得到。
         /// </summary>
         public static void WorldAabb(DVector3 positionShip, DVector3 boundsSizeShip,
+            DQuaternion entityRotation, DQuaternion rotationShip, out DVector3 min, out DVector3 max)
+            => WorldAabbAtCenter(positionShip, boundsSizeShip, entityRotation, rotationShip, out min, out max);
+
+        /// <summary>带物理包络中心偏移的 AABB：盒心 = positionShip + R_part·boundsCenterShip。</summary>
+        public static void WorldAabb(DVector3 positionShip, DVector3 boundsCenterShip, DVector3 boundsSizeShip,
+            DQuaternion entityRotation, DQuaternion rotationShip, out DVector3 min, out DVector3 max)
+            => WorldAabbAtCenter(EnvelopeCenterLocal(positionShip, boundsCenterShip, rotationShip),
+                boundsSizeShip, entityRotation, rotationShip, out min, out max);
+
+        /// <summary>AABB 的显式中心版本：`boxCenterEntityLocal` = 盒心在实体局部的位置。</summary>
+        public static void WorldAabbAtCenter(DVector3 boxCenterEntityLocal, DVector3 boundsSizeShip,
             DQuaternion entityRotation, DQuaternion rotationShip, out DVector3 min, out DVector3 max)
         {
             entityRotation = Effective(entityRotation);
@@ -137,7 +160,7 @@ namespace PioneerFramework
             DQuaternion combined = rotationShip == DQuaternion.identity
                 ? entityRotation
                 : entityRotation * rotationShip;
-            DVector3 center = DVector3.Rotate(positionShip, entityRotation);
+            DVector3 center = DVector3.Rotate(boxCenterEntityLocal, entityRotation);
             DVector3 half = boundsSizeShip * 0.5;
             DVector3 rh = ProjectedHalfExtents(combined, half);
             min = center - rh;
@@ -150,20 +173,31 @@ namespace PioneerFramework
         /// </summary>
         public static bool RayObb(DVector3 start, DVector3 end, DVector3 positionShip,
             DQuaternion rotationShip, DVector3 boundsSizeShip, out double tEntry)
+            => RayObbAtCenter(start, end, positionShip, rotationShip, boundsSizeShip, out tEntry);
+
+        /// <summary>带物理包络中心偏移的射线-OBB：盒心 = positionShip + R_part·boundsCenterShip。</summary>
+        public static bool RayObb(DVector3 start, DVector3 end, DVector3 positionShip,
+            DVector3 boundsCenterShip, DQuaternion rotationShip, DVector3 boundsSizeShip, out double tEntry)
+            => RayObbAtCenter(start, end, EnvelopeCenterLocal(positionShip, boundsCenterShip, rotationShip),
+                rotationShip, boundsSizeShip, out tEntry);
+
+        /// <summary>射线-OBB 的显式中心版本：`boxCenterLocal` 与 start/end 同系。</summary>
+        public static bool RayObbAtCenter(DVector3 start, DVector3 end, DVector3 boxCenterLocal,
+            DQuaternion rotationShip, DVector3 boundsSizeShip, out double tEntry)
         {
             rotationShip = Effective(rotationShip);
             DVector3 half = boundsSizeShip * 0.5;
             DVector3 localStart, localEnd;
             if (rotationShip == DQuaternion.identity)
             {
-                localStart = start - positionShip;
-                localEnd = end - positionShip;
+                localStart = start - boxCenterLocal;
+                localEnd = end - boxCenterLocal;
             }
             else
             {
                 DQuaternion inv = DQuaternion.Inverse(rotationShip);
-                localStart = DVector3.Rotate(start - positionShip, inv);
-                localEnd = DVector3.Rotate(end - positionShip, inv);
+                localStart = DVector3.Rotate(start - boxCenterLocal, inv);
+                localEnd = DVector3.Rotate(end - boxCenterLocal, inv);
             }
             return SlabMath.RaySlabIntersection(localStart, localEnd, -half, half,
                 out tEntry, out _, out _);

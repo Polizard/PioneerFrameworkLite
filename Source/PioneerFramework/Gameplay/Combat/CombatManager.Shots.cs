@@ -329,7 +329,7 @@ namespace PioneerFramework.Combat
                             if (part.isDestroyed || part.isIndestructible) continue;
                             // 爆心候选 = 零件世界位；位置必须用 `GetGroupPos`（圆轨船是解析位置，
                             // 不能直接读 CurrentOrbit.positionSystem）。
-                            var position = PartWorld.PartWorldPos(GetGroupPos(group),
+                            var position = PartWorld.PartBoundsCenterWorldPos(GetGroupPos(group),
                                 group.CurrentOrbit.rotation, entity, part);
                             float damage = properties.partCenterDamage * scale * ShotMath.BlastFalloff((position - hit.PointSystem).magnitude,
                                 properties.spaceRadiusMeters, properties.falloffExponent);

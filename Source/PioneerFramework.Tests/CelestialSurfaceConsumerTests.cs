@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using HarmonyLib;
 using PioneerFramework.Celestial;
+using PioneerFramework.Components;
 using PioneerFramework.TestSupport.Celestial;
 using PioneerFramework.Landing;
 using RimWorld;
@@ -167,6 +168,253 @@ public class CelestialSurfaceConsumerTests
         Assert.True((DVector3.Rotate(new DVector3(0, 0, -1), rotation) - DVector3.Rotate(new DVector3(0, 0, -1), f.Orientation)).magnitude < 1e-6);
     }
 
+    private static AeroPartDef WingAeroDefForTest(bool controlSurface = false)
+    {
+        var airfoil = new AirfoilDef
+        {
+            defName = "PF_B2a_FixtureAirfoil", label = "test", slices = new List<AirfoilMachSlice>(),
+        };
+        foreach (double mach in new[] { 0.0, 0.5, 1.0, 2.0, 5.0 })
+        {
+            var points = new List<AirfoilPoint>();
+            for (int a = -180; a <= 180; a += 10)
+                points.Add(new AirfoilPoint { alphaDeg = a, cl = 0.1f * a, cd = 0.02f });
+            airfoil.slices.Add(new AirfoilMachSlice
+            {
+                mach = (float)mach, clDeflectPerRadian = controlSurface ? 4f : 0f, points = points,
+            });
+        }
+        return new AeroPartDef
+        {
+            defName = "PF_B2a_FixtureAeroPart", label = "test",
+            surfaces = new List<AeroSurfaceDef>
+            {
+                new()
+                {
+                    kind = controlSurface ? AeroSurfaceKind.ControlSurface : AeroSurfaceKind.Wing,
+                    channel = controlSurface ? AeroControlChannel.Pitch : AeroControlChannel.None,
+                    positionY = 1f, positionZ = controlSurface ? 2f : 0f,
+                    spanMeters = controlSurface ? 2f : 10f,
+                    areaSquareMeters = controlSurface ? 2f : 10f,
+                    maxDeflectionDeg = controlSurface ? 25f : 0f,
+                    deflectionRateDegPerSec = controlSurface ? 60f : 0f,
+                    actuatorTorqueNm = controlSurface ? 5000f : 0f,
+                    airfoil = airfoil,
+                },
+            },
+        };
+    }
+
+    [Fact]
+    public void B2b1_ControlSurface_AutoT2_RealAeroContextDeflects()
+    {
+        using var f = new Fixture();
+        var fixedPoint = SurfaceFrame.SurfaceState(f.Radius + 100, 0.2, 0.7, 0, 0).pos;
+        var local = DVector3.Rotate(fixedPoint, f.Orientation);
+        var offset = f.Manager.BodyFrameOffset(f.Handle, currentSeconds);
+        DVector3 relBody = new(0, 0, 50);   // 体轴 α=0：控制面偏转才产生升力
+        DVector3 velLocal = DVector3.Cross(f.AngularVelocity, local) + DVector3.Rotate(relBody, f.Orientation);
+        var group = new SpaceEntityGroup(f.Space.AllocGroupId(), 2)
+        {
+            CelestialBodyId = f.Handle, IsActive = true, IsMovable = true,
+            CurrentOrbit = new()
+            {
+                positionSystem = (SystemVec3)(offset.Position + local),
+                velocitySystem = (SystemVec3)(offset.Velocity + velLocal),
+                rotation = f.Orientation,
+            },
+        };
+        f.Space.RegisterGroup(group);
+        var entity = new SpaceEntity(f.Space.AllocEntityId(), 2)
+        {
+            GroupId = group.GroupId, IsMovable = true, IsAffectedByGravity = false,
+        };
+        var part = new SpacePart
+        {
+            partId = 1, defName = "PF_B2b1_Fixture", positionShip = DVector3.zero,
+            boundsSizeShip = new DVector3(2, 2, 2), hp = 100f,
+            aeroDef = WingAeroDefForTest(controlSurface: true),
+        };
+        part.AddComponent(new HullMassComponent { mass = 1000f });
+        entity.SetParts(new List<SpacePart> { part });
+        f.Space.RegisterEntity(entity);
+
+        AccessTools.Method(typeof(SpaceGameComp), "PrepareGroupAeroTables")!.Invoke(f.Space, null);
+        Assert.True(group.useAeroTable);
+        Assert.True(group.useFlightControl);
+        Assert.NotNull(group.aeroTable);
+        group.flightControlActual = new DVector3(1, 0, 0);   // pitch 满偏转
+        var method = AccessTools.Method(typeof(SpaceGameComp), "ComputeGroupAeroAccel");
+        object?[] args =
+        {
+            group, f.Manager, group.CurrentOrbit.positionSystem.v, group.CurrentOrbit.velocitySystem.v,
+            currentSeconds, 0.1, null,
+        };
+        var accel = (DVector3)method!.Invoke(f.Space, args)!;
+        var torque = (DVector3)args[6]!;
+        DVector3 bodyUp = DVector3.Rotate(DVector3.up, f.Orientation);
+        Assert.True(DVector3.Dot(accel, bodyUp) > 0.01, "deflected control surface should produce lift");
+
+        double rho = group.aeroSample.density;
+        double sound = group.aeroSample.soundSpeed;
+        var massMethod = AccessTools.Method(typeof(SpaceGameComp), "GetGroupMass");
+        var sourceMethod = AccessTools.Method(typeof(SpaceGameComp), "GetGroupPropulsionSource");
+        object? source = sourceMethod!.Invoke(f.Space, new object[] { group });
+        double mass = (double)massMethod!.Invoke(f.Space, new object[] { group, source });
+        var inertia = group.InertiaResult;
+        DVector3 com = new(inertia.comX, inertia.comY, inertia.comZ);
+        Assert.True(group.aeroTable.TryEvaluate(group.aeroSampleAirVelocity, group.CurrentOrbit.rotation,
+            rho, sound, mass, 0.1, com, group.flightControlActual, out var expectedAccel, out var expectedTorque));
+        Assert.Equal(expectedAccel.x, accel.x, 12);
+        Assert.Equal(expectedAccel.y, accel.y, 12);
+        Assert.Equal(expectedAccel.z, accel.z, 12);
+        Assert.Equal(expectedTorque.x, torque.x, 9);
+        Assert.Equal(expectedTorque.y, torque.y, 9);
+        Assert.Equal(expectedTorque.z, torque.z, 9);
+    }
+
+    [Fact]
+    public void B2a_WingAeroDef_AutoT2_RealAeroContextProducesLift()
+    {
+        using var f = new Fixture();
+        var fixedPoint = SurfaceFrame.SurfaceState(f.Radius + 100, 0.2, 0.7, 0, 0).pos;
+        var local = DVector3.Rotate(fixedPoint, f.Orientation);
+        var offset = f.Manager.BodyFrameOffset(f.Handle, currentSeconds);
+        double aRad = -10.0 * Math.PI / 180.0;
+        DVector3 relBody = new(0, 50 * Math.Sin(aRad), 50 * Math.Cos(aRad));
+        DVector3 velLocal = DVector3.Cross(f.AngularVelocity, local) + DVector3.Rotate(relBody, f.Orientation);
+        var group = new SpaceEntityGroup(f.Space.AllocGroupId(), 2)
+        {
+            CelestialBodyId = f.Handle, IsActive = true, IsMovable = true,
+            CurrentOrbit = new()
+            {
+                positionSystem = (SystemVec3)(offset.Position + local),
+                velocitySystem = (SystemVec3)(offset.Velocity + velLocal),
+                rotation = f.Orientation,
+            },
+        };
+        f.Space.RegisterGroup(group);
+        var entity = new SpaceEntity(f.Space.AllocEntityId(), 2)
+        {
+            GroupId = group.GroupId, IsMovable = true, IsAffectedByGravity = false,
+        };
+        var part = new SpacePart
+        {
+            partId = 1, defName = "PF_B2a_Fixture", positionShip = DVector3.zero,
+            boundsSizeShip = new DVector3(2, 2, 2), hp = 100f,
+            aeroDef = WingAeroDefForTest(),
+        };
+        part.AddComponent(new HullMassComponent { mass = 1000f });
+        entity.SetParts(new List<SpacePart> { part });
+        f.Space.RegisterEntity(entity);
+
+        AccessTools.Method(typeof(SpaceGameComp), "PrepareGroupAeroTables")!.Invoke(f.Space, null);
+        Assert.True(group.useAeroTable);
+        Assert.NotNull(group.aeroTable);
+        Assert.Equal(10.0, group.aeroTable!.LiftAlphaValue(5, 0), 9);
+
+        var method = AccessTools.Method(typeof(SpaceGameComp), "ComputeGroupAeroAccel");
+        Assert.NotNull(method);
+        object?[] args =
+        {
+            group, f.Manager, group.CurrentOrbit.positionSystem.v, group.CurrentOrbit.velocitySystem.v,
+            currentSeconds, 0.1, null,
+        };
+        var accel = (DVector3)method!.Invoke(f.Space, args)!;
+        var torque = (DVector3)args[6]!;
+        DVector3 bodyUp = DVector3.Rotate(DVector3.up, f.Orientation);
+        Assert.True(DVector3.Dot(accel, bodyUp) > 0.01, "wing should produce upward lift in real aero context");
+        Assert.True(torque.magnitude > 0.01, "off-center wing should produce aero torque");
+
+        // 同一真实采样/质量/质心与纯表逐项对照（翼面已进 T2 表）。
+        double rho = group.aeroSample.density;
+        double sound = group.aeroSample.soundSpeed;
+        var massMethod = AccessTools.Method(typeof(SpaceGameComp), "GetGroupMass");
+        var sourceMethod = AccessTools.Method(typeof(SpaceGameComp), "GetGroupPropulsionSource");
+        object? source = sourceMethod!.Invoke(f.Space, new object[] { group });
+        double mass = (double)massMethod!.Invoke(f.Space, new object[] { group, source });
+        var inertia = group.InertiaResult;
+        DVector3 com = new(inertia.comX, inertia.comY, inertia.comZ);
+        Assert.True(group.aeroTable.TryEvaluate(group.aeroSampleAirVelocity, group.CurrentOrbit.rotation,
+            rho, sound, mass, 0.1, com, out var expectedAccel, out var expectedTorque));
+        Assert.Equal(expectedAccel.x, accel.x, 12);
+        Assert.Equal(expectedAccel.y, accel.y, 12);
+        Assert.Equal(expectedAccel.z, accel.z, 12);
+        Assert.Equal(expectedTorque.x, torque.x, 9);
+        Assert.Equal(expectedTorque.y, torque.y, 9);
+        Assert.Equal(expectedTorque.z, torque.z, 9);
+    }
+
+    [Fact]
+    public void B1_T2_FlaggedSinglePart_UsesTableInRealAeroContext()
+    {
+        using var f = new Fixture();
+        var fixedPoint = SurfaceFrame.SurfaceState(f.Radius + 100, 0.2, 0.7, 0, 0).pos;
+        var local = DVector3.Rotate(fixedPoint, f.Orientation);
+        var offset = f.Manager.BodyFrameOffset(f.Handle, currentSeconds);
+        DVector3 relWorld = DVector3.Rotate(new DVector3(0, 0, 50), f.Orientation);
+        DVector3 velLocal = DVector3.Cross(f.AngularVelocity, local) + relWorld;
+        var group = new SpaceEntityGroup(f.Space.AllocGroupId(), 2)
+        {
+            CelestialBodyId = f.Handle, IsActive = true, IsMovable = true, useAeroTable = true,
+            CurrentOrbit = new()
+            {
+                positionSystem = (SystemVec3)(offset.Position + local),
+                velocitySystem = (SystemVec3)(offset.Velocity + velLocal),
+                rotation = f.Orientation,
+            },
+        };
+        f.Space.RegisterGroup(group);
+        var entity = new SpaceEntity(f.Space.AllocEntityId(), 2)
+        {
+            GroupId = group.GroupId, IsMovable = true, IsAffectedByGravity = false,
+        };
+        var part = new SpacePart
+        {
+            partId = 1, defName = "PF_B1_T2_Test", positionShip = DVector3.zero,
+            boundsSizeShip = new DVector3(2, 2, 2), hp = 100f,
+        };
+        part.AddComponent(new HullMassComponent { mass = 1000f });
+        entity.SetParts(new List<SpacePart> { part });
+        f.Space.RegisterEntity(entity);
+
+        AccessTools.Method(typeof(SpaceGameComp), "PrepareGroupAeroTables")!.Invoke(f.Space, null);
+        Assert.NotNull(group.aeroTable);
+        Assert.Equal(0.35 * 4.0, group.aeroTable!.DragAlphaValue(6, 0), 12);
+
+        var method = AccessTools.Method(typeof(SpaceGameComp), "ComputeGroupAeroAccel");
+        Assert.NotNull(method);
+        object?[] args =
+        {
+            group, f.Manager, group.CurrentOrbit.positionSystem.v, group.CurrentOrbit.velocitySystem.v,
+            currentSeconds, 0.1, null,
+        };
+        var accel = (DVector3)method!.Invoke(f.Space, args)!;
+        var torque = (DVector3)args[6]!;
+        Assert.True(accel.magnitude > 0.01, $"T2 acceleration too small: {accel.magnitude}");
+        Assert.True(DVector3.Dot(accel, DVector3.Rotate(DVector3.forward, f.Orientation)) < 0.0,
+            "T2 drag should oppose body-forward motion");
+        Assert.Equal(0.0, torque.magnitude, 9);
+
+        // 与纯表在同一个大气采样/质量/质心下逐项对照：证明确实走了 T2 表，不是旧 T1。
+        double rho = group.aeroSample.density;
+        double sound = group.aeroSample.soundSpeed;
+        var massMethod = AccessTools.Method(typeof(SpaceGameComp), "GetGroupMass");
+        var sourceMethod = AccessTools.Method(typeof(SpaceGameComp), "GetGroupPropulsionSource");
+        object? source = sourceMethod!.Invoke(f.Space, new object[] { group });
+        double mass = (double)massMethod!.Invoke(f.Space, new object[] { group, source });
+        var inertia = group.InertiaResult;
+        DVector3 com = new(inertia.comX, inertia.comY, inertia.comZ);
+        Assert.True(group.aeroTable.TryEvaluate(group.aeroSampleAirVelocity, group.CurrentOrbit.rotation,
+            rho, sound, mass, 0.1, com, out var expectedAccel, out var expectedTorque));
+        Assert.Equal(expectedAccel.x, accel.x, 12);
+        Assert.Equal(expectedAccel.y, accel.y, 12);
+        Assert.Equal(expectedAccel.z, accel.z, 12);
+        Assert.Equal(expectedTorque.x, torque.x, 9);
+        Assert.Equal(expectedTorque.y, torque.y, 9);
+        Assert.Equal(expectedTorque.z, torque.z, 9);
+    }
+
     internal sealed class Fixture : IDisposable
     {
         private readonly CelestialWorldBootstrapTests.Fixture world = new();
@@ -189,12 +437,33 @@ public class CelestialSurfaceConsumerTests
                 prefix: new HarmonyMethod(typeof(CelestialSurfaceConsumerTests), nameof(SupplyPlayer)));
             clock.Patch(AccessTools.Method(typeof(TimeScaleManager), nameof(TimeScaleManager.GetPhysicsTickSafe)),
                 prefix: new HarmonyMethod(typeof(CelestialSurfaceConsumerTests), nameof(ReadSeconds)));
-            var atmosphere = new CompProperties_Atmosphere { key = "air", rho0 = new() { value = 1.2 },
-                scaleHeight = new() { value = 8000 }, topAltitude = new() { value = 100000 } }.ToDefinition();
-            var entries = world.System.Entries.Select(entry => new CelestialSystemEntry(entry.Key,
-                CelestialBodyTemplate.Create(entry.Body.DefinitionId, entry.Body.Label, entry.Body.Category, entry.Body.Tags,
-                    entry.Body.Components.Append(atmosphere)).Value, entry.Count, initializationReferences:
-                    new Dictionary<string, CelestialSpawnReference> { ["frameOrigin"] = new("optional", 0) })).ToArray();
+            // P0-3：物理气动上下文要求 pressure mode（v1 密度-only 已无 p/T/音速，不能再拿 340 补）。
+            var atmosphere = new CompProperties_Atmosphere { key = "air", topAltitude = new() { value = 100000 },
+                pressurePascals = new() { value = 101325 }, temperatureKelvin = new() { value = 288.15 },
+                composition = new() {
+                    new() { gas = "Nitrogen", moleFraction = 0.7808 },
+                    new() { gas = "Oxygen", moleFraction = 0.2095 },
+                    new() { gas = "Argon", moleFraction = 0.0093 },
+                    new() { gas = "CarbonDioxide", moleFraction = 0.0004 },
+                } }.ToDefinition();
+            var entries = world.System.Entries.Select(entry =>
+            {
+                // P0-3：pressure mode 需要显式 GM 才导得出 ScaleHeight；只在本 fixture 的副本上补 GM，
+                // 不改共享的 CelestialWorldBootstrapTests.Fixture。
+                var components = entry.Body.Components.Select(component => component.Descriptor.Key == "motion"
+                    ? new CompProperties_ExternalPhysicsBinding
+                    {
+                        key = "motion",
+                        providerId = DeterministicTestPhysicsBridge.Id,
+                        modeId = "replay",
+                        gravitationalParameter = new CelestialDoubleParameterXml { value = 3.986004418e14 },
+                    }.ToDefinition()
+                    : component).Append(atmosphere);
+                return new CelestialSystemEntry(entry.Key,
+                    CelestialBodyTemplate.Create(entry.Body.DefinitionId, entry.Body.Label, entry.Body.Category, entry.Body.Tags,
+                        components).Value, entry.Count, initializationReferences:
+                    new Dictionary<string, CelestialSpawnReference> { ["frameOrigin"] = new("optional", 0) });
+            }).ToArray();
             var system = new CelestialSystemTemplate(world.System.DefinitionId, "chosen", entries);
             Scope = CelestialWorldBootstrap.Begin(system, 17, request => {
                 var bridge = new DeterministicTestPhysicsBridge(request.WorldSessionId, request.InitialSeconds);

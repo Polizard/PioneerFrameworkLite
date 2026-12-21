@@ -115,7 +115,21 @@ public class CelestialDefaultContentTests
         Assert.Equal(5000000, earth.Components.Select(c => c.Properties).OfType<ICelestialGeometryProperties>().Single().RadiusMeters);
         Assert.Equal(2e14, earth.Components.Select(c => c.Properties).OfType<ICelestialPhysicsBindingProperties>().Single().GravitationalParameter);
         var air = earth.Components.Select(c => c.Properties).OfType<AtmosphereResolvedProperties>().Single();
-        Assert.Equal(1.2, air.Rho0); Assert.Equal(8000, air.ScaleHeight); Assert.Equal(100000, air.TopAltitude);
+        // P0-3：地球大气迁 pressure mode（标准 p0/T/成分 + 气体表 γ）；Rho0/ScaleHeight 由这些值导出。
+        double earthMolarMass = 0.7808 * 0.0280134 + 0.2095 * 0.0319988 + 0.0093 * 0.039948 + 0.0004 * 0.0440095;
+        double earthGravity = 2e14 / (5000000.0 * 5000000.0);
+        Assert.Equal(2, air.Version);
+        Assert.Equal(101325, air.PressurePascals);
+        Assert.Equal(288.15, air.TemperatureKelvin);
+        Assert.Equal(101325 * earthMolarMass / (8.31446261815324 * 288.15), air.Rho0, 12);
+        Assert.Equal(8.31446261815324 * 288.15 / (earthMolarMass * earthGravity), air.ScaleHeight, 9);
+        Assert.Equal(100000, air.TopAltitude);
+        double mixtureCv = 0.7808 * 8.31446261815324 / (1.4 - 1) + 0.2095 * 8.31446261815324 / (1.4 - 1) +
+            0.0093 * 8.31446261815324 / (1.667 - 1) + 0.0004 * 8.31446261815324 / (1.3 - 1);
+        Assert.Equal(1 + 8.31446261815324 / mixtureCv, air.IsentropicIndex, 12);
+        Assert.InRange(air.IsentropicIndex, 1.39, 1.42);
+        Assert.InRange(air.SoundSpeedMetersPerSecond, 339.0, 342.0);
+        Assert.Equal(new[] { "Nitrogen", "Oxygen", "Argon", "CarbonDioxide" }, air.Composition.Select(c => c.Gas));
         Assert.Equal(1500000, moon.Components.Select(c => c.Properties).OfType<ICelestialGeometryProperties>().Single().RadiusMeters);
         Assert.Equal(5e12, moon.Components.Select(c => c.Properties).OfType<ICelestialPhysicsBindingProperties>().Single().GravitationalParameter);
         Assert.Equal(317900, moon.Components.Select(c => c.Properties).OfType<ExistingEnvironmentResolvedProperties>().Single().Profile.DayLengthTicks);

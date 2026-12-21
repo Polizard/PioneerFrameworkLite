@@ -111,6 +111,12 @@
          先行在纯测试里钉住形状（秒级回路），避免形状定错导致两边返工。 -->
     <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\SensorCore.cs" Link="Pure\SensorCore.cs" />
     <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\ContactCore.cs" Link="Pure\ContactCore.cs" />
+    <!-- P0-1 力矩闭环两段模型（2026-12-20）：纯数学；链进来钉住快路径=原目标逐位/饱和限幅/外力积分。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\AttitudeTorqueClosure.cs" Link="Pure\AttitudeTorqueClosure.cs" />
+    <!-- P0-1 执行器精确分配纯核（2026-12-21）：轮方向余量/多轮、RCS 喷口贪心燃料、操纵面耦合 LSQ。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\ActuatorAllocationCore.cs" Link="Pure\ActuatorAllocationCore.cs" />
+    <!-- B1 Group T2 解耦气动表（2026-12-20）：纯模型/BoxElement/快 atan2；链进来钉住网格与前后飞/侧滑/力矩。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Aero\GroupAeroTable.cs" Link="Pure\GroupAeroTable.cs" />
     <!-- PFView 地图浮雕（V-7，2026-10-02）：逐格分类 → 矩形盒体的纯逻辑（合并/降采样/确定性）——
          无 Verse/Unity 依赖，链进来用纯测试钉住"不重叠不漏格 + 超限降采样只增不减"。 -->
     <Compile Include="..\PioneerFramework\Gameplay\Maps\MapReliefPlan.cs" Link="Pure\MapReliefPlan.cs" />

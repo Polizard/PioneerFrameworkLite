@@ -178,7 +178,7 @@ namespace PioneerFramework.Landing
                     if (c.z < minZ) minZ = c.z;
                     if (c.z > maxZ) maxZ = c.z;
                 }
-                var size = new DVector3(Mathf.Max(1, maxX - minX + 1), 7.0, Mathf.Max(1, maxZ - minZ + 1));
+                var size = MapPartEnvelope.Size(Mathf.Max(1, maxX - minX + 1), Mathf.Max(1, maxZ - minZ + 1));
 
                 double tick = TimeScaleManager.GetPhysicsTickSafe();
                 DVector3 up = GetSurfaceState.TileToEci(map.Tile.tileId, mgr, bodyId, tick).normalized;
@@ -312,7 +312,7 @@ namespace PioneerFramework.Landing
                     if (c.z < minZ) minZ = c.z;
                     if (c.z > maxZ) maxZ = c.z;
                 }
-                var size = new DVector3(Mathf.Max(1, maxX - minX + 1), 7.0, Mathf.Max(1, maxZ - minZ + 1));
+                var size = MapPartEnvelope.Size(Mathf.Max(1, maxX - minX + 1), Mathf.Max(1, maxZ - minZ + 1));
 
                 double tick = TimeScaleManager.GetPhysicsTickSafe();
                 DVector3 up = GetSurfaceState.TileToEci(map.Tile.tileId, mgr, bodyId, tick).normalized;
@@ -359,6 +359,8 @@ namespace PioneerFramework.Landing
                     defName = "PF_ShipPart_Cube",
                     positionShip = DVector3.zero,
                     boundsSizeShip = size,
+                    // 2026-12-20：挂图件 = MapPart 包络（7 m 体素带，中心 +2.5）。
+                    boundsCenterShip = MapPartEnvelope.CenterOffset,
                     hp = 1000f,
                     isIndestructible = false
                 };
@@ -533,7 +535,9 @@ namespace PioneerFramework.Landing
                     partId = 1,
                     defName = "PF_ShipPart_Cube",
                     positionShip = DVector3.zero,
-                    boundsSizeShip = new DVector3(Mathf.Max(1, maxX - minX + 1), 7.0, Mathf.Max(1, maxZ - minZ + 1)),
+                    // 2026-12-20：与站体/舱盒同一份 MapPart 物理包络（7 m 体素带 + 中心 +2.5）。
+                    boundsSizeShip = MapPartEnvelope.Size(Mathf.Max(1, maxX - minX + 1), Mathf.Max(1, maxZ - minZ + 1)),
+                    boundsCenterShip = MapPartEnvelope.CenterOffset,
                     hp = 1000f,
                     isIndestructible = false
                 };

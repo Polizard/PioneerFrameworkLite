@@ -115,6 +115,8 @@ namespace PioneerFramework
         /// <summary>`SpacePart.positionShip`：零件中心相对**实体原点**的偏移（米）。保留给外壳网格/工具链。</summary>
         public DVector3 PositionShip;
         public DVector3 BoundsSizeShip;
+        /// <summary>物理包络中心相对 `PositionShip` 的**件局部**偏移（默认 0；地图件 = (0, 2.5, 0)）。</summary>
+        public DVector3 BoundsCenterShip;
         /// <summary>`SpacePart.rotationShip`：零件在**实体体坐标系**里的姿态。保留给外壳网格/工具链。</summary>
         public DQuaternion RotationShip;
         /// <summary>

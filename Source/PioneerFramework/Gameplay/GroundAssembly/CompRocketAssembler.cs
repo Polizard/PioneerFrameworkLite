@@ -519,15 +519,23 @@ namespace PioneerFramework.GroundAssembly
         }
 
         /// <summary>某一级里的工质箱**件数**（= 站数 × 并联台数）。</summary>
-        public int TankCountInStage(int stage)
+        public int TankCountInStage(int stage, Func<string, ShipPartDef?>? catalogLookup = null)
         {
+            catalogLookup ??= name => string.IsNullOrEmpty(name)
+                ? null : DefDatabase<ShipPartDef>.GetNamedSilentFail(name);
             int n = 0;
             var parts = Design.parts;
             for (int i = 0; i < parts.Count; i++)
             {
                 var e = parts[i];
-                if (e != null && e.stageId == stage && (e.category == "tank" || e.category == "rcs-tank"))
-                    n += RocketDesignRules.PartCountOf(e);
+                if (e == null || e.stageId != stage) continue;
+                bool tankRow = e.category == "tank" || e.category == "rcs-tank";
+                if (!tankRow)
+                {
+                    ShipPartDef? def = catalogLookup(e.defName);
+                    tankRow = def != null && PartCatalogTraits.ProvidesTank(def);
+                }
+                if (tankRow) n += RocketDesignRules.PartCountOf(e);
             }
             return n;
         }
@@ -549,16 +557,16 @@ namespace PioneerFramework.GroundAssembly
         /// 活动级能不能自己点火：**每个活动级**同时有引擎和工质箱（C-full 下并联级各自成池）。
         /// 只有引擎没罐 ⇒ 有推力没油；只有罐没引擎 ⇒ 推力 0。两种都会被发射门拒。
         /// </summary>
-        public bool ActiveStageReady
+        public bool ActiveStageReady => ActiveStageReadyWith(null);
+
+        /// <summary>B9：带目录查询的重载（测试注入；null ⇒ DefDatabase）。</summary>
+        public bool ActiveStageReadyWith(Func<string, ShipPartDef?>? catalogLookup)
         {
-            get
-            {
-                var stages = ActiveStages;
-                if (stages.Count == 0) return false;
-                foreach (int s in stages)
-                    if (EngineCountInStage(s) <= 0 || TankCountInStage(s) <= 0) return false;
-                return true;
-            }
+            var stages = ActiveStages;
+            if (stages.Count == 0) return false;
+            foreach (int s in stages)
+                if (EngineCountInStage(s) <= 0 || TankCountInStage(s, catalogLookup) <= 0) return false;
+            return true;
         }
 
         /// <summary>某一类零件的**件数**（= 站数 × 并联台数）。</summary>
@@ -578,10 +586,32 @@ namespace PioneerFramework.GroundAssembly
         /// 控制核心件数。**纯零件火箭必须带一个**（2026-10-28 用户令：KSP 命令舱语义）：
         /// 没有它就没有"谁在驾驶"，点火门不该放行。
         /// </summary>
-        public int ControlCount => CountInDesign("control");
+        public int ControlCount => ControlCountWith(null);
+
+        /// <summary>B9：控制核心件数——category=control 行，或目录件 presets 带 ControlCoreComponentData（单 part 多角色）。</summary>
+        public int ControlCountWith(Func<string, ShipPartDef?>? catalogLookup)
+        {
+            catalogLookup ??= name => string.IsNullOrEmpty(name)
+                ? null : DefDatabase<ShipPartDef>.GetNamedSilentFail(name);
+            int n = 0;
+            var parts = Design.parts;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var e = parts[i];
+                if (e == null) continue;
+                bool hasCore = e.category == "control";
+                if (!hasCore)
+                {
+                    ShipPartDef? def = catalogLookup(e.defName);
+                    hasCore = def != null && PartCatalogTraits.ProvidesControlCore(def);
+                }
+                if (hasCore) n += RocketDesignRules.PartCountOf(e);
+            }
+            return n;
+        }
 
         /// <summary>逐级读数（"0:1机/1罐 · 1:9机/1罐"），用于拒绝原因与窗口提示。</summary>
-        public string StageDiagnosis()
+        public string StageDiagnosis(Func<string, ShipPartDef?>? catalogLookup = null)
         {
             var seen = new List<int>();
             var parts = Design.parts;
@@ -594,7 +624,7 @@ namespace PioneerFramework.GroundAssembly
                 int st = seen[i];
                 if (i > 0) sb.Append(" · ");
                 sb.Append(st).Append(':').Append(EngineCountInStage(st)).Append("机/")
-                  .Append(TankCountInStage(st)).Append('罐');
+                  .Append(TankCountInStage(st, catalogLookup)).Append('罐');
             }
             return sb.ToString();
         }
@@ -689,15 +719,15 @@ namespace PioneerFramework.GroundAssembly
             return (float)Math.Min(12000.0, Math.Max(60.0, work));
         }
 
-        public bool StartBuild(out string reason)
+        public bool StartBuild(out string reason, Func<string, ShipPartDef?>? catalogLookup = null)
         {
             reason = "";
             if (state == AssemblerState.Building) { reason = "已经在建造中。"; return false; }
             if (state == AssemblerState.Complete) { reason = "这枚火箭已经组装完成。"; return false; }
-            if (!Design.IsValid(out string fail)) { reason = fail; return false; }
+            if (!Design.IsValid(out string fail, catalogLookup)) { reason = fail; return false; }
 
             // 2026-10-28 用户令：纯零件火箭必须带控制核心（KSP 命令舱语义）。
-            if (ControlCount <= 0)
+            if (ControlCountWith(catalogLookup) <= 0)
             {
                 reason = "缺少控制核心：纯零件火箭必须带 1 个 control 件才能点火。";
                 return false;
@@ -713,10 +743,10 @@ namespace PioneerFramework.GroundAssembly
 
             // 2026-10-28 用户实测：活动级没引擎 ⇒ 起飞推力 0（"推力是 0 kN"）。在建之前就拦住并说清。
             int active = ActiveStage;
-            if (!ActiveStageReady)
+            if (!ActiveStageReadyWith(catalogLookup))
             {
-                reason = $"活动级 {active} 不能自己点火（引擎 {EngineCountInStage(active)} / 工质箱 {TankCountInStage(active)}）。"
-                    + $"每级要同时有引擎和工质箱；级号越大越先烧（0 = 上面级）。当前：{StageDiagnosis()}";
+                reason = $"活动级 {active} 不能自己点火（引擎 {EngineCountInStage(active)} / 工质箱 {TankCountInStage(active, catalogLookup)}）。"
+                    + $"每级要同时有引擎和工质箱；级号越大越先烧（0 = 上面级）。当前：{StageDiagnosis(catalogLookup)}";
                 return false;
             }
 
@@ -755,13 +785,13 @@ namespace PioneerFramework.GroundAssembly
         public float LaunchSecondsTotal => Mathf.Max(0f, Props.launchDelayGameSeconds);
 
         /// <summary>开始发射倒计时（只有已完工能开）。</summary>
-        public bool BeginLaunch(out string reason)
+        public bool BeginLaunch(out string reason, Func<string, ShipPartDef?>? catalogLookup = null)
         {
             reason = "";
             if (state == AssemblerState.Launching) { reason = "已经在倒计时。"; return false; }
             if (state != AssemblerState.Complete) { reason = "火箭还没组装完成。"; return false; }
             if (parent?.Map == null) { reason = "建筑不在任何地图上。"; return false; }
-            if (ControlCount <= 0)
+            if (ControlCountWith(catalogLookup) <= 0)
             {
                 reason = "缺少控制核心：纯零件火箭必须带 1 个 control 件才能点火。用「下一枚」改设计。";
                 return false;
@@ -780,11 +810,11 @@ namespace PioneerFramework.GroundAssembly
                 reason = stageGap + "用「下一枚」改设计重建。";
                 return false;
             }
-            if (!ActiveStageReady)
+            if (!ActiveStageReadyWith(catalogLookup))
             {
                 reason = $"活动级 {ActiveStage} 不能自己点火（引擎 {EngineCountInStage(ActiveStage)} / "
-                    + $"工质箱 {TankCountInStage(ActiveStage)}）：发射必被拒。"
-                    + $"当前：{StageDiagnosis()}。用「下一枚」改设计重建。";
+                    + $"工质箱 {TankCountInStage(ActiveStage, catalogLookup)}）：发射必被拒。"
+                    + $"当前：{StageDiagnosis(catalogLookup)}。用「下一枚」改设计重建。";
                 return false;
             }
 

@@ -44,6 +44,26 @@ namespace PioneerFramework
             // 跑不完/还没判据的**逐条显式登记**（不许用沉默冒充全覆盖）
             AddAction("大气/悬浮/档位判据", "00 验收", 58, AtmosphereAcceptanceRunner.Run, null);
             AddAction("【08】一键测试（全覆盖）", "00 验收", 35, FullTestRunner.Run, null);
+            // B1（2026-12-20）：Group T2 解耦气动核心纯表自检（BoxElement 前飞/侧滑/力矩/隐式）。
+            AddAction("【B1】Group气动表·一键自检（BoxElement 前飞/侧滑/力矩；不建船）", "00 验收", 32,
+                GroupAeroCoreAcceptanceRunner.Run, null);
+            // B2a（2026-12-20）：翼面/T2 解耦表纯核心自检（升力/阻力/俯仰力矩/迎角符号/越界失败）。
+            AddAction("【B2a】翼面气动·一键自检（CL/CD、升力/力矩；不建船）", "00 验收", 31,
+                WingAeroAcceptanceRunner.Run, null);
+            // B2b1（2026-12-20）：操纵面/控制导数/速率/偏转纯表自检。
+            AddAction("【B2b1】操纵面/飞行控制·一键自检（clDeflect/通道/速率；不建船）", "00 验收", 30,
+                FlightControlAcceptanceRunner.Run, null);
+            // B2b2（2026-12-20）：生成 XML 单 part 翼面飞机（地球 5km）+ 下一物理步 T2/操纵面/飞行控制自检。
+            AddAction("【B2b2/B3a】单part翼面飞机·生成+自检（推进+操纵面；地球 5km；不自动清场）", "00 验收", 29,
+                AircraftAcceptanceRunner.Run, null);
+            AddAction("【单part小飞机】真实飞行（5km；重力开；手动键/SAS/前进油门）", "00 验收", 28,
+                AircraftFlightDemoRunner.Run, null);
+            // P0-1（2026-12-20 用户要游戏内一键测试）：真实物理步验证快路径/饱和，自动判 PASS/FAIL 并清场。
+            AddAction("【P0-1】姿态力矩闭环·一键验收（快路径 0.25 / 饱和 0.5；自动清场）", "00 验收", 33,
+                AttitudeTorqueAcceptanceRunner.Run,
+                () => AttitudeTorqueAcceptanceRunner.IsRunning
+                    ? "P0-1 姿态力矩闭环验收（运行中…）"
+                    : "【P0-1】姿态力矩闭环·一键验收（快路径 0.25 / 饱和 0.5；自动清场）");
             AddAction("【降落】验收（只跑降落/撞击；不弹其他窗口）", "00 验收", 36,
                 RunLandingAcceptanceOnly, null);
             AddAction("【船格】船列表/涂刷（P2-2；先「新建空船」）", "00 验收", 31,

@@ -39,8 +39,32 @@ namespace PioneerFramework
         public string defName = null!;   // null!：引擎/Def/存档绑定（N2 可空族家规）
         public DVector3 positionShip;    // 相对 Entity 原点（物理米）
         public DVector3 boundsSizeShip;  // AABB 尺寸（物理米）
+        /// <summary>
+        /// 物理包络中心相对 `positionShip` 的**件局部**偏移（默认 0 = 盒心就在 positionShip；随 rotationShip 旋转）。
+        /// 地图件 = 地图体素带的中心 (0, +2.5, 0)，见 <see cref="MapPartEnvelope"/>：
+        /// 盒中心 = positionShip + R_part·boundsCenterShip、尺寸 = boundsSizeShip。
+        /// 不搬 positionShip：MapCoordMapper 的“地图中心 = part.positionShip、地面 y=0”约定不变。
+        /// </summary>
+        public DVector3 boundsCenterShip;
         /// <summary>B3：零件自身在船体系里的姿态（默认 identity）。碰撞/命中/惯量/渲染共用。</summary>
         public DQuaternion rotationShip = DQuaternion.identity;
+
+        /// <summary>
+        /// **几何事件源**（P0-4，2026-12-20）：这些字段是物理形状的真相；运行时修改它们必须同时
+        /// 调用 <see cref="NotifyGeometryChanged"/>（或走 `SpaceEntity` 的几何 API，由它统一递增版本）。
+        /// HP/condition/燃料/控制偏转不调本方法。owner = 所属实体（不序列化；SetParts/AddPart/读档时重挂）。
+        /// </summary>
+        [Unsaved] internal SpaceEntity? owner;
+
+        /// <summary>B2a：气动零件数据瞬态解析缓存（主线程从 ShipPartDef.aeroRef 解析；不序列化）。
+        /// aeroDef 直接引用供测试/调试注入；aeroDefInvalid = 有 aeroRef 但解析失败（失败，不退回 T1）。</summary>
+        [Unsaved] internal AeroPartDef? aeroDef;
+        [Unsaved] internal bool aeroDefResolved;
+        [Unsaved] internal bool aeroDefInvalid;
+
+        /// <summary>形状/位置/旋转/摧毁等几何变化后通知所属实体（几何版本递增）。无 owner 时无事发生
+        /// （创建期由 SetParts/AddPart 统一递增）。</summary>
+        internal void NotifyGeometryChanged() => owner?.NotifyPartGeometryChanged();
         /// <summary>B3：形状预设（Box/Cylinder/Sphere）；`PartInertiaComponent` 存在时以组件为准。</summary>
         public InertiaTensor.Shape shape = InertiaTensor.Shape.Box;
         /// <summary>B3：分级预留（只存不用；分级行为后置）。</summary>
@@ -398,6 +422,8 @@ namespace PioneerFramework
                 condition = 0f;         // §11.6 判据：摧毁 ⇒ 维护值归零
                 NotifyDestroyed();
                 InvalidateStats();
+                // P0-4：真正摧毁是几何变化（气动来源消失）；HP 下降不是。
+                NotifyGeometryChanged();
             }
         }
 
@@ -463,6 +489,7 @@ namespace PioneerFramework
             Scribe_Values.Look(ref defName, "defName");
             DVector3.Scribe("positionShip", ref positionShip);
             DVector3.Scribe("boundsSizeShip", ref boundsSizeShip);
+            DVector3.Scribe("boundsCenterShip", ref boundsCenterShip);
             DQuaternion.Scribe("rotationShip", ref rotationShip);
             Scribe_Values.Look(ref shape, "shape", InertiaTensor.Shape.Box);
             Scribe_Values.Look(ref stageId, "stageId", 0);

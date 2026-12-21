@@ -200,7 +200,9 @@ namespace PioneerFramework
                         if (part.IsDestroyed || cameraReliefPartIds.Contains(part.PartId)) continue;
                         Vector3 size = (Vector3)part.BoundsSizeShip;
                         size = new(Mathf.Max(size.x, 1), Mathf.Max(size.y, 1), Mathf.Max(size.z, 1));
-                        entityRadius = Mathf.Max(entityRadius, (float)part.PositionShip.magnitude + size.magnitude * .5f);
+                        DVector3 center = part.PositionShip
+                            + DVector3.Rotate(part.BoundsCenterShip, part.RotationShip);
+                        entityRadius = Mathf.Max(entityRadius, (float)center.magnitude + size.magnitude * .5f);
                     }
                     if (entityRadius <= 0) entityRadius = (float)entity.AabbHalfSize.magnitude;
                 }

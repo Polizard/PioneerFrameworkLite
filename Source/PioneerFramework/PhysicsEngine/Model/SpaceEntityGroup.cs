@@ -593,6 +593,100 @@ namespace PioneerFramework
         /// 供群级推进源缓存判陈旧（见 SpaceGameComp.GetGroupPropulsionSource）。</summary>
         internal int entitySetVersion;
 
+        /// <summary>
+        /// P0-4 **群级几何版本**（2026-12-20）：气动缓存（批 B）每群每步只比这个 int（O(1)）。
+        /// 由几何事件递增：件集/件位置/bounds/旋转/摧毁、实体相对位姿、实体集增删；
+        /// HP/condition/燃料/质心/控制偏转、组自身位置/速度/姿态**不**递增。不写存档、读档后缓存为空。
+        /// </summary>
+        public int GeometryVersion { get; private set; }
+
+        /// <summary>几何事件（来自实体/件/实体集变化）；只做 ++，不扫描、不分配。</summary>
+        internal void NotifyGeometryChanged() => GeometryVersion++;
+
+        /// <summary>P0-3：大气采样缓存（瞬态、不序列化）。键 = (seconds, 天体, 位置, 速度)；
+        /// 同键的所有消费者共享一份 ρ/p/T/a/vAir；子步时刻/位置变化会重采；无介质/出顶也缓存缺席。</summary>
+        [Unsaved] internal double aeroSampleSeconds;
+        [Unsaved] internal int aeroSampleBodyId = -1;
+        [Unsaved] internal DVector3 aeroSamplePosition;
+        [Unsaved] internal DVector3 aeroSampleVelocity;
+        [Unsaved] internal bool aeroSampleKeyValid;
+        [Unsaved] internal AtmosphereSample aeroSample;
+        [Unsaved] internal DVector3 aeroSampleAirVelocity;
+
+        /// <summary>P0-1：本步控制目标（世界系 ω，rad/s）+ 是否有效。由手动/SAS/对准写，并行物理末尾
+        /// 的 `AttitudeTorqueClosure` 闸门用后清零（一步一请求）。不序列化。</summary>
+        [Unsaved] internal DVector3 controlTargetOmega;
+        [Unsaved] internal bool controlTargetValid;
+        /// <summary>B7a：本步实际执行器可用控制角冲量（本体系；轮容量 + RCS 力矩×dt + 操纵面力矩×dt）。</summary>
+        [Unsaved] internal DVector3 actualActuatorImpulseCapacityBody;
+        /// <summary>B7b：本步操纵面三通道控制效能列（Nm / 归一化偏转，本体系）；仅目标+操纵面时有效。</summary>
+        [Unsaved] internal DVector3 controlTorqueColumnPitch;
+        [Unsaved] internal DVector3 controlTorqueColumnRoll;
+        [Unsaved] internal DVector3 controlTorqueColumnYaw;
+        [Unsaved] internal bool controlTorqueColumnsValid;
+        /// <summary>B7c：本步轮/RCS 实际控制角冲量容量与待主线程落账（本体系）。</summary>
+        [Unsaved] internal DVector3 wheelImpulseCapacityBody;
+        [Unsaved] internal DVector3 rcsImpulseCapacityBody;
+        [Unsaved] internal DVector3 pendingWheelImpulseBody;
+        [Unsaved] internal DVector3 pendingRcsImpulseBody;
+        [Unsaved] internal double rcsArmMeters;
+        /// <summary>B8（2026-12-21）：逐轮快照（主线程 Prepare 写，并行饱和分配读；组独占）。</summary>
+        [Unsaved] internal int wheelUnitCount;
+        [Unsaved] internal int[]? wheelUnitEntityIds;
+        [Unsaved] internal double[]? wheelUnitCapacities;
+        [Unsaved] internal DVector3[]? wheelUnitMoments;
+        [Unsaved] internal DVector3[]? wheelUnitAllocated;
+        /// <summary>B8：逐 RCS 喷口快照 + 每工质组（实体）可用/已耗工质。</summary>
+        [Unsaved] internal int rcsNozzleCount;
+        [Unsaved] internal int[]? rcsNozzleFuelGroup;
+        [Unsaved] internal DVector3[]? rcsNozzleTorquePerNewton;
+        [Unsaved] internal double[]? rcsNozzleMaxImpulse;
+        [Unsaved] internal double[]? rcsNozzleExhaustVelocity;
+        [Unsaved] internal double[]? rcsNozzleUsedImpulse;
+        [Unsaved] internal int rcsFuelGroupCount;
+        [Unsaved] internal int[]? rcsFuelEntityIds;
+        [Unsaved] internal double[]? rcsFuelAvailableKg;
+        [Unsaved] internal double[]? rcsFuelUsedKg;
+        /// <summary>B6e：无 Map 飞行配平（归一化 pitch/roll/yaw 控制偏移）；SAS 关闭时与手动输入叠加。</summary>
+        [Unsaved] internal DVector3 flightTrimCommand;
+
+        /// <summary>P0-1：本步外部力矩（船体系，N·m；当前=轮吸收后的引擎偏心残余）。主线程轮步写，
+        /// 并行物理只读。不序列化。</summary>
+        [Unsaved] internal DVector3 externalTorqueBody;
+
+        /// <summary>B1：T2 表闭包选择（瞬态）。B1 由测试/调试置位；B2 按 aeroDef 置位。
+        /// 置位 ⇒ 单 part 无 Map 的 GroupAeroTable；表失效/几何不合法 ⇒ 失败，不退回 T1。</summary>
+        [Unsaved] internal bool useAeroTable;
+        [Unsaved] internal GroupAeroTable? aeroTable;
+        [Unsaved] internal int aeroTableGeometryVersion = -1;
+        /// <summary>B2a：aeroDef 自动选择最近检查的 GeometryVersion（每群每步 O(1) 比较；不逐 part 扫描）。</summary>
+        [Unsaved] internal int aeroDefCheckVersion = -1;
+
+        /// <summary>B2b1：飞行控制通道（瞬态）。命令/实际偏转按 (pitch, roll, yaw) 归一化 [-1,1]；
+        /// 仅含操纵面的 T2 组使用。手动飞行分支写命令并清 P0-1 目标；SAS/自动/燃烧写目标时清命令。</summary>
+        [Unsaved] internal bool useFlightControl;
+        [Unsaved] internal DVector3 flightControlCommand;
+        [Unsaved] internal DVector3 flightControlActual;
+
+        /// <summary>P0-1：设置本步控制目标（世界系）；由 `AlignShipAxis`/`SteeringStepMath` 调用。
+        /// B2b1：设置精确姿态目标时清除飞行控制命令（SAS/自动/燃烧优先）。</summary>
+        internal void SetControlTargetOmega(DVector3 omega)
+        {
+            controlTargetOmega = omega;
+            controlTargetValid = true;
+            flightControlCommand = DVector3.zero;
+        }
+
+        /// <summary>B2b1：手动飞行控制命令（Pitch/Roll/Yaw 归一化）；清 P0-1 目标，由气动操纵面产生力矩。</summary>
+        internal void SetFlightControlCommand(DVector3 command)
+        {
+            controlTargetValid = false;
+            flightControlCommand = new DVector3(
+                System.Math.Clamp(command.x, -1.0, 1.0),
+                System.Math.Clamp(command.y, -1.0, 1.0),
+                System.Math.Clamp(command.z, -1.0, 1.0));
+        }
+
         // ── 群级推进源聚合器缓存（无 Map 多推进实体组，不序列化）──
         // 指纹 = entitySetVersion ⊕ 各推进实体 PropulsionVersion，两者之外无输入，
         // 故指纹匹配即可复用实例（聚合器 Networks 懒构建一次，此后只读）。
@@ -1239,12 +1333,12 @@ namespace PioneerFramework
 
         public void AddEntity(int entityId)
         {
-            if (entityIds.Add(entityId)) entitySetVersion++;
+            if (entityIds.Add(entityId)) { entitySetVersion++; NotifyGeometryChanged(); }
         }
 
         public void RemoveEntity(int entityId)
         {
-            if (entityIds.Remove(entityId)) entitySetVersion++;
+            if (entityIds.Remove(entityId)) { entitySetVersion++; NotifyGeometryChanged(); }
         }
         public bool ContainsEntity(int entityId) => entityIds.Contains(entityId);
         /// <summary>

@@ -133,6 +133,7 @@ namespace PioneerFramework
                     StageId = part.stageId,
                     PositionShip = part.positionShip,
                     BoundsSizeShip = part.boundsSizeShip,
+                    BoundsCenterShip = part.boundsCenterShip,
                     RotationShip = part.rotationShip,
                     PositionGroup = PartWorld.PartGroupLocalPos(entity, groupRot, part),
                     RotationGroup = PartWorld.PartGroupLocalRotation(entity, groupRot, part),
