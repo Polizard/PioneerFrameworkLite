@@ -153,6 +153,9 @@ namespace PioneerFramework.Tiles
             pending.Remove(layer);
             pendingErrors.Remove(layer);
             replayed.Remove(layer);
+            // P-3：读档（LoadingVars）先清掉该层可能残留的 tag 侧表（换世界/同对象重载）；
+            // 有 pflLayerTiles → ExposeBody 前缀重放后由 InstallReplayGeometry 重新写入；无 → 该层全部默认 tag、零字段。
+            PlanetLayerTagStore.Remove(layer);
             if (string.IsNullOrEmpty(payload))
             {
                 return; // 旧档 / 未编辑层：什么都不做
@@ -175,6 +178,7 @@ namespace PioneerFramework.Tiles
             {
                 pendingErrors.Remove(layer);
                 pending.Remove(layer);
+                PlanetLayerTagStore.Remove(layer);
                 Reject(layer, "CorruptLog", new List<string>
                 {
                     "layer=#" + SafeLayerId(layer) + " 的 " + FieldName + " 解析失败：" + parseError,
@@ -187,6 +191,7 @@ namespace PioneerFramework.Tiles
             pending.Remove(layer);
             if (!(layer is SurfaceLayer))
             {
+                PlanetLayerTagStore.Remove(layer);
                 Reject(layer, "CorruptLog", new List<string>
                 {
                     "layer=#" + SafeLayerId(layer) + " 类型 " + layer.GetType().FullName + " 不支持瓦片编辑日志（只支持 SurfaceLayer 及其子类）",
@@ -199,11 +204,13 @@ namespace PioneerFramework.Tiles
             }
             catch (Exception ex)
             {
+                PlanetLayerTagStore.Remove(layer);
                 Reject(layer, "ReplayFailed", new List<string> { "layer=#" + SafeLayerId(layer) + " 读基线几何失败：" + Describe(ex) });
                 return;
             }
             if (baseline.CellCount != log.BaseCount)
             {
+                PlanetLayerTagStore.Remove(layer);
                 Reject(layer, "HashMismatch", new List<string>
                 {
                     "layer=#" + SafeLayerId(layer) + " 原版重建的基线格数=" + baseline.CellCount.ToString(CultureInfo.InvariantCulture)
@@ -220,11 +227,13 @@ namespace PioneerFramework.Tiles
             }
             catch (Exception ex)
             {
+                PlanetLayerTagStore.Remove(layer);
                 Reject(layer, "ReplayFailed", new List<string> { "layer=#" + SafeLayerId(layer) + " 重放抛异常：" + Describe(ex) });
                 return;
             }
             if (final == null)
             {
+                PlanetLayerTagStore.Remove(layer);
                 Reject(layer, "ReplayFailed", new List<string>
                 {
                     "layer=#" + SafeLayerId(layer) + " 编辑日志重放失败（步数=" + log.Steps.Count.ToString(CultureInfo.InvariantCulture) + "）：" + replayError,
@@ -250,6 +259,7 @@ namespace PioneerFramework.Tiles
             }
             if (issues.Count > 0)
             {
+                PlanetLayerTagStore.Remove(layer);
                 issues.Insert(0, "layer=#" + SafeLayerId(layer) + " 基线重放核对失败（baseCount=" + log.BaseCount.ToString(CultureInfo.InvariantCulture)
                     + " finalCount=" + log.FinalCount.ToString(CultureInfo.InvariantCulture) + " 步数=" + log.Steps.Count.ToString(CultureInfo.InvariantCulture) + "）");
                 Reject(layer, "HashMismatch", issues);
@@ -261,6 +271,7 @@ namespace PioneerFramework.Tiles
             }
             catch (Exception ex)
             {
+                PlanetLayerTagStore.Remove(layer);
                 Reject(layer, "ReplayFailed", new List<string> { "layer=#" + SafeLayerId(layer) + " 安装重放几何失败：" + Describe(ex) });
                 return;
             }
@@ -364,8 +375,10 @@ namespace PioneerFramework.Tiles
             }
             if (grid == null || Find.World == null)
             {
+                PlanetLayerTagStore.Prune(Array.Empty<PlanetLayer>());
                 return;
             }
+            PlanetLayerTagStore.Prune(new List<PlanetLayer>(grid.PlanetLayers.Values));
             foreach (KeyValuePair<PlanetLayer, PlanetLayerTilesRecord> pair in records)
             {
                 EnsureExternalLayerArrays(pair.Key, pair.Value.FinalCount);
@@ -425,6 +438,7 @@ namespace PioneerFramework.Tiles
             pendingErrors.Remove(layer);
             replayed.Remove(layer);
             records.Remove(layer);
+            PlanetLayerTagStore.Remove(layer);
             Diagnostics.Error(Subsystem, code, issues);
         }
 

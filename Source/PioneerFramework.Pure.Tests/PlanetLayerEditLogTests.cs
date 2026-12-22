@@ -57,7 +57,9 @@ namespace PioneerFramework.Pure.Tests
             string payload = PlanetTileEditLogCodec.Encode(log);
             Assert.True(PlanetTileEditLogCodec.TryDecode(payload, out PlanetLayerTilesLog? decoded, out List<string> errors), string.Join(" | ", errors));
             Assert.NotNull(decoded);
-            Assert.Equal(1, decoded!.Version);
+        // P-3：保存一律写 v2（Add 带 tag 字段；v1 旧日志仍可读 = 全默认 tag）
+        Assert.Equal(PlanetLayerTilesLog.CurrentVersion, decoded!.Version);
+        Assert.Equal(2, decoded.Version);
             Assert.Equal(4, decoded.BaseCount);
             Assert.Equal(5, decoded.FinalCount);
             Assert.Equal("0123456789abcdef", decoded.GeometryHash);
@@ -94,7 +96,8 @@ namespace PioneerFramework.Pure.Tests
 
         [Theory]
         [InlineData("")]
-        [InlineData("2|4|4|0123456789abcdef|fedcba9876543210|3F000000|0|")]
+        // P-3：v2 已合法；未知版本用 3 验证响亮拒绝
+        [InlineData("3|4|4|0123456789abcdef|fedcba9876543210|3F000000|0|")]
         [InlineData("1|4|4|0123456789abcdef|fedcba9876543210|3F000000|1|")]
         [InlineData("1|x|4|0123456789abcdef|fedcba9876543210|3F000000|0|")]
         [InlineData("1|4|4|ZZ23456789abcdef|fedcba9876543210|3F000000|0|")]

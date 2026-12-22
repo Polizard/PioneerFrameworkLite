@@ -4,51 +4,180 @@ using System.Collections.Generic;
 namespace PioneerFramework.Tiles
 {
     /// <summary>
-    /// 几何派生量的确定性算法（纯逻辑，零引擎依赖）。
-    ///
-    /// 目前只有"平均格大小"一项：与原版 <c>PlanetLayer.CalculateAverageTileSize</c> **逐算式同构**：
+    /// 纯几何度量（P-3 起带 tag）：
     /// <list type="bullet">
-    /// <item>格中心 = 该格顶点的 float 累加平均（同原版 <c>IntGetTileCenter</c> 的累加顺序）；</item>
-    /// <item>距离 = 原版 <c>Vector3.Distance</c> 同式：float 差 → float 平方和 → (float)Math.Sqrt；</item>
-    /// <item>对所有格 i 的每个邻居 j 求和（每对相邻格计两次），double 累加，最后 (float)(sum / count)。</item>
+    /// <item><see cref="AverageTileSize(PlanetLayerState)"/> = **默认 tag** 的 avg（= 层字段 averageTileSize 的语义）；
+    /// 旧层全默认 tag 时与旧算法逐位相同（同遍历顺序、同 float 中心、同 float 距离、同 double 累加、每对按有向邻居计两次）。</item>
+    /// <item>按 tag 的 avg：只统计**两端 tag 相同且都等于该 tag** 的邻居对；跨 tag 邻居对不计入任何 tag；
+    /// 某 tag 有瓦片但没有同 tag 邻居对 → 该 tag 1f；没有默认 tag 瓦片（或空层/无邻居对）→ 默认 tag 1f。</item>
     /// </list>
-    /// 空层（格数 0）返回 1f（原版 <c>tileIDToNeighbors_offsets.Length == 0</c> 的早退）。
-    /// **没有任何邻居对**（例如只剩 1 个孤立格：每格都是边界边）时也返回 1f —— 这是本系统对退化合法态
-    /// 的确定约定：原版此处是 <c>0.0 / 0</c> → NaN（NaN 会让整层无法存档/无法通过校验），
-    /// 而 1f 与空层同值、是"没有可测格距"的中性值。邻居 tileId 越界等**真错误**仍抛（不兜底）。
-    ///
-    /// 为什么要它：<see cref="PlanetTileDraft"/> 的产物必须自带与新几何一致的平均格大小
-    /// （否则 <c>approximateDistanceInTiles / GetTileSize</c> 等仍按旧数走，且几何指纹会失真）。
-    /// 用同一套 float 算式 ⇒ 对未改动几何的层，重算结果与原版存下的值逐位一致（同态重写 hash 不变）。
     /// </summary>
     public static class PlanetTileGeometry
     {
-        /// <summary>从层状态算平均格大小（取 <see cref="PlanetLayerState"/> 的几何四数组）。</summary>
+        /// <summary>默认 tag 的 avg（旧签名语义；= <see cref="AverageTileSize(PlanetLayerState, string)"/> 传默认 tag）。</summary>
         public static float AverageTileSize(PlanetLayerState state)
         {
             if (state == null)
             {
                 throw new ArgumentNullException(nameof(state));
             }
-            return AverageTileSize(state.Vertices, state.VertexOffsets, state.NeighborOffsets, state.Neighbors);
+            return AverageTileSize(state, PlanetTileTags.Default);
         }
 
-        /// <summary>从几何四数组算平均格大小（原版 <c>CalculateAverageTileSize</c> 同式）。</summary>
-        public static float AverageTileSize(IReadOnlyList<TileVec3>? vertices, IReadOnlyList<int>? vertexOffsets,
-            IReadOnlyList<int>? neighborOffsets, IReadOnlyList<PlanetTileRef>? neighbors)
+        /// <summary>
+        /// 指定 tag 的 avg：仅两端 tag 都等于 <paramref name="tag"/> 的邻居对计入（每对按有向邻居计两次）。
+        /// <paramref name="tag"/> 必须合法（非 null、长度/字符规则见 <see cref="PlanetTileTags"/>）；非法抛 <see cref="ArgumentException"/>。
+        /// 旧状态（Cells 缺该项/为空）按默认 tag 处理。
+        /// </summary>
+        public static float AverageTileSize(PlanetLayerState state, string tag)
         {
-            IReadOnlyList<int> neighborOffsetsList = neighborOffsets ?? Array.Empty<int>();
+            if (state == null)
+            {
+                throw new ArgumentNullException(nameof(state));
+            }
+            if (!PlanetTileTags.IsValid(tag))
+            {
+                throw new ArgumentException("非法 tag：" + PlanetTileTags.Describe(tag), nameof(tag));
+            }
+            IReadOnlyList<int> neighborOffsetsList = state.NeighborOffsets ?? Array.Empty<int>();
             if (neighborOffsetsList.Count == 0)
             {
                 return 1f;
             }
-            IReadOnlyList<int> vertexOffsetsList = vertexOffsets ?? Array.Empty<int>();
+            IReadOnlyList<TileCellState> cells = state.Cells ?? Array.Empty<TileCellState>();
+            string[] tagArray = BuildTagArray(cells, neighborOffsetsList.Count);
+            return AverageTileSizeCore(state.Vertices ?? Array.Empty<TileVec3>(), state.VertexOffsets ?? Array.Empty<int>(),
+                neighborOffsetsList, state.Neighbors ?? Array.Empty<PlanetTileRef>(), tagArray, tag);
+        }
+
+        /// <summary>旧算法（无 tag）：所有邻居对都计入（等价于全部格都是默认 tag 时的默认 tag avg）。保持逐位兼容。</summary>
+        public static float AverageTileSize(IReadOnlyList<TileVec3>? vertices, IReadOnlyList<int>? vertexOffsets,
+            IReadOnlyList<int>? neighborOffsets, IReadOnlyList<PlanetTileRef>? neighbors)
+        {
+            return AverageTileSizeCore(vertices ?? Array.Empty<TileVec3>(), vertexOffsets ?? Array.Empty<int>(),
+                neighborOffsets ?? Array.Empty<int>(), neighbors ?? Array.Empty<PlanetTileRef>(), null, null);
+        }
+
+        /// <summary>
+        /// P-3 逐格 tag 版（数组形态）：只统计两端 tag 相同且等于 <paramref name="tag"/> 的邻居对；
+        /// <paramref name="cellTags"/> 为 null 或对应项为 null 时按默认 tag 处理。
+        /// </summary>
+        public static float AverageTileSize(IReadOnlyList<TileVec3>? vertices, IReadOnlyList<int>? vertexOffsets,
+            IReadOnlyList<int>? neighborOffsets, IReadOnlyList<PlanetTileRef>? neighbors,
+            IReadOnlyList<string>? cellTags, string tag)
+        {
+            if (!PlanetTileTags.IsValid(tag))
+            {
+                throw new ArgumentException("非法 tag：" + PlanetTileTags.Describe(tag), nameof(tag));
+            }
+            return AverageTileSizeCore(vertices ?? Array.Empty<TileVec3>(), vertexOffsets ?? Array.Empty<int>(),
+                neighborOffsets ?? Array.Empty<int>(), neighbors ?? Array.Empty<PlanetTileRef>(), cellTags, tag);
+        }
+
+        /// <summary>
+        /// 全部出现过的 tag（含默认 tag）→ 各自 avg 的只读字典（Ordinal 比较；每次调用新字典，调用方改了不影响别处）。
+        /// 一次遍历同时累加各 tag，口径同 <see cref="AverageTileSize(PlanetLayerState, string)"/>：
+        /// 两端同 tag 的邻居对才计入该 tag；某 tag 有瓦片但无同 tag 邻居对 → 1f；空层 → 空字典。
+        /// </summary>
+        public static IReadOnlyDictionary<string, float> AverageTileSizeByTag(PlanetLayerState state)
+        {
+            if (state == null)
+            {
+                throw new ArgumentNullException(nameof(state));
+            }
+            Dictionary<string, float> result = new Dictionary<string, float>(StringComparer.Ordinal);
+            IReadOnlyList<int> neighborOffsetsList = state.NeighborOffsets ?? Array.Empty<int>();
+            IReadOnlyList<TileCellState> cells = state.Cells ?? Array.Empty<TileCellState>();
+            int cellCount = neighborOffsetsList.Count;
+            if (cellCount == 0)
+            {
+                return result;
+            }
+            string[] tagArray = BuildTagArray(cells, cellCount);
+            Dictionary<string, SumCount> sums = new Dictionary<string, SumCount>(StringComparer.Ordinal);
+            for (int i = 0; i < cellCount; i++)
+            {
+                string t = tagArray[i];
+                if (!sums.ContainsKey(t))
+                {
+                    sums[t] = default(SumCount);
+                }
+            }
+            IReadOnlyList<TileVec3> vertexList = state.Vertices ?? Array.Empty<TileVec3>();
+            IReadOnlyList<int> vertexOffsetsList = state.VertexOffsets ?? Array.Empty<int>();
+            if (vertexOffsetsList.Count != cellCount)
+            {
+                throw new ArgumentException("vertexOffsets 与 neighborOffsets 长度必须相等（都等于格数）", nameof(state));
+            }
+            IReadOnlyList<PlanetTileRef> neighborList = state.Neighbors ?? Array.Empty<PlanetTileRef>();
+            for (int i = 0; i < cellCount; i++)
+            {
+                TileVec3 center = Center(vertexList, vertexOffsetsList, i);
+                int start = neighborOffsetsList[i];
+                int end = i + 1 < cellCount ? neighborOffsetsList[i + 1] : neighborList.Count;
+                string ti = tagArray[i];
+                for (int j = start; j < end; j++)
+                {
+                    int tileId = neighborList[j].TileId;
+                    if (tileId < 0 || tileId >= cellCount)
+                    {
+                        throw new InvalidOperationException("邻居 tileId 越界：" + tileId + "（格数 " + cellCount + "）");
+                    }
+                    if (!string.Equals(tagArray[tileId], ti, StringComparison.Ordinal))
+                    {
+                        continue; // 跨 tag 邻居对不计入任何 tag
+                    }
+                    TileVec3 center2 = Center(vertexList, vertexOffsetsList, tileId);
+                    SumCount current = sums[ti];
+                    current.Sum += (double)Distance(center, center2);
+                    current.Count++;
+                    sums[ti] = current;
+                }
+            }
+            foreach (KeyValuePair<string, SumCount> pair in sums)
+            {
+                float avg = pair.Value.Count == 0 ? 1f : (float)(pair.Value.Sum / (double)pair.Value.Count);
+                result[pair.Key] = avg;
+            }
+            return result;
+        }
+
+        private struct SumCount
+        {
+            public double Sum;
+            public int Count;
+        }
+
+        private static string[] BuildTagArray(IReadOnlyList<TileCellState> cells, int cellCount)
+        {
+            string[] tags = new string[cellCount];
+            int usable = cells != null ? cells.Count : 0;
+            for (int i = 0; i < cellCount; i++)
+            {
+                if (i < usable && cells![i] != null)
+                {
+                    tags[i] = PlanetTileTags.OrDefault(cells[i].Tag);
+                }
+                else
+                {
+                    tags[i] = PlanetTileTags.Default;
+                }
+            }
+            return tags;
+        }
+
+        private static float AverageTileSizeCore(IReadOnlyList<TileVec3> vertexList, IReadOnlyList<int> vertexOffsetsList,
+            IReadOnlyList<int> neighborOffsetsList, IReadOnlyList<PlanetTileRef> neighborList,
+            IReadOnlyList<string>? cellTags, string? filterTag)
+        {
+            if (neighborOffsetsList.Count == 0)
+            {
+                return 1f;
+            }
             if (vertexOffsetsList.Count != neighborOffsetsList.Count)
             {
-                throw new ArgumentException("vertexOffsets 与 neighborOffsets 长度必须相等（都等于格数）", nameof(vertexOffsets));
+                throw new ArgumentException("vertexOffsets 与 neighborOffsets 长度必须相等（都等于格数）", "vertexOffsets");
             }
-            IReadOnlyList<TileVec3> vertexList = vertices ?? Array.Empty<TileVec3>();
-            IReadOnlyList<PlanetTileRef> neighborList = neighbors ?? Array.Empty<PlanetTileRef>();
             int cellCount = neighborOffsetsList.Count;
             double sum = 0.0;
             int count = 0;
@@ -57,12 +186,25 @@ namespace PioneerFramework.Tiles
                 TileVec3 center = Center(vertexList, vertexOffsetsList, i);
                 int start = neighborOffsetsList[i];
                 int end = i + 1 < cellCount ? neighborOffsetsList[i + 1] : neighborList.Count;
+                string? tagI = null;
+                if (filterTag != null)
+                {
+                    tagI = CellTag(cellTags, i);
+                    if (!string.Equals(tagI, filterTag, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+                }
                 for (int j = start; j < end; j++)
                 {
                     int tileId = neighborList[j].TileId;
                     if (tileId < 0 || tileId >= cellCount)
                     {
                         throw new InvalidOperationException("邻居 tileId 越界：" + tileId + "（格数 " + cellCount + "）");
+                    }
+                    if (filterTag != null && !string.Equals(CellTag(cellTags, tileId), filterTag, StringComparison.Ordinal))
+                    {
+                        continue; // 跨 tag（或非本 tag）邻居对不计入
                     }
                     TileVec3 center2 = Center(vertexList, vertexOffsetsList, tileId);
                     sum += (double)Distance(center, center2);
@@ -76,7 +218,15 @@ namespace PioneerFramework.Tiles
             return (float)(sum / (double)count);
         }
 
-        /// <summary>格中心：顶点 float 累加平均（与原版 <c>IntGetTileCenter</c> 同序、同 float 运算）。</summary>
+        private static string CellTag(IReadOnlyList<string>? cellTags, int index)
+        {
+            if (cellTags == null || index < 0 || index >= cellTags.Count || cellTags[index] == null)
+            {
+                return PlanetTileTags.Default;
+            }
+            return cellTags[index];
+        }
+
         private static TileVec3 Center(IReadOnlyList<TileVec3> vertices, IReadOnlyList<int> vertexOffsets, int tileId)
         {
             int start = vertexOffsets[tileId];
@@ -96,7 +246,6 @@ namespace PioneerFramework.Tiles
             return new TileVec3(x / n, y / n, z / n);
         }
 
-        /// <summary>两点距离：与原版 <c>Vector3.Distance</c>（(a-b).magnitude）同式。</summary>
         private static float Distance(TileVec3 a, TileVec3 b)
         {
             float dx = a.X - b.X;

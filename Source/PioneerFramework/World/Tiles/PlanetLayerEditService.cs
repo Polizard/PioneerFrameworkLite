@@ -195,12 +195,12 @@ namespace PioneerFramework.Tiles
                 trace.Add(Step("PRE", layer, true, h0, "引用预检 0 问题：" + plan.Describe()));
             }
 
-            // 持久化（P4b）：把本批次的几何操作录成编辑日志的一步（纯逻辑、不碰层）。
+            // 持久化（P4b + P-3）：把本批次的几何操作与 tag 变更（Add 的 Tag / UpdateTile 改 tag）录成编辑日志的一步（纯逻辑、不碰层）。
             // 失败（如句柄映射异常）⇒ 层尚未动，零改动拒绝。只有成功走到 S5 收尾才追加进该层的日志。
             PlanetTileEditStep? stepRecord = null;
             try
             {
-                stepRecord = PlanetTileEditLog.RecordStep(batch);
+                stepRecord = PlanetTileEditLog.RecordStep(batch, snapshot.State, remap, draft.State);
             }
             catch (Exception ex)
             {
@@ -310,7 +310,8 @@ namespace PioneerFramework.Tiles
                         plan, referenceLog, migrators, participants, context);
                 }
                 // 持久化（P4b）：把本步追加进该层的编辑日志（此时旧对象仍扣在快照里 ⇒ 抛异常还能回滚）。
-                // 纯数据批次（UpdateTile，stepRecord==null）不改几何 → 不追加步骤；回滚/失败路径不会走到这里。
+                // 只改非 tag 逐格数据的批次（stepRecord==null，原版数组自行保存）不追加步骤；改 tag 的 UpdateTile 已录成 UpdateTag 步。
+                // 回滚/失败路径不会走到这里。
                 PlanetLayerTilesPersistence.RecordCommit(layer, stepRecord, remap.OldCount, draft.State.CellCount,
                     draft.State.GeometryHash(), h5, draft.State.AverageTileSize);
                 PlanetLayerWriter.ReleaseOld(snapshot);

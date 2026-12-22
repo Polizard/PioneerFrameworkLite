@@ -68,6 +68,7 @@ namespace PioneerFramework.Tiles
                     RiverDist = riverDist,
                     PotentialRoads = Array.Empty<TileLink>(),
                     PotentialRivers = Array.Empty<TileLink>(),
+                    Tag = c.Tag ?? PlanetTileTags.Default,
                 };
             }
             // 道路/河流：原版序列化→反序列化的对称展开（需要邻居表判断"邻居是否在邻接表里"）。
@@ -93,6 +94,7 @@ namespace PioneerFramework.Tiles
                     RiverDist = c.RiverDist,
                     PotentialRoads = roads.TryGetValue(i, out List<TileLink>? r) ? r.ToArray() : Array.Empty<TileLink>(),
                     PotentialRivers = rivers.TryGetValue(i, out List<TileLink>? v) ? v.ToArray() : Array.Empty<TileLink>(),
+                    Tag = c.Tag,
                 };
             }
             return new PlanetLayerState

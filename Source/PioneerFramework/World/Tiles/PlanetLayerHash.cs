@@ -92,6 +92,47 @@ namespace PioneerFramework.Tiles
                 hash.WriteInt(neighbors[i].LayerId);
             }
             hash.WriteFloat(state.AverageTileSize);
+            WriteTagSection(ref hash, state);
+        }
+
+        /// <summary>
+        /// P-3 tag 段（GeometryHash 与 StateHash 共用；在 avg 之后**按需追加**）：
+        /// 全部格都是默认 tag ⇒ 一个字节都不写（旧层/旧档的 GeometryHash/StateHash 与旧算法逐位相同）；
+        /// 只要存在非默认 tag ⇒ 写 'T' + 逐格 tag 串（按 tile 顺序）+ 各 tag 的 avg 表（tag Ordinal 排序、float 位模式）。
+        /// 因此任意 Tag 变化（含改为另一非默认 tag）与 tag 分组变化都会改变两枚指纹；默认/非默认互换同样改变。
+        /// </summary>
+        private static void WriteTagSection(ref Fnv1a64 hash, PlanetLayerState state)
+        {
+            IReadOnlyList<TileCellState> cells = state.Cells ?? Array.Empty<TileCellState>();
+            bool anyNonDefault = false;
+            for (int i = 0; i < cells.Count; i++)
+            {
+                TileCellState? cell = cells[i];
+                if (cell != null && !PlanetTileTags.IsDefault(cell.Tag))
+                {
+                    anyNonDefault = true;
+                    break;
+                }
+            }
+            if (!anyNonDefault)
+            {
+                return;
+            }
+            hash.WriteByte((byte)'T');
+            hash.WriteInt(cells.Count);
+            for (int i = 0; i < cells.Count; i++)
+            {
+                TileCellState? cell = cells[i];
+                hash.WriteString(cell == null ? string.Empty : (cell.Tag ?? string.Empty));
+            }
+            IReadOnlyDictionary<string, float> byTag = PlanetTileGeometry.AverageTileSizeByTag(state);
+            System.Collections.Generic.List<string> keys = PlanetTileTags.SortedKeys(byTag);
+            hash.WriteInt(keys.Count);
+            for (int i = 0; i < keys.Count; i++)
+            {
+                hash.WriteString(keys[i]);
+                hash.WriteFloat(byTag[keys[i]]);
+            }
         }
 
         private static void WriteCell(ref Fnv1a64 hash, TileCellState? cell)

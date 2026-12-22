@@ -22,6 +22,8 @@ namespace PioneerFramework.Tiles
         public int RiverDist { get; set; }
         public IReadOnlyList<TileLink> PotentialRoads { get; set; } = Array.Empty<TileLink>();
         public IReadOnlyList<TileLink> PotentialRivers { get; set; } = Array.Empty<TileLink>();
+        /// <summary>P-3 逐格 tag（默认 <see cref="PlanetTileTags.Default"/> = 空串）。随 AddTile/UpdateTile/ToCellState/FromCell/深拷贝保留。</summary>
+        public string Tag { get; set; } = PlanetTileTags.Default;
 
         public TileInit()
         {
@@ -46,6 +48,7 @@ namespace PioneerFramework.Tiles
             RiverDist = source.RiverDist;
             PotentialRoads = CopyLinks(source.PotentialRoads);
             PotentialRivers = CopyLinks(source.PotentialRivers);
+            Tag = source.Tag;
         }
 
         internal static TileInit FromCell(TileCellState cell)
@@ -63,6 +66,7 @@ namespace PioneerFramework.Tiles
             init.RiverDist = cell.RiverDist;
             init.PotentialRoads = CopyLinks(cell.PotentialRoads);
             init.PotentialRivers = CopyLinks(cell.PotentialRivers);
+            init.Tag = cell.Tag ?? PlanetTileTags.Default;
             return init;
         }
 
@@ -90,6 +94,7 @@ namespace PioneerFramework.Tiles
                 RiverDist = RiverDist,
                 PotentialRoads = RemapLinks(PotentialRoads, oldToNew),
                 PotentialRivers = RemapLinks(PotentialRivers, oldToNew),
+                Tag = Tag ?? PlanetTileTags.Default,
             };
         }
 

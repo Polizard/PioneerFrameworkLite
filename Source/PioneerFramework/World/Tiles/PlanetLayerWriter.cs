@@ -21,6 +21,8 @@ namespace PioneerFramework.Tiles
         internal NativeArray<int> NeighborOffsets;
         internal NativeArray<PlanetTile> NeighborValues;
         internal float AverageTileSize;
+        /// <summary>P-3：新状态的逐格 tag（与 Tiles 同下标；S3 Write 时写入运行时侧表）。</summary>
+        internal string[] Tags = Array.Empty<string>();
         internal List<Tile> Tiles = new List<Tile>();
         internal FastTileFinder? Finder;
         internal WorldPathing? Pather;
@@ -121,6 +123,12 @@ namespace PioneerFramework.Tiles
                     prepared.NeighborValues[i] = new PlanetTile(next.Neighbors[i].TileId, layer);
                 }
                 prepared.AverageTileSize = next.AverageTileSize;
+                string[] preparedTags = new string[count];
+                for (int i = 0; i < count; i++)
+                {
+                    preparedTags[i] = next.Cells[i] != null && next.Cells[i].Tag != null ? next.Cells[i].Tag : PlanetTileTags.Default;
+                }
+                prepared.Tags = preparedTags;
                 prepared.Tiles = BuildTileClones(layer, next);
 
                 // H2：从新数组读回拼一个状态再算指纹，必须与草稿指纹 H1 一致。
@@ -162,6 +170,7 @@ namespace PioneerFramework.Tiles
             List<Tile> tileList = PlanetLayerSnapshot.ReadTileList(layer);
             tileList.Clear();
             tileList.AddRange(prepared.Tiles);
+            PlanetLayerTagStore.SetTags(layer, prepared.Tags);
             // 新的 finder/pather/filler 按 layer.TilesCount（= 新 neighborOffsets 长度）定容，必须在数组换好之后构造。
             FastTileFinder finder = new FastTileFinder(layer);
             WorldPathing pather = new WorldPathing(layer);
@@ -232,6 +241,7 @@ namespace PioneerFramework.Tiles
                 PlanetLayerReflection.NeighborOffsetsField.SetValue(layer, neighborOffsets);
                 PlanetLayerReflection.NeighborValuesField.SetValue(layer, neighborValues);
                 PlanetLayerReflection.AverageTileSizeField.SetValue(layer, finalState.AverageTileSize);
+                PlanetLayerTagStore.SetTagsFromCells(layer, finalState.Cells);
                 verts = default;
                 vertexOffsets = default;
                 neighborOffsets = default;
@@ -312,6 +322,7 @@ namespace PioneerFramework.Tiles
             PlanetLayerReflection.NeighborOffsetsField.SetValue(layer, snapshot.OldNeighborOffsets);
             PlanetLayerReflection.NeighborValuesField.SetValue(layer, snapshot.OldNeighborValues);
             PlanetLayerReflection.AverageTileSizeField.SetValue(layer, snapshot.OldAverageTileSize);
+            PlanetLayerTagStore.SetTagsFromCells(layer, snapshot.State.Cells);
             List<Tile> tileList = PlanetLayerSnapshot.ReadTileList(layer);
             tileList.Clear();
             tileList.AddRange(snapshot.OldTileOrder);
@@ -379,7 +390,8 @@ namespace PioneerFramework.Tiles
             TileCellState[] cells = new TileCellState[prepared.Tiles.Count];
             for (int i = 0; i < prepared.Tiles.Count; i++)
             {
-                cells[i] = ReadCellFromClone(prepared.Tiles[i], layer.LayerID, i);
+                string tag = i < prepared.Tags.Length ? prepared.Tags[i] : PlanetTileTags.Default;
+                cells[i] = ReadCellFromClone(prepared.Tiles[i], layer.LayerID, i, tag);
             }
             return new PlanetLayerState
             {
@@ -530,7 +542,7 @@ namespace PioneerFramework.Tiles
         }
 
         /// <summary>把克隆的 Tile 按 <see cref="PlanetLayerSnapshot"/> 同口径转回逐格纯数据（H2 回读用）。</summary>
-        private static TileCellState ReadCellFromClone(Tile? tile, int layerId, int index)
+        private static TileCellState ReadCellFromClone(Tile? tile, int layerId, int index, string tag)
         {
             if (tile == null)
             {
@@ -584,6 +596,7 @@ namespace PioneerFramework.Tiles
                 RiverDist = riverDist,
                 PotentialRoads = roads.ToArray(),
                 PotentialRivers = rivers.ToArray(),
+                Tag = tag ?? PlanetTileTags.Default,
             };
         }
     }

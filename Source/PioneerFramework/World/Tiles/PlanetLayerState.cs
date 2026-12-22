@@ -37,6 +37,11 @@ namespace PioneerFramework.Tiles
         public int RiverDist { get; init; }
         public IReadOnlyList<TileLink> PotentialRoads { get; init; } = Array.Empty<TileLink>();
         public IReadOnlyList<TileLink> PotentialRivers { get; init; } = Array.Empty<TileLink>();
+        /// <summary>
+        /// P-3 逐格 tag：度量分组标签；默认 <see cref="PlanetTileTags.Default"/>（空串）= 旧数据/未指定。
+        /// 运行时引擎层（原版 Tile）没有这个字段，由 PFL 的 per-layer 侧表合并进快照/写回（见 PlanetLayerTagStore）。
+        /// </summary>
+        public string Tag { get; init; } = PlanetTileTags.Default;
     }
 
     /// <summary>
@@ -62,6 +67,10 @@ namespace PioneerFramework.Tiles
         public TileVec3 ViewCenter { get; init; }
         public float ViewAngle { get; init; }
         public float AverageTileSize { get; init; }
+        /// <summary>层字段 averageTileSize 的语义 = **默认 tag** 的 avg（P-3；旧层全默认 tag 时与旧算法逐位相同）。</summary>
+        public float AverageTileSizeForTag(string tag) => PlanetTileGeometry.AverageTileSize(this, tag);
+        /// <summary>全部出现过的 tag（含默认 tag）各自的 avg（只读副本；无同 tag 邻居对的 tag = 1f）。</summary>
+        public IReadOnlyDictionary<string, float> AverageTileSizeByTag() => PlanetTileGeometry.AverageTileSizeByTag(this);
 
         public IReadOnlyList<TileVec3> Vertices { get; init; } = Array.Empty<TileVec3>();
         public IReadOnlyList<int> VertexOffsets { get; init; } = Array.Empty<int>();

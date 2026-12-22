@@ -356,7 +356,25 @@ namespace PioneerFramework.Tiles
             // 对未改动几何的层重算值与原版存下的值逐位一致，故同态重写不改变几何指纹。
             TileVec3[] nextVertices = vertices.ToArray();
             PlanetTileRef[] nextNeighbors = neighbors.ToArray();
-            float averageTileSize = PlanetTileGeometry.AverageTileSize(nextVertices, vertexOffsets, neighborOffsets, nextNeighbors);
+            TileCellState[] nextCells = outCells.ToArray();
+            // P-3：层字段 averageTileSize = **默认 tag** 的 avg（只统计两端都是默认 tag 的邻居对）；
+            // 全默认 tag 时与旧算法逐位相同（同遍历序/同 float 中心与距离/同 double 累加）。
+            PlanetLayerState unscored = new PlanetLayerState
+            {
+                LayerId = source.LayerId,
+                DefName = source.DefName,
+                Radius = source.Radius,
+                Origin = source.Origin,
+                ViewCenter = source.ViewCenter,
+                ViewAngle = source.ViewAngle,
+                AverageTileSize = 0f,
+                Vertices = nextVertices,
+                VertexOffsets = vertexOffsets,
+                NeighborOffsets = neighborOffsets,
+                Neighbors = nextNeighbors,
+                Cells = nextCells,
+            };
+            float averageTileSize = PlanetTileGeometry.AverageTileSize(unscored, PlanetTileTags.Default);
             PlanetLayerState next = new PlanetLayerState
             {
                 LayerId = source.LayerId,
@@ -370,7 +388,7 @@ namespace PioneerFramework.Tiles
                 VertexOffsets = vertexOffsets,
                 NeighborOffsets = neighborOffsets,
                 Neighbors = nextNeighbors,
-                Cells = outCells.ToArray(),
+                Cells = nextCells,
             };
             IReadOnlyList<PlanetTileError> nextErrors = PlanetTileRules.Validate(next);
             if (nextErrors.Count > 0)

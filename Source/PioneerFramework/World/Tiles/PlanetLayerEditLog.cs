@@ -34,7 +34,10 @@ namespace PioneerFramework.Tiles
             => (IsAdded ? "a" : "e") + Value.ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>编辑日志里记录的操作种类（只记影响几何/邻接/句柄映射的；UpdateTile 只改逐格数据，不记）。</summary>
+    /// <summary>
+    /// 编辑日志里记录的操作种类：几何/邻接/句柄映射；P-3 起还记 **UpdateTag**（UpdateTile 改 tag 时）与 Add 的 Tag。
+    /// UpdateTile 只改其它逐格数据（biome/海拔/…）仍不记（原版数组保存）。
+    /// </summary>
     public enum PlanetTileRecordedOpKind
     {
         /// <summary>AddTile(shape)（新增格的逐格数据由原版数组按最终下标保存/读回，不进日志）。</summary>
@@ -45,6 +48,8 @@ namespace PioneerFramework.Tiles
         Reshape,
         /// <summary>SetNeighbors(handle, list)（<c>Neighbors == null</c> 表示恢复自动推导）。</summary>
         SetNeighbors,
+        /// <summary>P-3：UpdateTile 改 tag（<c>Tag</c> = 新 tag；只记 tag 实际变化）。</summary>
+        UpdateTag,
     }
 
     /// <summary>
@@ -59,6 +64,8 @@ namespace PioneerFramework.Tiles
         public IReadOnlyList<TileVec3>? Vertices { get; init; }
         /// <summary>SetNeighbors：显式邻居句柄列表；null = 自动（其它操作为 null）。</summary>
         public IReadOnlyList<PlanetTileHandleRef>? Neighbors { get; init; }
+        /// <summary>P-3：Add = 新格 tag；UpdateTag = 改后的 tag；其它操作 null（= 默认/不适用）。</summary>
+        public string? Tag { get; init; }
     }
 
     /// <summary>一次成功 Apply 的几何操作序列（一步 = 一批 = 一个事务）。</summary>
@@ -76,7 +83,8 @@ namespace PioneerFramework.Tiles
     /// </summary>
     public sealed class PlanetLayerTilesLog
     {
-        public const int CurrentVersion = 1;
+        /// <summary>v2（P-3）：Add 末尾追加 tag 字段；新增 UpdateTag 操作（"T"）。v1 仍可读（无 tag = 全部默认 tag）。保存一律写 v2。</summary>
+        public const int CurrentVersion = 2;
 
         /// <summary>日志版本（追加式演化；未知版本 → 拒绝读入，不猜）。</summary>
         public int Version { get; init; } = CurrentVersion;
@@ -103,10 +111,19 @@ namespace PioneerFramework.Tiles
     public static class PlanetTileEditLog
     {
         /// <summary>
-        /// 从一次已成功的批次里录下几何操作（Add / Remove / Reshape / SetNeighbors；UpdateTile 不记）。
-        /// 没有任何几何操作（纯改属性）⇒ 返回 null（无需追加日志）。
+        /// 旧入口：从批次里录 Add/Remove/Reshape/SetNeighbors（Add 带上 Tag；UpdateTile 看不到结果 ⇒ 不记改 tag）。
+        /// 没有任何可记录操作 ⇒ 返回 null。
         /// </summary>
         public static PlanetTileEditStep? RecordStep(PlanetTileBatch batch)
+            => RecordStep(batch, null, null, null);
+
+        /// <summary>
+        /// P-3 入口（EditService 用）：除几何操作外，对每个 UpdateTile 操作经 <paramref name="remap"/> 找到最终格，
+        /// 比较改前 tag（已有格取 <paramref name="sourceState"/>；本批新增格取此前记录的最新 tag）与
+        /// <paramref name="resultState"/> 里的最终 tag；不同则记一条 <see cref="PlanetTileRecordedOpKind.UpdateTag"/>。
+        /// 只改非 tag 数据的 UpdateTile 仍不记（返回 null）。<paramref name="remap"/>/<paramref name="resultState"/> 为 null 时退化为旧语义。
+        /// </summary>
+        public static PlanetTileEditStep? RecordStep(PlanetTileBatch batch, PlanetLayerState? sourceState, TileIdRemap? remap, PlanetLayerState? resultState)
         {
             if (batch == null)
             {
@@ -115,6 +132,7 @@ namespace PioneerFramework.Tiles
             double units = batch.UnitsPerMeter;
             PlanetTileEditStep step = new PlanetTileEditStep();
             Dictionary<int, int> addIndexBySequence = new Dictionary<int, int>();
+            Dictionary<int, string> addedTags = new Dictionary<int, string>();
             int addCount = 0;
             IReadOnlyList<PlanetTileOp> operations = batch.Operations;
             for (int i = 0; i < operations.Count; i++)
@@ -129,12 +147,18 @@ namespace PioneerFramework.Tiles
                         {
                             addIndexBySequence[op.Handle.AddedSequence] = addIndex;
                         }
+                        string tag = op.Init != null && op.Init.Tag != null ? op.Init.Tag : PlanetTileTags.Default;
+                        if (op.Handle.IsAdded)
+                        {
+                            addedTags[op.Handle.AddedSequence] = tag;
+                        }
                         TileVec3[] world = op.Shape!.ToWorldVertices(units);
                         step.Ops.Add(new PlanetTileOpRecord
                         {
                             Kind = PlanetTileRecordedOpKind.Add,
                             Handle = PlanetTileHandleRef.Added(addIndex),
                             Vertices = world,
+                            Tag = tag,
                         });
                         break;
                     }
@@ -169,7 +193,47 @@ namespace PioneerFramework.Tiles
                         break;
                     }
                     case PlanetTileOpKind.Update:
-                        break; // 只改逐格数据（原版数组保存），不影响几何/邻接/句柄映射 → 不记
+                    {
+                        if (remap == null || resultState == null)
+                        {
+                            break; // 旧入口：看不到 UpdateTile 的结果，只改逐格数据不记
+                        }
+                        int newId;
+                        bool mapped;
+                        string oldTag;
+                        if (op.Handle.IsExisting)
+                        {
+                            mapped = remap.TryMapOld(op.Handle.Value, out newId);
+                            oldTag = sourceState != null && op.Handle.Value >= 0 && op.Handle.Value < sourceState.Cells.Count
+                                     && sourceState.Cells[op.Handle.Value] != null
+                                ? (sourceState.Cells[op.Handle.Value].Tag ?? PlanetTileTags.Default)
+                                : PlanetTileTags.Default;
+                        }
+                        else
+                        {
+                            mapped = remap.TryMapAdded(op.Handle, out newId);
+                            oldTag = addedTags.TryGetValue(op.Handle.AddedSequence, out string? known) ? known : PlanetTileTags.Default;
+                        }
+                        if (!mapped || newId < 0 || newId >= resultState.Cells.Count || resultState.Cells[newId] == null)
+                        {
+                            break;
+                        }
+                        string newTag = resultState.Cells[newId].Tag ?? PlanetTileTags.Default;
+                        if (!string.Equals(oldTag, newTag, StringComparison.Ordinal))
+                        {
+                            step.Ops.Add(new PlanetTileOpRecord
+                            {
+                                Kind = PlanetTileRecordedOpKind.UpdateTag,
+                                Handle = MapHandle(op.Handle, addIndexBySequence),
+                                Tag = newTag,
+                            });
+                            if (op.Handle.IsAdded)
+                            {
+                                addedTags[op.Handle.AddedSequence] = newTag;
+                            }
+                        }
+                        break;
+                    }
                     default:
                         throw new InvalidOperationException("未知的 PlanetTileOpKind：" + op.Kind);
                 }
@@ -220,8 +284,16 @@ namespace PioneerFramework.Tiles
                         {
                             case PlanetTileRecordedOpKind.Add:
                             {
-                                TileHandle handle = batch.AddTile(new TileShape(record.Vertices ?? Array.Empty<TileVec3>()));
+                                TileInit init = new TileInit { Tag = record.Tag ?? PlanetTileTags.Default };
+                                TileHandle handle = batch.AddTile(new TileShape(record.Vertices ?? Array.Empty<TileVec3>()), init);
                                 added[record.Handle.Value] = handle;
+                                break;
+                            }
+                            case PlanetTileRecordedOpKind.UpdateTag:
+                            {
+                                TileHandle handle = ResolveHandle(record.Handle, batch, added);
+                                string tag = record.Tag ?? PlanetTileTags.Default;
+                                batch.UpdateTile(handle, edited => edited.Tag = tag);
                                 break;
                             }
                             case PlanetTileRecordedOpKind.Remove:
@@ -344,19 +416,23 @@ namespace PioneerFramework.Tiles
                     {
                         sb.Append(OpSep);
                     }
-                    AppendOp(sb, step.Ops[o]);
+                    AppendOp(sb, step.Ops[o], log.Version);
                 }
             }
             return sb.ToString();
         }
 
-        private static void AppendOp(StringBuilder sb, PlanetTileOpRecord op)
+        private static void AppendOp(StringBuilder sb, PlanetTileOpRecord op, int version)
         {
             switch (op.Kind)
             {
                 case PlanetTileRecordedOpKind.Add:
                     sb.Append('A').Append(ValueSep).Append(op.Handle.ToString()).Append(ValueSep).Append(op.Vertices!.Count.ToString(CultureInfo.InvariantCulture));
                     AppendVertices(sb, op.Vertices!);
+                    if (version >= 2)
+                    {
+                        sb.Append(ValueSep).Append(EncodeTag(op.Tag ?? PlanetTileTags.Default));
+                    }
                     break;
                 case PlanetTileRecordedOpKind.Reshape:
                     sb.Append('S').Append(ValueSep).Append(op.Handle.ToString()).Append(ValueSep).Append(op.Vertices!.Count.ToString(CultureInfo.InvariantCulture));
@@ -380,6 +456,13 @@ namespace PioneerFramework.Tiles
                         }
                     }
                     break;
+                case PlanetTileRecordedOpKind.UpdateTag:
+                    if (version < 2)
+                    {
+                        throw new InvalidOperationException("v1 日志不能编码 UpdateTag 操作（需要 v2）");
+                    }
+                    sb.Append('T').Append(ValueSep).Append(op.Handle.ToString()).Append(ValueSep).Append(EncodeTag(op.Tag ?? PlanetTileTags.Default));
+                    break;
                 default:
                     throw new InvalidOperationException("未知的记录操作：" + op.Kind);
             }
@@ -395,6 +478,45 @@ namespace PioneerFramework.Tiles
         }
 
         private static string FloatBitsHex(float value) => BitConverter.SingleToInt32Bits(value).ToString("X8", CultureInfo.InvariantCulture);
+
+        private static string EncodeTag(string tag) => Convert.ToBase64String(Encoding.UTF8.GetBytes(tag ?? PlanetTileTags.Default));
+
+        private static bool DecodeTag(string text, out string tag, out string error)
+        {
+            tag = PlanetTileTags.Default;
+            error = string.Empty;
+            if (text.Length == 0)
+            {
+                return true;
+            }
+            byte[] bytes;
+            try
+            {
+                bytes = Convert.FromBase64String(text);
+            }
+            catch (FormatException)
+            {
+                error = "tag 不是合法 Base64：" + text;
+                return false;
+            }
+            try
+            {
+                tag = new UTF8Encoding(false, true).GetString(bytes);
+            }
+            catch (ArgumentException)
+            {
+                error = "tag 不是合法 UTF-8";
+                return false;
+            }
+            string reason;
+            if (!PlanetTileTags.TryValidate(tag, out reason))
+            {
+                error = "tag 非法：" + reason;
+                tag = PlanetTileTags.Default;
+                return false;
+            }
+            return true;
+        }
 
         /// <summary>解码；失败返回 false 并一次列全错误（不抛）。</summary>
         public static bool TryDecode(string payload, out PlanetLayerTilesLog? log, out List<string> errors)
@@ -417,9 +539,9 @@ namespace PioneerFramework.Tiles
                 errors.Add("version 不是整数：" + parts[0]);
                 return false;
             }
-            if (version != PlanetLayerTilesLog.CurrentVersion)
+            if (version < 1 || version > PlanetLayerTilesLog.CurrentVersion)
             {
-                errors.Add("不支持的日志版本 " + version.ToString(CultureInfo.InvariantCulture) + "（本程序只认 " + PlanetLayerTilesLog.CurrentVersion.ToString(CultureInfo.InvariantCulture) + "）");
+                errors.Add("不支持的日志版本 " + version.ToString(CultureInfo.InvariantCulture) + "（本程序只认 1.." + PlanetLayerTilesLog.CurrentVersion.ToString(CultureInfo.InvariantCulture) + "；v1=无 tag 旧日志按默认 tag 读，v2=带 tag）");
                 return false;
             }
             if (!TryInt(parts[1], "baseCount", out int baseCount) || baseCount < 0)
@@ -482,7 +604,7 @@ namespace PioneerFramework.Tiles
                         string[] opTexts = text.Split(OpSep);
                         for (int o = 0; o < opTexts.Length; o++)
                         {
-                            PlanetTileOpRecord? record = DecodeOp(opTexts[o], out string opError);
+                            PlanetTileOpRecord? record = DecodeOp(opTexts[o], version, out string opError);
                             if (record == null)
                             {
                                 errors.Add("第 " + s.ToString(CultureInfo.InvariantCulture) + " 步第 " + o.ToString(CultureInfo.InvariantCulture) + " 条操作非法：" + opError);
@@ -513,7 +635,7 @@ namespace PioneerFramework.Tiles
             return true;
         }
 
-        private static PlanetTileOpRecord? DecodeOp(string text, out string error)
+        private static PlanetTileOpRecord? DecodeOp(string text, int version, out string error)
         {
             error = string.Empty;
             string[] f = text.Split(ValueSep);
@@ -542,9 +664,12 @@ namespace PioneerFramework.Tiles
                         error = "vertexCount 非法：" + f[2];
                         return null;
                     }
-                    if (f.Length != 3 + n * 3)
+                    bool isAdd = f[0] == "A";
+                    int expected = 3 + n * 3 + (isAdd && version >= 2 ? 1 : 0);
+                    if (f.Length != expected)
                     {
-                        error = "顶点字段数不符：期望 " + (3 + n * 3).ToString(CultureInfo.InvariantCulture) + "，实际 " + f.Length.ToString(CultureInfo.InvariantCulture);
+                        error = "字段数不符：期望 " + expected.ToString(CultureInfo.InvariantCulture) + "，实际 " + f.Length.ToString(CultureInfo.InvariantCulture)
+                                + (isAdd && version >= 2 ? "（v2 Add 末尾必须带 tag 字段，空串=默认 tag）" : string.Empty);
                         return null;
                     }
                     TileVec3[] vertices = new TileVec3[n];
@@ -557,12 +682,39 @@ namespace PioneerFramework.Tiles
                         }
                         vertices[v] = new TileVec3(x, y, z);
                     }
+                    string tag = PlanetTileTags.Default;
+                    if (isAdd && version >= 2)
+                    {
+                        if (!DecodeTag(f[3 + n * 3], out tag, out error))
+                        {
+                            return null;
+                        }
+                    }
                     return new PlanetTileOpRecord
                     {
-                        Kind = f[0] == "A" ? PlanetTileRecordedOpKind.Add : PlanetTileRecordedOpKind.Reshape,
+                        Kind = isAdd ? PlanetTileRecordedOpKind.Add : PlanetTileRecordedOpKind.Reshape,
                         Handle = handle,
                         Vertices = vertices,
+                        Tag = isAdd && version >= 2 ? tag : null,
                     };
+                }
+                case "T":
+                {
+                    if (version < 2)
+                    {
+                        error = "v1 日志不允许 UpdateTag 操作（T）";
+                        return null;
+                    }
+                    if (f.Length != 3 || !TryHandleRef(f[1], out PlanetTileHandleRef handle))
+                    {
+                        error = "UpdateTag 字段非法（需要 T,handleRef,tag）";
+                        return null;
+                    }
+                    if (!DecodeTag(f[2], out string tag, out error))
+                    {
+                        return null;
+                    }
+                    return new PlanetTileOpRecord { Kind = PlanetTileRecordedOpKind.UpdateTag, Handle = handle, Tag = tag };
                 }
                 case "R":
                 {

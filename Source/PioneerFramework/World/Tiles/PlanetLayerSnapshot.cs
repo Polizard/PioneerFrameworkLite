@@ -192,10 +192,11 @@ namespace PioneerFramework.Tiles
             }
             float averageTileSize = (float)(PlanetLayerReflection.AverageTileSizeField.GetValue(layer) ?? throw new InvalidOperationException("averageTileSize 为 null"));
             List<Tile> tiles = ReadTileList(layer);
+            string[] tags = PlanetLayerTagStore.TagsFor(layer, tiles.Count);
             TileCellState[] cells = new TileCellState[tiles.Count];
             for (int i = 0; i < tiles.Count; i++)
             {
-                cells[i] = ReadCell(tiles[i], layerId, i);
+                cells[i] = ReadCell(tiles[i], layerId, i, tags[i]);
             }
             Vector3 origin = layer.Origin;
             Vector3 viewCenter = layer.ViewCenter;
@@ -329,6 +330,7 @@ namespace PioneerFramework.Tiles
                     RiverDist = c.RiverDist,
                     PotentialRoads = c.PotentialRoads,
                     PotentialRivers = c.PotentialRivers,
+                    Tag = c.Tag ?? PlanetTileTags.Default,
                 };
             }
             return new PlanetLayerState
@@ -348,7 +350,7 @@ namespace PioneerFramework.Tiles
             };
         }
 
-        private static TileCellState ReadCell(Tile? tile, int layerId, int index)
+        private static TileCellState ReadCell(Tile? tile, int layerId, int index, string tag)
         {
             if (tile == null)
             {
@@ -406,7 +408,136 @@ namespace PioneerFramework.Tiles
                 RiverDist = riverDist,
                 PotentialRoads = roads.ToArray(),
                 PotentialRivers = rivers.ToArray(),
+                Tag = tag ?? PlanetTileTags.Default,
             };
+        }
+    }
+
+    /// <summary>
+    /// P-3 运行时 per-layer tag 侧表：原版引擎层（<c>Tile</c>/<c>PlanetLayer</c>）没有 tag 字段，
+    /// PFL 在内存里以 <see cref="PlanetLayer"/> 为键保存"每格 tag 数组"（长度 = 该层当前 TilesCount；空串=默认）。
+    /// <list type="bullet">
+    /// <item>Captured/Snapshot：<see cref="PlanetLayerSnapshot.ReadState"/> 合并本表 → <c>TileCellState.Tag</c>；</item>
+    /// <item>Apply 成功（S3 <c>PlanetLayerWriter.Write</c>）：写入新 tag 数组；回滚 R1（<c>RestoreLayer</c>）：换回快照里的 tag；</item>
+    /// <item>读档重放（<c>InstallReplayGeometry</c>）：写入重放得到的 tag 数组；未编辑层/无 <c>pflLayerTiles</c>：<c>OnExposeDataPrefix</c> 清掉该层条目；</item>
+    /// <item>换世界/删层清理：<c>World.FinalizeInit</c> 后置按当前 <c>WorldGrid.PlanetLayers</c> 剪枝；拒绝读档时移除该层条目；</item>
+    /// <item>表不持有 <see cref="Tile"/> / 世界对象，只持有 <see cref="PlanetLayer"/> 键与 string[]；世界替换后经后置剪枝不再保留旧层引用。</item>
+    /// </list>
+    /// 表的读写只在主线程（Snapshot/Writer/Persistence 钩子）进行，不加锁。
+    /// </summary>
+    internal static class PlanetLayerTagStore
+    {
+        private static readonly Dictionary<PlanetLayer, string[]> tables = new Dictionary<PlanetLayer, string[]>();
+
+        /// <summary>返回该层当前每格 tag（长度 = <paramref name="count"/>；无表/长度不匹配 ⇒ 全默认 tag）。返回新数组副本。</summary>
+        internal static string[] TagsFor(PlanetLayer layer, int count)
+        {
+            string[] result = new string[count];
+            string[]? stored;
+            if (layer != null && tables.TryGetValue(layer, out stored) && stored.Length == count)
+            {
+                Array.Copy(stored, result, count);
+            }
+            for (int i = 0; i < count; i++)
+            {
+                if (result[i] == null)
+                {
+                    result[i] = PlanetTileTags.Default;
+                }
+            }
+            return result;
+        }
+
+        /// <summary>写入该层每格 tag（自动拷贝；全默认 tag 时不保留条目以省内存）。</summary>
+        internal static void SetTags(PlanetLayer layer, string[]? tags)
+        {
+            if (layer == null)
+            {
+                return;
+            }
+            if (tags == null || tags.Length == 0)
+            {
+                tables.Remove(layer);
+                return;
+            }
+            bool any = false;
+            string[] copy = new string[tags.Length];
+            for (int i = 0; i < tags.Length; i++)
+            {
+                string value = tags[i] ?? PlanetTileTags.Default;
+                copy[i] = value;
+                if (!PlanetTileTags.IsDefault(value))
+                {
+                    any = true;
+                }
+            }
+            if (any)
+            {
+                tables[layer] = copy;
+            }
+            else
+            {
+                tables.Remove(layer);
+            }
+        }
+
+        internal static void SetTagsFromCells(PlanetLayer layer, IReadOnlyList<TileCellState>? cells)
+        {
+            if (layer == null)
+            {
+                return;
+            }
+            if (cells == null || cells.Count == 0)
+            {
+                tables.Remove(layer);
+                return;
+            }
+            string[] tags = new string[cells.Count];
+            for (int i = 0; i < tags.Length; i++)
+            {
+                tags[i] = cells[i] != null ? (cells[i]!.Tag ?? PlanetTileTags.Default) : PlanetTileTags.Default;
+            }
+            SetTags(layer, tags);
+        }
+
+        internal static void Remove(PlanetLayer layer)
+        {
+            if (layer != null)
+            {
+                tables.Remove(layer);
+            }
+        }
+
+        internal static int TrackedLayers => tables.Count;
+
+        internal static int StoredCount(PlanetLayer layer)
+        {
+            string[]? stored;
+            return layer != null && tables.TryGetValue(layer, out stored) ? stored.Length : 0;
+        }
+
+        /// <summary>后置剪枝：只保留仍在当前世界层表里的层（旧世界/已删层的 tag 侧表条目一并丢弃，不泄漏旧层对象）。</summary>
+        internal static void Prune(ICollection<PlanetLayer> validLayers)
+        {
+            if (tables.Count == 0)
+            {
+                return;
+            }
+            List<PlanetLayer>? stale = null;
+            foreach (PlanetLayer layer in tables.Keys)
+            {
+                if (validLayers == null || !validLayers.Contains(layer))
+                {
+                    (stale ?? (stale = new List<PlanetLayer>())).Add(layer);
+                }
+            }
+            if (stale != null)
+            {
+                for (int i = 0; i < stale.Count; i++)
+                {
+                    tables.Remove(stale[i]);
+                }
+            }
         }
     }
 }

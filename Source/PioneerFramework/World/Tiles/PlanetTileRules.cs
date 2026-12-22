@@ -72,6 +72,8 @@ namespace PioneerFramework.Tiles
         public const string HillinessOutOfRange = "HillinessOutOfRange";
         public const string RoadNeighborOutOfRange = "RoadNeighborOutOfRange";
         public const string RiverNeighborOutOfRange = "RiverNeighborOutOfRange";
+        /// <summary>P-3：逐格 Tag 非法（null / 超长 / 含控制字符）。</summary>
+        public const string TileTagInvalid = "TileTagInvalid";
 
         private readonly record struct EdgeKey(TilePointKey A, TilePointKey B);
 
@@ -180,6 +182,11 @@ namespace PioneerFramework.Tiles
                 CheckFinite(errors, tile, "Rainfall", cell.Rainfall);
                 CheckFinite(errors, tile, "Swampiness", cell.Swampiness);
                 CheckFinite(errors, tile, "Pollution", cell.Pollution);
+                string tagReason;
+                if (!PlanetTileTags.TryValidate(cell.Tag, out tagReason))
+                {
+                    errors.Add(new PlanetTileError(TileTagInvalid, tile + " Tag " + PlanetTileTags.Describe(cell.Tag) + "：" + tagReason));
+                }
                 if (cell.Hilliness < 0 || cell.Hilliness > 255)
                 {
                     errors.Add(new PlanetTileError(HillinessOutOfRange, tile + " Hilliness=" + cell.Hilliness.ToString(CultureInfo.InvariantCulture)));
