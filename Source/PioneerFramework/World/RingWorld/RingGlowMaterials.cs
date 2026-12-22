@@ -70,7 +70,7 @@ namespace PioneerFramework.RingWorld
                 if (glowShader == null && !shaderWarned)
                 {
                     shaderWarned = true;
-                    Log.Warning("[PFL RingWorld] Shader 'PF_RingGlow' not found; WorldDrawLayer_RingGlow is skipped.");
+                    Log.Warning("[PFL RingWorld] Shader 'PF_RingGlow' not found; ring glow material is skipped.");
                 }
                 return glowShader;
             }

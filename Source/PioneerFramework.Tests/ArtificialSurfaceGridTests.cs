@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using PioneerFramework.Megastructures;
-using PioneerFramework.RingWorld;
 using RimWorld;
 using RimWorld.Planet;
 using UnityEngine;
@@ -43,16 +42,8 @@ namespace PioneerFramework.Tests
             Assert.False(layer.UnsafeTileIDToNeighbors_offsets.IsCreated);Assert.False(layer.UnsafeTileIDToNeighbors_values.IsCreated);
             Assert.Empty(layer.WorldDrawLayers);
         }
-        [Fact]
-        public void NativeRingDescriptorNeedsNoManagerAndDoesNotChangeIdentity()
-        {
-            using var ring=new RingSurfaceLayer(7,new PlanetLayerDef{defName="PF_RingWorld",tileType=typeof(SurfaceTile)},140,Vector3.zero,Vector3.forward,180,0,0,0,0);
-            var parameters=new RingParameters("old/ring",1,123,256,3,14000000);
-            ring.Configure(parameters);ring.InitializeRing();
-            Assert.True(ArtificialSurfaceLayers.TryDescribe(ring,out var surface));
-            Assert.Equal(parameters.RingId,surface.Backend.StableId);Assert.Equal(768,surface.Geometry.CellCount);
-            Assert.Equal(parameters,ring.Parameters);Assert.Equal(7,ring.LayerID);
-            Assert.False(ArtificialSurfaceLayers.TryDescribe(new SurfaceLayer(),out _));
-        }
+        // W5（2026-12-22）：原 NativeRingDescriptorNeedsNoManagerAndDoesNotChangeIdentity 测试旧 RingSurfaceLayer，
+        // 已随旧星环实现一起归档（Source/已弃置/RingWorld-20261222/Tests/RingWorldIntegrationTests.cs）。
+        // 去层星环不再走 ArtificialSurfaceLayers 描述符，上面两条通用网格桥测试保留。
     }
 }
