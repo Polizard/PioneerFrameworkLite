@@ -75,6 +75,24 @@ namespace PioneerFramework.Megastructures
         /// <summary>装配发生的 tick（0 = 未装配）。</summary>
         public int AssembledAtTick { get; set; }
 
+        // ── 物化记录（追加字段；旧档缺省 = HostLayerId -1 / 空表 = 未记录）──
+        // 数据体是唯一真相：生成器物化后的逻辑结果（宿主层、最终 tileId、tag、生成器指纹）写回这里，
+        // RMS 登记表/宿主层数组与 pflLayerTiles 只是可从这些字段重建的物化缓存。
+        /// <summary>宿主层 PlanetLayer.LayerID（-1 = 未记录/非宿主层产物）。</summary>
+        public int HostLayerId { get; set; } = -1;
+
+        /// <summary>宿主层 Def defName（读档诊断/核对用）。</summary>
+        public string HostLayerDefName { get; set; } = "";
+
+        /// <summary>本组瓦片在宿主层的最终 tileId（按登记顺序；空表 = 未物化）。</summary>
+        public List<int> TileIds { get; set; } = new List<int>();
+
+        /// <summary>本组瓦片在宿主层的度量 tag（空串 = 默认/不适用）。</summary>
+        public string Tag { get; set; } = "";
+
+        /// <summary>生成器自解释的物化指纹/版本（如布局版本 + 内容摘要）；空串 = 生成器未提供。</summary>
+        public string Materialization { get; set; } = "";
+
         public bool Assembled => !string.IsNullOrEmpty(InstanceId);
 
         /// <summary>把朝向归一化（外部数据可能给非单位四元数；零向量退回单位朝向）。</summary>
@@ -125,7 +143,15 @@ namespace PioneerFramework.Megastructures
                     RotationW = tile.RotationW,
                     Payload = tile.Payload ?? "{}",
                     Enabled = tile.Enabled,
-                    LayerView = tile.LayerView
+                    LayerView = tile.LayerView,
+                    InstanceId = tile.InstanceId ?? "",
+                    ResolvedPayload = tile.ResolvedPayload ?? "",
+                    AssembledAtTick = tile.AssembledAtTick,
+                    HostLayerId = tile.HostLayerId,
+                    HostLayerDefName = tile.HostLayerDefName ?? "",
+                    TileIds = tile.TileIds != null ? new List<int>(tile.TileIds) : new List<int>(),
+                    Tag = tile.Tag ?? "",
+                    Materialization = tile.Materialization ?? ""
                 }.Normalized());
             }
             return list;
@@ -195,7 +221,15 @@ namespace PioneerFramework.Megastructures
     /// 只把参数留在实例自己的存档头（如 `pfRingWorld`）= 违反四分区铁律 5。
     /// 空 = 生成器没有"解析"这一步（直接照声明造），调用方可退化为拷贝 Payload。
     /// </summary>
-    public readonly record struct TileGeneratorReceipt(string InstanceId, int TileCount, string? ResolvedPayload = null);
+    public readonly record struct TileGeneratorReceipt(
+        string InstanceId,
+        int TileCount,
+        string? ResolvedPayload = null,
+        int HostLayerId = -1,
+        string? HostLayerDefName = null,
+        IReadOnlyList<int>? TileIds = null,
+        string? Tag = null,
+        string? Materialization = null);
 
     /// <summary>
     /// **可选**扩展口：让生成器自己判断"已经存在的实例是否仍然等于声明（数据体）"。

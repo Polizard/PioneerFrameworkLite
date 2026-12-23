@@ -95,5 +95,36 @@ namespace PioneerFramework.Pure.Tests
             // 不得改动原对象
             Assert.Equal(2.0, source[0].RotationY, 9);
         }
+
+        [Fact]
+        public void MaterializationFields_RoundTripAndOldDeclarationsUseDefaults()
+        {
+            // 2026-12-23 自包含数据体：宿主层/tileIds/tag/物化指纹是追加字段，旧档缺省 = 未物化。
+            var decl = new NodeTileDeclaration
+            {
+                Id = "ring",
+                GeneratorId = "test.tilegen.sample",
+                HostLayerId = 0,
+                HostLayerDefName = "Surface",
+                TileIds = new List<int> { 119904, 119905, 120671 },
+                Tag = "mega:rms-ring-1/facility",
+                Materialization = "ringlayout-v1:abc"
+            };
+            NodeTileDeclaration back = MegastructureCodec.Read<NodeTileDeclaration>(MegastructureCodec.Encode(decl));
+            Assert.Equal(0, back.HostLayerId);
+            Assert.Equal("Surface", back.HostLayerDefName);
+            Assert.Equal(new List<int> { 119904, 119905, 120671 }, back.TileIds);
+            Assert.Equal("mega:rms-ring-1/facility", back.Tag);
+            Assert.Equal("ringlayout-v1:abc", back.Materialization);
+            NodeTileDeclaration legacy = MegastructureCodec.Read<NodeTileDeclaration>("{\"Id\":\"old\",\"GeneratorId\":\"g\"}");
+            Assert.Equal(-1, legacy.HostLayerId);
+            Assert.Empty(legacy.TileIds);
+            Assert.Equal("", legacy.Tag);
+            Assert.Equal("", legacy.Materialization);
+            List<NodeTileDeclaration> copy = NodeTileDeclarations.Copy(new[] { decl });
+            Assert.Equal(0, copy[0].HostLayerId);
+            Assert.Equal(3, copy[0].TileIds.Count);
+            Assert.Equal("mega:rms-ring-1/facility", copy[0].Tag);
+        }
     }
 }

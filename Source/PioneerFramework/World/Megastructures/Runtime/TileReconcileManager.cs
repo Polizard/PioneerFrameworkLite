@@ -81,6 +81,23 @@ namespace PioneerFramework.Megastructures
                                 ? declaration.Payload
                                 : receipt.ResolvedPayload!;
                             declaration.AssembledAtTick = Find.TickManager != null ? Find.TickManager.TicksGame : 0;
+                            if (receipt.HostLayerId >= 0)
+                            {
+                                declaration.HostLayerId = receipt.HostLayerId;
+                                declaration.HostLayerDefName = receipt.HostLayerDefName ?? "";
+                            }
+                            if (receipt.TileIds != null)
+                            {
+                                declaration.TileIds = new System.Collections.Generic.List<int>(receipt.TileIds);
+                            }
+                            if (receipt.Tag != null)
+                            {
+                                declaration.Tag = receipt.Tag;
+                            }
+                            if (!string.IsNullOrEmpty(receipt.Materialization))
+                            {
+                                declaration.Materialization = receipt.Materialization!;
+                            }
                             changed = true;
                             continue;
                         }
