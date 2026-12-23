@@ -60,6 +60,7 @@ namespace PioneerFramework
             }
         }
         private string? RestrictionKey => (Restrictions & TimeScaleRestriction.Combat) != 0 ? "PFV_TimeCombat"
+            : (Restrictions & TimeScaleRestriction.AeroPrecision) != 0 ? "PFV_TimeAero"
             : (Restrictions & TimeScaleRestriction.TerminalPrecision) != 0 ? "PFV_TimeTerminal"
             : (Restrictions & TimeScaleRestriction.Maneuver) != 0 ? "PFV_TimeManeuver" : null;
         internal string StatusTip => "PFV_TimeStatusTip".Translate(StatusLabel,
@@ -188,9 +189,11 @@ namespace PioneerFramework
             var space = spaceRef.Get();
             Restrictions = TimeScaleRestriction.None;
             if (combatEntryRequested || IsInCombatAction()) Restrictions |= TimeScaleRestriction.Combat;
+            if (space?.RequiresAeroPrecision == true) Restrictions |= TimeScaleRestriction.AeroPrecision;
             if (space?.RequiresTerminalPrecision == true) Restrictions |= TimeScaleRestriction.TerminalPrecision;
             if (space?.HasTrackedManeuvers == true) Restrictions |= TimeScaleRestriction.Maneuver;
-            var target = (Restrictions & (TimeScaleRestriction.Combat | TimeScaleRestriction.TerminalPrecision)) != 0
+            var target = (Restrictions & (TimeScaleRestriction.Combat | TimeScaleRestriction.AeroPrecision
+                    | TimeScaleRestriction.TerminalPrecision)) != 0
                 ? TimeScaleLevel.Combat
                 : requestedLevel == TimeScaleLevel.Fast && (Restrictions & TimeScaleRestriction.Maneuver) != 0
                     ? TimeScaleLevel.Normal : requestedLevel;

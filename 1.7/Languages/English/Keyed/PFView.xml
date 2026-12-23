@@ -230,6 +230,7 @@
   <PFV_TimeCombat>Combat</PFV_TimeCombat>
   <PFV_TimeTerminal>Approach</PFV_TimeTerminal>
   <PFV_TimeManeuver>Maneuver</PFV_TimeManeuver>
+  <PFV_TimeAero>Atmosphere</PFV_TimeAero>
   <PFV_TimeUnrestricted>Using your selected space time rate</PFV_TimeUnrestricted>
   <PFV_TimeStatusTip>The physics clock manages the space time rate.\nCurrent: {0}\nStatus: {1}\nYour preferred space time rate resumes when precision limits end. Space simulation stops while paused.</PFV_TimeStatusTip>
   <PFV_FleetOverview>Fleet status ({0})</PFV_FleetOverview>

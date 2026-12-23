@@ -148,7 +148,7 @@ namespace PioneerFramework.Tests
             Assert.Equal(60.0, group.pendingWheelImpulseBody.x, 9);
         }
 
-        // ── RCS：具体喷口方向 ────────────────────────────────────────────
+        // ── RCS：各向同性角动量部件（2026-12-24 用户裁定：忽略喷口方向） ──
 
         private static EngineComponentData RcsNozzle(ThrustAxis axis, float ve = 3000f, float flow = 1f)
             => new()
@@ -165,7 +165,7 @@ namespace PioneerFramework.Tests
             };
 
         [Fact]
-        public void Rcs_NozzleDirection_OnlyMatchingNozzleDeliversTorque()
+        public void Rcs_Isotropic_EnginesContributeByArmAndEfficiency()
         {
             using var host = Host(out _);
             var group = NewGroup(host, maxAngularRate: 0.01f);
@@ -173,9 +173,8 @@ namespace PioneerFramework.Tests
             {
                 GroupId = group.GroupId, IsMovable = true, IsAffectedByGravity = false,
             };
-            // 两根喷口都沿 +X 推力（thrustAxis=Left ⇒ 推力 +X）：
-            // A 在 +Y ⇒ τ=−Z；B 在 −Y ⇒ τ=+Z。A 带 10kg 工质罐 ⇒ 给 B 补 10kg 结构质量使质心在原点
-            //（罐内燃料也计入惯量质量，见 EnsureInertia B4a）。
+            // 两引擎各在 ±Y（arm=1m，忽略推力方向）：A 带 10kg 工质罐 ⇒ B 补 10kg 结构质量使质心在原点。
+            // 单引擎角冲量容量 = arm1 × thrust(3000N)×dt2 = 6000 N·m·s，两引擎合计 12000。
             var a = Part(1, new DVector3(0, 1, 0), 500f);
             a.AddComponent(RcsNozzle(ThrustAxis.Left));
             a.AddComponent(RcsTank(10.0));
@@ -184,37 +183,37 @@ namespace PioneerFramework.Tests
             entity.SetParts(new List<SpacePart> { a, b });
             host.Space.RegisterEntity(entity);
             group.AddEntity(entity.EntityId);
-            entity.wheelCapacity = 0.0;   // 只验证 RCS 喷口路径（默认真空轮容量会先吃掉需求）
+            entity.wheelCapacity = 0.0;   // 只验证 RCS 路径
 
             Prepare(host, 2.0);
-            Assert.Equal(2, group.rcsNozzleCount);
+            Assert.Equal(2, group.rcsUnitCount);
             Assert.Equal(1, group.rcsFuelGroupCount);
             Assert.Equal(10.0, group.rcsFuelAvailableKg![0], 9);
+            Assert.Equal(1.0, group.rcsUnitArmMeters![0], 6);
+            Assert.Equal(1.0, group.rcsUnitArmMeters![1], 6);
+            Assert.Equal(6000.0, group.rcsUnitMaxForceImpulse![0], 6);
+            Assert.Equal(6000.0, group.rcsUnitMaxForceImpulse![1], 6);
+            Assert.Equal(12000.0, group.rcsIsotropicImpulseCapacity, 6);
 
-            DVector3 tauA = group.rcsNozzleTorquePerNewton![0];
-            DVector3 tauB = group.rcsNozzleTorquePerNewton![1];
-            Assert.True(tauA.z < -0.5, $"A 应给 −Z 力矩，实际 {tauA}");
-            Assert.True(tauB.z > 0.5, $"B 应给 +Z 力矩，实际 {tauB}");
-
-            // 目标 10 rad/s：Izz≈1000 ⇒ 需求 10000 N·m·s；单喷口最大力矩冲量 = 3000N×2s×1m = 6000。
-            // 只有 +Z 喷口能减小需求 ⇒ 最多交付 6000（旧逐轴容量会误以为 12000 并扣 3.33 kg）。
             Assert.True(group.InertiaResult.HasData, "inertia missing");
-            Assert.Equal(12000.0, group.actualActuatorImpulseCapacityBody.z, 6);
             Assert.Equal(0.0, group.InertiaResult.comY, 9);
+            double demand = group.InertiaResult.MomentAboutBodyAxis(0, 0, 1) * 10.0;
+            Assert.True(demand > 12000.0, $"测试需求应超容量：{demand}");
             group.SetControlTargetOmega(new DVector3(0.0, 0.0, 10.0));
             RunPhysics(host, group, 2.0);
 
-            Assert.Equal(6000.0, group.pendingRcsImpulseBody.z, 6);
+            // 新模型：方向无关，两引擎都按 arm·ve 贡献；需求超容量时整球 12000 全部交付。
+            Assert.Equal(12000.0, group.pendingRcsImpulseBody.z, 6);
             Assert.Equal(0.0, group.pendingRcsImpulseBody.x, 9);
-            // usedImpulse 单位 N·s：B（+Z）出满 3000 N × 2 s = 6000；A（−Z）方向相反必须为 0。
-            Assert.Equal(0.0, group.rcsNozzleUsedImpulse![0], 6);
-            Assert.Equal(6000.0, group.rcsNozzleUsedImpulse[1], 6);
-            Assert.Equal(2.0, group.rcsFuelUsedKg![0], 9);        // 6000 N·s / 3000 m/s = 2 kg
-            Assert.Equal(6000.0, BodyAngularMomentum(group).z, 6);
+            Assert.Equal(0.0, group.pendingRcsImpulseBody.y, 9);
+            Assert.Equal(6000.0, group.rcsUnitUsedForceImpulse![0], 6);
+            Assert.Equal(6000.0, group.rcsUnitUsedForceImpulse![1], 6);
+            Assert.Equal(4.0, group.rcsFuelUsedKg![0], 9);        // 12000 N·m·s / (arm1·ve3000) = 4 kg
+            Assert.Equal(12000.0, BodyAngularMomentum(group).z, 6);
 
             ApplyAllocations(host);
-            Assert.Equal(8.0, a.GetComponent<PropellantTankComponentData>()!.massKg, 9);
-            Assert.Equal(6000.0, BodyAngularMomentum(group).z, 6);
+            Assert.Equal(6.0, a.GetComponent<PropellantTankComponentData>()!.massKg, 9);
+            Assert.Equal(12000.0, BodyAngularMomentum(group).z, 6);
         }
 
         [Fact]

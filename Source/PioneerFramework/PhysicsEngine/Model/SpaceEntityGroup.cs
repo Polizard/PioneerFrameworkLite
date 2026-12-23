@@ -626,6 +626,7 @@ namespace PioneerFramework
         [Unsaved] internal bool controlTorqueColumnsValid;
         /// <summary>B7c：本步轮/RCS 实际控制角冲量容量与待主线程落账（本体系）。</summary>
         [Unsaved] internal DVector3 wheelImpulseCapacityBody;
+        /// <summary>合成容量/旧注入路径（无真实 RCS 单元时）；真实 RCS 用标量球容量，见 rcsIsotropicImpulseCapacity。</summary>
         [Unsaved] internal DVector3 rcsImpulseCapacityBody;
         [Unsaved] internal DVector3 pendingWheelImpulseBody;
         [Unsaved] internal DVector3 pendingRcsImpulseBody;
@@ -636,13 +637,16 @@ namespace PioneerFramework
         [Unsaved] internal double[]? wheelUnitCapacities;
         [Unsaved] internal DVector3[]? wheelUnitMoments;
         [Unsaved] internal DVector3[]? wheelUnitAllocated;
-        /// <summary>B8：逐 RCS 喷口快照 + 每工质组（实体）可用/已耗工质。</summary>
-        [Unsaved] internal int rcsNozzleCount;
-        [Unsaved] internal int[]? rcsNozzleFuelGroup;
-        [Unsaved] internal DVector3[]? rcsNozzleTorquePerNewton;
-        [Unsaved] internal double[]? rcsNozzleMaxImpulse;
-        [Unsaved] internal double[]? rcsNozzleExhaustVelocity;
-        [Unsaved] internal double[]? rcsNozzleUsedImpulse;
+        /// <summary>2026-12-24 用户裁定：RCS 为各向同性角动量部件（忽略喷口方向）：发动机快照
+        /// （力臂大小 / 单步最大力冲量 / 排气速度 / 工质组）+ 每工质组（实体）可用/已耗工质。</summary>
+        [Unsaved] internal int rcsUnitCount;
+        [Unsaved] internal int[]? rcsUnitFuelGroup;
+        [Unsaved] internal double[]? rcsUnitArmMeters;
+        [Unsaved] internal double[]? rcsUnitMaxForceImpulse;
+        [Unsaved] internal double[]? rcsUnitExhaustVelocity;
+        [Unsaved] internal double[]? rcsUnitUsedForceImpulse;
+        /// <summary>本步 RCS 标量角冲量容量（N·m·s，各向同性球半径；工质/引擎上限取小）。</summary>
+        [Unsaved] internal double rcsIsotropicImpulseCapacity;
         [Unsaved] internal int rcsFuelGroupCount;
         [Unsaved] internal int[]? rcsFuelEntityIds;
         [Unsaved] internal double[]? rcsFuelAvailableKg;
@@ -667,6 +671,15 @@ namespace PioneerFramework
         [Unsaved] internal bool useFlightControl;
         [Unsaved] internal DVector3 flightControlCommand;
         [Unsaved] internal DVector3 flightControlActual;
+        /// <summary>B6b-2：flightControlCommand 是否来自 P0-1 饱和分配的自动写入（false=飞行员/配平命令）。
+        /// 无 Map 姿态保持分支据此保留分配命令、只清陈旧手动命令。</summary>
+        [Unsaved] internal bool flightControlCommandFromAllocation;
+        /// <summary>2026-12-24（子步移除）：本步该组是否是 T2 大气气动组（主线程 Prepare 写）。</summary>
+        [Unsaved] internal bool aeroPrecisionContextThisStep;
+        /// <summary>该气动组需要 1/60× 时间尺度精度（非 P0-1 真实能力内 fast-path / 手动 / 首步未评估）。</summary>
+        [Unsaved] internal bool aeroPrecisionNeeded;
+        /// <summary>该组至少完成过一次气动精度判定（新组默认 false ⇒ 首步先降档保护）。</summary>
+        [Unsaved] internal bool aeroPrecisionEvaluated;
 
         /// <summary>P0-1：设置本步控制目标（世界系）；由 `AlignShipAxis`/`SteeringStepMath` 调用。
         /// B2b1：设置精确姿态目标时清除飞行控制命令（SAS/自动/燃烧优先）。</summary>
@@ -675,6 +688,7 @@ namespace PioneerFramework
             controlTargetOmega = omega;
             controlTargetValid = true;
             flightControlCommand = DVector3.zero;
+            flightControlCommandFromAllocation = false;
         }
 
         /// <summary>B2b1：手动飞行控制命令（Pitch/Roll/Yaw 归一化）；清 P0-1 目标，由气动操纵面产生力矩。</summary>
@@ -685,6 +699,10 @@ namespace PioneerFramework
                 System.Math.Clamp(command.x, -1.0, 1.0),
                 System.Math.Clamp(command.y, -1.0, 1.0),
                 System.Math.Clamp(command.z, -1.0, 1.0));
+            flightControlCommandFromAllocation = false;
+            // 手动直接控面 ⇒ 无 P0-1 目标，必须由时间尺度精度限制保证细步长。
+            aeroPrecisionNeeded = true;
+            aeroPrecisionEvaluated = true;
         }
 
         // ── 群级推进源聚合器缓存（无 Map 多推进实体组，不序列化）──

@@ -166,6 +166,8 @@ namespace PioneerFramework
         private Dictionary<int, bool> alignStateByGroup = new();
         private int nextAlignLogTick ;
         private int nextSteerLogTick ;
+        /// <summary>2026-12-24：上一次处于操舵台控制下的组；关台/切组时据此清理旧组的手动/SAS 目标（ECC Exit）。</summary>
+        private int lastSteeredGroupId = -1;
 
         /// <summary>机动预点火窗口（physicsTick 秒）：进入节点前提前这么久开始处理机动
         /// （估燃烧时长 → 等待点火时刻），需覆盖最长燃烧的半程，保证"燃烧居中"生效。</summary>
@@ -2507,9 +2509,7 @@ namespace PioneerFramework
             DVector3 aeroTorqueAccum = DVector3.zero;
             double aeroTorqueWeight = 0.0;
 
-            // S-a 收尾：**本步的引力源表在这里解析一次**（共享只读表 或 本组自己的 list）——
-            // 只解析一次的原因：主路径与下面两处 `.Count` 判断、以及子步档都要用同一份来源；
-            // 子步档的 tick 逐子步不同 ⇒ 那时在循环内逐子步重解析（会走"收集"分支，正确）。
+            // S-a 收尾：**本步的引力源表在这里解析一次**（共享只读表 或 本组自己的 list）。
             List<GravitySource>? sources = null;
             if (needField)
             {
@@ -2649,12 +2649,15 @@ namespace PioneerFramework
 
             // ── P0-1 力矩闭环闸门（每群每步一次；在姿态积分之前）──
             // 目标由手动/SAS/自动对准/燃烧对准写入；能力内走快路径，超量走饱和积分；无目标则只走外力矩。
-            // B1：气动力矩（子步按 subDt 加权平均）与引擎残差同一 τ_ext 进门控。
             DVector3 aeroTorqueBody = aeroTorqueWeight > 0.0 ? aeroTorqueAccum / aeroTorqueWeight : DVector3.zero;
             ApplyAttitudeClosure(group, dtSeconds, aeroTorqueBody);
+            // 2026-12-24：子步移除后，所有 T2 大气组要求时间尺度切 Combat 1/60×（dt=1/30 s）；
+            // headless 验证过 dt=2 下即使 P0-1 保持也会因一步控制/气动耦合失稳。
+            group.aeroPrecisionNeeded = group.aeroPrecisionContextThisStep;
+            group.aeroPrecisionEvaluated = true;
 
             // ── 姿态积分（魔法动量轮 / 演示用无外力矩物理）──
-            // 角速度 → rotation 增量；大步长（物理步 2s）下按角度限幅分子步，避免肉眼可见跳变。
+            // 角速度 → rotation 增量；大步长下按角度限幅分段，避免肉眼可见跳变。
             // 并行区只计算新姿态，主线程在结果应用时统一写 CurrentOrbit.rotation。
             // torqueFreePhysics（仅贾尼别科夫演示组）：用多part惯量张量按 Euler 方程演化 ω，再积分姿态；
             // 不手写旋转，翻转是方程自然结果。默认 false ⇒ 生产路径不变。
@@ -2842,6 +2845,12 @@ namespace PioneerFramework
         /// </summary>
         private DVector3 ComputeGroupAeroAccel(SpaceEntityGroup group, CelestialBodyManager mgr,
             in DVector3 pos, in DVector3 vel, double physicsTick, double dtSeconds, out DVector3 torqueBody)
+            => ComputeGroupAeroAccelAt(group, mgr, pos, vel, group.CurrentOrbit.rotation, physicsTick, dtSeconds, out torqueBody);
+
+        /// <summary>B6b-2：带显式姿态的 T2 气动评估（子步循环传当前子步 rotation；旧路径传 group.CurrentOrbit.rotation）。</summary>
+        private DVector3 ComputeGroupAeroAccelAt(SpaceEntityGroup group, CelestialBodyManager mgr,
+            in DVector3 pos, in DVector3 vel, DQuaternion rotation, double physicsTick, double dtSeconds,
+            out DVector3 torqueBody, bool refreshControlColumns = true)
         {
             torqueBody = DVector3.zero;
             if (!TryGetAeroContextWithSound(group, mgr, pos, vel, out double rho, out DVector3 vAir,
@@ -2849,6 +2858,18 @@ namespace PioneerFramework
                 return DVector3.zero;
 
             double mass = GetGroupMass(group, GetGroupPropulsionSource(group));
+            var inertia = group.InertiaResult;
+            DVector3 com = new(inertia.comX, inertia.comY, inertia.comZ);
+            return ComputeGroupAeroAccelWithContext(group, vAir, rotation, rho, soundSpeed, mass, com,
+                dtSeconds, out torqueBody, refreshControlColumns);
+        }
+
+        /// <summary>B6b-4：气动评估核心（上下文/质量/质心由调用方准备；子步循环整步只取一次质量/惯量/质心）。</summary>
+        private DVector3 ComputeGroupAeroAccelWithContext(SpaceEntityGroup group, in DVector3 vAir,
+            DQuaternion rotation, double rho, double soundSpeed, double mass, in DVector3 com,
+            double dtSeconds, out DVector3 torqueBody, bool refreshControlColumns)
+        {
+            torqueBody = DVector3.zero;
             if (group.useAeroTable)
             {
                 var table = group.aeroTable;
@@ -2858,9 +2879,7 @@ namespace PioneerFramework
                         PhysicsLogError("[气动·T2] 群 G" + group.GroupId + " 置位 useAeroTable 但表无效/几何版本过期 ⇒ 本步无气动（不退回 T1）。");
                     return DVector3.zero;
                 }
-                var inertia = group.InertiaResult;
-                DVector3 com = new(inertia.comX, inertia.comY, inertia.comZ);
-                if (!table.TryEvaluate(vAir, group.CurrentOrbit.rotation, rho, soundSpeed, mass, dtSeconds, com,
+                if (!table.TryEvaluate(vAir, rotation, rho, soundSpeed, mass, dtSeconds, com,
                         group.flightControlActual, out DVector3 t2Accel, out torqueBody))
                 {
                     if (System.Threading.Interlocked.CompareExchange(ref aeroTableWarned, 1, 0) == 0)
@@ -2868,20 +2887,40 @@ namespace PioneerFramework
                     torqueBody = DVector3.zero;
                     return DVector3.zero;
                 }
-                group.controlTorqueColumnsValid = false;
-                if (group.controlTargetValid && table.hasControlSurfaces &&
-                    table.TryControlTorqueColumns(vAir, group.CurrentOrbit.rotation, rho, soundSpeed, mass, com,
-                        out DVector3 colPitch, out DVector3 colRoll, out DVector3 colYaw))
+                if (refreshControlColumns)
                 {
-                    group.controlTorqueColumnPitch = colPitch;
-                    group.controlTorqueColumnRoll = colRoll;
-                    group.controlTorqueColumnYaw = colYaw;
-                    group.controlTorqueColumnsValid = true;
+                    group.controlTorqueColumnsValid = false;
+                    if (group.controlTargetValid && table.hasControlSurfaces &&
+                        table.TryControlTorqueColumns(vAir, rotation, rho, soundSpeed, mass, com,
+                            out DVector3 colPitch, out DVector3 colRoll, out DVector3 colYaw))
+                    {
+                        group.controlTorqueColumnPitch = colPitch;
+                        group.controlTorqueColumnRoll = colRoll;
+                        group.controlTorqueColumnYaw = colYaw;
+                        group.controlTorqueColumnsValid = true;
+                        DVector3 cap = new(
+                            Math.Abs(colPitch.x) + Math.Abs(colRoll.x) + Math.Abs(colYaw.x),
+                            Math.Abs(colPitch.y) + Math.Abs(colRoll.y) + Math.Abs(colYaw.y),
+                            Math.Abs(colPitch.z) + Math.Abs(colRoll.z) + Math.Abs(colYaw.z));
+                        group.actualActuatorImpulseCapacityBody += cap * dtSeconds;
+                    }
+                }
+                else if (group.controlTargetValid && table.hasControlSurfaces &&
+                         group.controlTorqueColumnsValid)
+                {
+                    // B6b-3 性能：复用子步 0/上次饱和时缓存的效能列，只按本子步 dt 计容量（不重算 3 次 T2）。
+                    DVector3 colPitch = group.controlTorqueColumnPitch;
+                    DVector3 colRoll = group.controlTorqueColumnRoll;
+                    DVector3 colYaw = group.controlTorqueColumnYaw;
                     DVector3 cap = new(
                         Math.Abs(colPitch.x) + Math.Abs(colRoll.x) + Math.Abs(colYaw.x),
                         Math.Abs(colPitch.y) + Math.Abs(colRoll.y) + Math.Abs(colYaw.y),
                         Math.Abs(colPitch.z) + Math.Abs(colRoll.z) + Math.Abs(colYaw.z));
                     group.actualActuatorImpulseCapacityBody += cap * dtSeconds;
+                }
+                else if (!group.controlTargetValid)
+                {
+                    group.controlTorqueColumnsValid = false;
                 }
                 return t2Accel;
             }
@@ -2897,10 +2936,9 @@ namespace PioneerFramework
                 return DVector3.zero;
             }
 
-            DQuaternion rot = group.CurrentOrbit.rotation;
-            DVector3 axisFwd = DVector3.Rotate(DVector3.forward, rot);
-            DVector3 axisLeft = DVector3.Rotate(DVector3.left, rot);
-            DVector3 axisUp = DVector3.Rotate(DVector3.up, rot);
+            DVector3 axisFwd = DVector3.Rotate(DVector3.forward, rotation);
+            DVector3 axisLeft = DVector3.Rotate(DVector3.left, rotation);
+            DVector3 axisUp = DVector3.Rotate(DVector3.up, rotation);
             return AeroDrag.Accel(rho, vAir, shape, axisFwd, axisLeft, axisUp, mass);
         }
 
@@ -2976,22 +3014,59 @@ namespace PioneerFramework
             }
         }
 
-        /// <summary>B2b1：飞行控制通道实际偏转按表内归一化速率向命令移动，夹紧 [-1,1]；
-        /// 组件顺序 (pitch, roll, yaw)；无操纵面的通道 rate=0 ⇒ 实际 0。</summary>
+        /// <summary>2026-12-24：主线程预判本步哪些组是 T2 大气气动组（决定是否需要气动精度限制）。
+        /// 放在 `PrepareGroupAeroTables` 之后、`StepFlightControl` 之前（建表后表已就绪）。</summary>
+        private void PrepareAeroPrecisionPlan(CelestialBodyManager celestialMgr, double sampleTick)
+        {
+            foreach (var group in groups.Values)
+            {
+                if (group == null) continue;
+                bool ctx = ShouldUseAeroPrecision(group, celestialMgr, sampleTick);
+                group.aeroPrecisionContextThisStep = ctx;
+                if (!ctx)
+                {
+                    group.aeroPrecisionNeeded = false;
+                    group.aeroPrecisionEvaluated = true;
+                }
+            }
+        }
+
+        private bool ShouldUseAeroPrecision(SpaceEntityGroup group, CelestialBodyManager celestialMgr,
+            double sampleTick)
+        {
+            if (!group.useAeroTable || group.aeroTable == null) return false;
+            if (group.aeroTableGeometryVersion != group.GeometryVersion) return false;
+            if (group.landed || group.transferActive || group.IsCircularOrbit || group.torqueFreePhysics)
+                return false;
+            if (group.hoverActive && group.hoverAnalytic) return false;
+            DVector3 pos = group.CurrentOrbit.positionSystem.v;
+            DVector3 vel = group.CurrentOrbit.velocitySystem.v;
+            return TryGetAeroContextWithSound(group, celestialMgr, pos, vel, out _, out _, out _, sampleTick);
+        }
+
+        /// <summary>B2b1：单个组的操纵面实际偏转按表内归一化速率向命令移动，夹紧 [-1,1]；
+        /// 组件顺序 (pitch, roll, yaw)；无操纵面的通道 rate=0 ⇒ 实际 0。全部组由主线程每物理步推进。</summary>
+        private static void StepFlightControlGroup(SpaceEntityGroup group, double dtSeconds)
+        {
+            if (!(dtSeconds > 0.0) || !group.useFlightControl) return;
+            var table = group.aeroTable;
+            if (table == null) return;
+            DVector3 cmd = group.flightControlCommand;
+            DVector3 act = group.flightControlActual;
+            act.x = MoveFlightControl(act.x, cmd.x, table.controlPitchRate, dtSeconds);
+            act.y = MoveFlightControl(act.y, cmd.y, table.controlRollRate, dtSeconds);
+            act.z = MoveFlightControl(act.z, cmd.z, table.controlYawRate, dtSeconds);
+            group.flightControlActual = act;
+        }
+
+        /// <summary>B2b1：飞行控制通道实际偏转（主线程每物理步入口；移除子步后对所有组统一推进）。</summary>
         private void StepFlightControl(double dtSeconds)
         {
             if (!(dtSeconds > 0.0)) return;
             foreach (var group in groups.Values)
             {
                 if (group == null || !group.useFlightControl) continue;
-                var table = group.aeroTable;
-                if (table == null) continue;
-                DVector3 cmd = group.flightControlCommand;
-                DVector3 act = group.flightControlActual;
-                act.x = MoveFlightControl(act.x, cmd.x, table.controlPitchRate, dtSeconds);
-                act.y = MoveFlightControl(act.y, cmd.y, table.controlRollRate, dtSeconds);
-                act.z = MoveFlightControl(act.z, cmd.z, table.controlYawRate, dtSeconds);
-                group.flightControlActual = act;
+                StepFlightControlGroup(group, dtSeconds);
             }
         }
 
@@ -3476,29 +3551,44 @@ namespace PioneerFramework
         {
             bool hasTarget = group.controlTargetValid;
             DVector3 externalTorque = group.externalTorqueBody + aeroTorqueBody;
-            bool hasExternal = externalTorque.sqrMagnitude > 0.0;
-            if (!hasTarget && !hasExternal) return;
-
-            var inertia = group.InertiaResult;
-            if (!inertia.HasData)
+            if (!hasTarget && !(externalTorque.sqrMagnitude > 0.0))
             {
-                if (hasTarget) group.angularVelocity = group.controlTargetOmega;
                 group.controlTargetValid = false;
                 return;
             }
+            group.angularVelocity = ApplyAttitudeClosurePrepared(group, group.CurrentOrbit.rotation,
+                group.angularVelocity, dtSeconds, externalTorque, group.InertiaResult,
+                group.rcsIsotropicImpulseCapacity, clearTarget: true, accumulateAllocations: false, out _);
+        }
+
+        private static DVector3 ApplyAttitudeClosurePrepared(SpaceEntityGroup group, in DQuaternion rotation,
+            DVector3 omega, double dtSeconds, DVector3 externalTorque,
+            in InertiaTensor.InertiaResult inertia, double rcsIsotropicCapacity, bool clearTarget,
+            bool accumulateAllocations, out bool saturated)
+        {
+            saturated = false;
+            bool hasTarget = group.controlTargetValid;
+            if (!inertia.HasData)
+            {
+                if (hasTarget) omega = group.controlTargetOmega;
+                if (clearTarget) group.controlTargetValid = false;
+                return omega;
+            }
 
             bool surfaceAllocation = hasTarget && group.controlTorqueColumnsValid;
-            // B8：有真实逐执行器快照（轮/喷口）时，饱和控制不再由抽象 h_ctrl 直接施加，
-            // 而是按实际设备分配后由主线程/即时积分落地；无真实快照（合成容量/调试注入）保留旧路。
-            bool hasRealActuators = group.wheelUnitCount > 0 || group.rcsNozzleCount > 0;
+            // 2026-12-24：RCS 为标量球容量（rcsUnitCount>0 或 map 标量 >0）；无真实执行器快照的合成容量保留旧路。
+            bool hasRealActuators = group.wheelUnitCount > 0 || group.rcsUnitCount > 0 || rcsIsotropicCapacity > 0.0;
             bool preciseAllocation = surfaceAllocation || hasRealActuators;
-            var result = AttitudeTorqueClosure.Step(inertia, group.CurrentOrbit.rotation, group.angularVelocity,
+            var result = AttitudeTorqueClosure.Step(inertia, rotation, omega,
                 hasTarget, group.controlTargetOmega, externalTorque, dtSeconds, group.maxAngularRate,
-                group.actualActuatorImpulseCapacityBody, true, !preciseAllocation, useActualForFull: preciseAllocation);
+                group.actualActuatorImpulseCapacityBody, true, !preciseAllocation,
+                useActualForFull: preciseAllocation,
+                actualIsotropicImpulseCapacityBody: rcsIsotropicCapacity);
             if (result.Applicable)
-                group.angularVelocity = result.NewOmegaWorld;
+                omega = result.NewOmegaWorld;
             else if (hasTarget)
-                group.angularVelocity = group.controlTargetOmega;
+                omega = group.controlTargetOmega;
+            saturated = result.Saturated;
             if (preciseAllocation)
             {
                 if (result.Saturated)
@@ -3506,29 +3596,39 @@ namespace PioneerFramework
                     DVector3 remaining = result.DesiredControlImpulseBody;
                     if (surfaceAllocation)
                     {
-                        // B8：操纵面三通道盒约束最小二乘（处理通道耦合），命令下一步由 StepFlightControl 落偏转。
+                        // B8：操纵面三通道盒约束最小二乘（处理通道耦合）；标志置位表示这是 P0-1 分配写入，
+                        // 不是飞行员/配平命令（无 Map 姿态保持据此保留它）。
                         DVector3 surfaceApplied = ActuatorAllocationCore.AllocateSurfaceChannels(remaining,
                             group.controlTorqueColumnPitch, group.controlTorqueColumnRoll,
                             group.controlTorqueColumnYaw, dtSeconds, out DVector3 command);
                         group.flightControlCommand = command;
+                        group.flightControlCommandFromAllocation = true;
                         remaining -= surfaceApplied;
                     }
                     // B8：轮 = 精确方向余量 + 多轮比例分配（即时）；无逐轮快照保留旧逐轴容量夹紧。
                     DVector3 wheel = group.wheelUnitCount > 0
                         ? ActuatorAllocationCore.AllocateWheels(remaining,
                             group.wheelUnitCapacities!, group.wheelUnitMoments!, group.wheelUnitAllocated!,
-                            group.wheelUnitCount)
+                            group.wheelUnitCount, accumulateAllocations)
                         : AllocateImpulse(remaining, group.wheelImpulseCapacityBody);
                     if (wheel.sqrMagnitude > 0.0) group.pendingWheelImpulseBody += wheel;
                     remaining -= wheel;
-                    // B8：RCS = 具体喷口/方向 + 组内工质预算贪心（燃料不足自动落到别的喷口/组）。
+                    // 2026-12-24：RCS = 各向同性角动量部件（标量球）；按 arm·ve 效率一次分配，无方向/无迭代。
                     DVector3 rcs;
-                    if (group.rcsNozzleCount > 0)
+                    if (group.rcsUnitCount > 0)
                     {
-                        rcs = ActuatorAllocationCore.AllocateRcsNozzles(remaining, group.rcsNozzleCount,
-                            group.rcsNozzleTorquePerNewton!, group.rcsNozzleMaxImpulse!,
-                            group.rcsNozzleExhaustVelocity!, group.rcsNozzleFuelGroup!,
-                            group.rcsFuelAvailableKg!, group.rcsFuelUsedKg!, group.rcsNozzleUsedImpulse!);
+                        rcs = ActuatorAllocationCore.AllocateRcsIsotropic(remaining, group.rcsUnitCount,
+                            group.rcsUnitArmMeters!, group.rcsUnitMaxForceImpulse!,
+                            group.rcsUnitExhaustVelocity!, group.rcsUnitFuelGroup!,
+                            group.rcsFuelAvailableKg!, group.rcsFuelUsedKg!, group.rcsUnitUsedForceImpulse!,
+                            accumulateAllocations);
+                    }
+                    else if (rcsIsotropicCapacity > 0.0)
+                    {
+                        double mag = remaining.magnitude;
+                        rcs = mag <= rcsIsotropicCapacity
+                            ? remaining
+                            : remaining * (rcsIsotropicCapacity / mag);
                     }
                     else
                     {
@@ -3537,13 +3637,13 @@ namespace PioneerFramework
                     if (rcs.sqrMagnitude > 0.0) group.pendingRcsImpulseBody += rcs;
                     DVector3 immediate = wheel + rcs;
                     if (immediate.sqrMagnitude > 0.0)
-                        group.angularVelocity = AttitudeTorqueClosure.AddBodyImpulse(inertia,
-                            group.CurrentOrbit.rotation, group.angularVelocity, immediate);
+                        omega = AttitudeTorqueClosure.AddBodyImpulse(inertia, rotation, omega, immediate);
                 }
                 else if (surfaceAllocation)
                 {
-                    // 快路径直接设目标；清掉上一饱和步留下的操纵面分配，避免残留偏转。
+                    // 快路径直接设目标；清掉上一饱和步/子步留下的操纵面分配，避免残留偏转。
                     group.flightControlCommand = DVector3.zero;
+                    group.flightControlCommandFromAllocation = false;
                 }
             }
             else if (result.Saturated)
@@ -3556,7 +3656,8 @@ namespace PioneerFramework
                 DVector3 rcs = AllocateImpulse(remaining, group.rcsImpulseCapacityBody);
                 group.pendingRcsImpulseBody += rcs;
             }
-            group.controlTargetValid = false;
+            if (clearTarget) group.controlTargetValid = false;
+            return omega;
         }
 
         /// <summary>B6e：配平/手动通道命令夹到 [-1,1]。</summary>
@@ -3651,12 +3752,37 @@ namespace PioneerFramework
 
         private void ApplySteering(double dtSeconds)
         {
-            if (SteeringController.IsOpen) SteeringInputHost.EnsureInputSafety();
+            if (SteeringController.IsOpen)
+            {
+                SteeringInputHost.EnsureInputSafety();
+                int currentGroupId = SteeringController.GroupId;
+                if (lastSteeredGroupId >= 0 && lastSteeredGroupId != currentGroupId)
+                    ReleaseAeroControlGoal(GetGroupById(lastSteeredGroupId));
+                lastSteeredGroupId = currentGroupId;
+            }
+            else if (lastSteeredGroupId >= 0)
+            {
+                // 操舵台已关闭：释放旧组的手动/SAS 控制目标（ECC Exit，不让陈旧命令继续推操纵面）。
+                ReleaseAeroControlGoal(GetGroupById(lastSteeredGroupId));
+                lastSteeredGroupId = -1;
+            }
             var steering = SteeringController.CaptureStepInput();
             ApplySteeringCore(dtSeconds, steering);
             steering.Publish();
             steering.Complete();
         }
+
+        /// <summary>2026-12-24：手动/SAS 目标退出清理（ECC 仅手动+SAS 范围）。实际偏转留给
+        /// StepFlightControl 按速率回中，不在退出瞬间瞬跳。</summary>
+        private static void ReleaseAeroControlGoal(SpaceEntityGroup? group)
+        {
+            if (group == null) return;
+            group.controlTargetValid = false;
+            group.controlTargetOmega = DVector3.zero;
+            group.flightControlCommand = DVector3.zero;
+            group.flightControlCommandFromAllocation = false;
+        }
+
         private void ApplySteeringCore(double dtSeconds, SteeringController.StepInput steering)
         {
             if (!steering.IsOpen) return;
@@ -3664,6 +3790,8 @@ namespace PioneerFramework
             var group = GetGroupById(steering.GroupId);
             if (group == null || !group.IsActive || !group.IsMovable)
             {
+                if (group != null) ReleaseAeroControlGoal(group);
+                lastSteeredGroupId = -1;
                 steering.Close();
                 return;
             }
@@ -3672,6 +3800,8 @@ namespace PioneerFramework
             // 预演副本只能通过它关自己那一份；静态 `SteeringController.Close()` 会关错对象）。
             if (!group.IsControllableNow())
             {
+                ReleaseAeroControlGoal(group);
+                lastSteeredGroupId = -1;
                 steering.Close();
                 return;
             }
@@ -3702,6 +3832,7 @@ namespace PioneerFramework
                     {
                         // SAS 优先：清掉配平残留，走 AlignMainAxis。
                         group.flightControlCommand = DVector3.zero;
+                        group.flightControlCommandFromAllocation = false;
                         DVector3 target = steering.GetSasTarget(group);
                         if (target.sqrMagnitude > 1e-9) AlignMainAxis(group, target, dtSeconds);
                     }
@@ -3711,13 +3842,21 @@ namespace PioneerFramework
                         // 清掉 P0-1 目标，让操纵面实际产生气动力矩。
                         DVector3 command = manualRotation ? group.flightControlCommand + trim : trim;
                         group.flightControlCommand = ClampFlightCommand(command);
+                        group.flightControlCommandFromAllocation = false;
                         group.controlTargetValid = false;
                     }
-                    else if (group.flightControlCommand.sqrMagnitude <= 1e-12)
+                    else
                     {
-                        // 无 Map 飞行控制的 SAS/姿态保持：无手动旋转输入时给 P0-1 目标 0；
-                        // 手动键按下时 ApplyManualRotation 已写 flightControlCommand 并清目标，这里不抢。
-                        group.SetControlTargetOmega(DVector3.zero);
+                        // B6b-2：无手动/配平/SAS 时**持续**提交 P0-1 目标 0（无 Map 姿态保持）。
+                        // 不能每步 `SetControlTargetOmega(0)`（它会清 flightControlCommand）：
+                        // 那会抹掉 P0-1 饱和分配在上一子步/上一步写出的操纵面命令，导致保持永远拿不到操纵面。
+                        // 只清掉非分配写入的陈旧手动命令；分配命令保留。
+                        if (!group.flightControlCommandFromAllocation)
+                        {
+                            group.flightControlCommand = DVector3.zero;
+                        }
+                        group.controlTargetOmega = DVector3.zero;
+                        group.controlTargetValid = true;
                     }
                     if (steering.KeyForward) ApplyNoMapManualThrust(group, dtSeconds);
                 }
@@ -3932,14 +4071,13 @@ namespace PioneerFramework
                 if (g == null) continue;
                 DVector3 wheelCap = DVector3.zero;
                 DVector3 wheelEnvelope = DVector3.zero;
-                DVector3 rcsCap = DVector3.zero;
                 var inertia = g.InertiaResult;
                 DVector3 com = new(inertia.comX, inertia.comY, inertia.comZ);
                 var mapComp = g.GetLinkedMapComp();
                 double rcsArm = 0.0;
                 double rcsFuelKg = 0.0;
                 int wheelCount = 0;
-                int nozzleCount = 0;
+                int unitCount = 0;
                 int fuelGroups = 0;
                 foreach (int eid in g.GetEntityIds())
                 {
@@ -3966,7 +4104,8 @@ namespace PioneerFramework
                     {
                         int fuelGroup = -1;
                         double entityRcsFuel = rcsTank != null ? rcsTank.massKg : 0.0;
-                        // 无 Map RCS：按 isVectoredRcs 引擎的实际 ve·ṁ 与安装臂求力矩容量，并逐喷口留快照。
+                        // 2026-12-24：RCS = 各向同性角动量部件（忽略喷口方向）。每引擎只记
+                        // 力臂大小 |part.positionShip − com|、单步最大力冲量 thrust·dt、ve、工质组。
                         for (int pi = 0; pi < e.Parts.Count; pi++)
                         {
                             var part = e.Parts[pi];
@@ -3974,16 +4113,9 @@ namespace PioneerFramework
                             var engine = part.GetComponent<Components.EngineComponentData>();
                             if (engine == null || !engine.isVectoredRcs ||
                                 engine.massFlowRate <= 0f || engine.exhaustVelocity <= 0f) continue;
-                            int axisIndex = (int)engine.thrustAxis;
-                            if (axisIndex < 0 || axisIndex >= 6) continue;
-                            DVector3 axisShip = ((ThrustAxis)axisIndex).ShipVector();
-                            if (part.rotationShip != DQuaternion.identity)
-                                axisShip = DVector3.Rotate(axisShip, part.rotationShip);
+                            double armMeters = (part.positionShip - com).magnitude;
+                            if (!(armMeters > 0.0)) continue;
                             double thrustMag = engine.exhaustVelocity * engine.massFlowRate;
-                            DVector3 f = axisShip * -thrustMag;
-                            DVector3 arm = part.positionShip - com;
-                            DVector3 tau = DVector3.Cross(arm, f);
-                            rcsCap += new DVector3(Math.Abs(tau.x), Math.Abs(tau.y), Math.Abs(tau.z)) * dtSeconds;
 
                             if (fuelGroup < 0)
                             {
@@ -3994,43 +4126,60 @@ namespace PioneerFramework
                                 fuelGroup = fuelGroups;
                                 fuelGroups++;
                             }
-                            EnsureRcsNozzle(g, nozzleCount + 1);
-                            g.rcsNozzleFuelGroup![nozzleCount] = fuelGroup;
-                            g.rcsNozzleTorquePerNewton![nozzleCount] = DVector3.Cross(arm, axisShip * -1.0);
-                            g.rcsNozzleMaxImpulse![nozzleCount] = thrustMag * dtSeconds;
-                            g.rcsNozzleExhaustVelocity![nozzleCount] = engine.exhaustVelocity;
-                            g.rcsNozzleUsedImpulse![nozzleCount] = 0.0;
-                            nozzleCount++;
+                            EnsureRcsUnit(g, unitCount + 1);
+                            g.rcsUnitFuelGroup![unitCount] = fuelGroup;
+                            g.rcsUnitArmMeters![unitCount] = armMeters;
+                            g.rcsUnitMaxForceImpulse![unitCount] = thrustMag * dtSeconds;
+                            g.rcsUnitExhaustVelocity![unitCount] = engine.exhaustVelocity;
+                            g.rcsUnitUsedForceImpulse![unitCount] = 0.0;
+                            unitCount++;
                         }
                     }
                 }
-                if (mapComp != null && mapComp.RcsTotalThrust > 0f && rcsArm > 0.0)
+
+                // RCS 标量球容量：Map 用聚合推力×臂×dt 并受总工质上限；
+                // 无 Map 用一次各向同性分配（效率 arm·ve 从高到低）求当前工质/引擎上限下的最大角冲量，
+                // 随后清零账本供本步实际分配使用。
+                double rcsIsotropicCapacity = 0.0;
+                if (mapComp != null)
                 {
-                    double t = mapComp.RcsTotalThrust * rcsArm;
-                    rcsCap += new DVector3(t, t, t) * dtSeconds;
+                    if (mapComp.RcsTotalThrust > 0f && rcsArm > 0.0)
+                    {
+                        double thrustCap = mapComp.RcsTotalThrust * rcsArm * dtSeconds;
+                        double fuelCap = rcsFuelKg * RcsEffectiveVe * rcsArm;
+                        rcsIsotropicCapacity = thrustCap < fuelCap ? thrustCap : fuelCap;
+                    }
                 }
-                // RCS 真实限幅还受当前可扣工质限制：可用角冲量 = 工质 kg × 有效 ve × 臂。
-                if (rcsArm > 0.0)
+                else if (unitCount > 0)
                 {
-                    double fuelImpulse = rcsFuelKg * RcsEffectiveVe * rcsArm;
-                    rcsCap = new DVector3(Math.Min(rcsCap.x, fuelImpulse),
-                        Math.Min(rcsCap.y, fuelImpulse), Math.Min(rcsCap.z, fuelImpulse));
+                    double totalUpper = 0.0;
+                    for (int i = 0; i < unitCount; i++)
+                        totalUpper += g.rcsUnitArmMeters![i] * g.rcsUnitMaxForceImpulse![i];
+                    if (totalUpper > 0.0)
+                    {
+                        DVector3 capVec = ActuatorAllocationCore.AllocateRcsIsotropic(
+                            new DVector3(totalUpper, 0.0, 0.0), unitCount,
+                            g.rcsUnitArmMeters!, g.rcsUnitMaxForceImpulse!,
+                            g.rcsUnitExhaustVelocity!, g.rcsUnitFuelGroup!,
+                            g.rcsFuelAvailableKg!, g.rcsFuelUsedKg!, g.rcsUnitUsedForceImpulse!);
+                        rcsIsotropicCapacity = capVec.magnitude;
+                    }
+                    for (int i = 0; i < unitCount; i++) g.rcsUnitUsedForceImpulse![i] = 0.0;
+                    for (int i = 0; i < fuelGroups; i++) g.rcsFuelUsedKg![i] = 0.0;
                 }
-                else
-                {
-                    rcsCap = DVector3.zero;
-                }
+
                 for (int i = 0; i < wheelCount; i++) g.wheelUnitAllocated![i] = DVector3.zero;
-                for (int i = 0; i < nozzleCount; i++) g.rcsNozzleUsedImpulse![i] = 0.0;
-                for (int i = 0; i < fuelGroups; i++) g.rcsFuelUsedKg![i] = 0.0;
                 g.wheelUnitCount = wheelCount;
-                g.rcsNozzleCount = nozzleCount;
+                g.rcsUnitCount = unitCount;
                 g.rcsFuelGroupCount = fuelGroups;
                 g.wheelImpulseCapacityBody = wheelCap;
-                g.rcsImpulseCapacityBody = rcsCap;
+                // 兼容读数：旧逐轴向量字段按标量填满；实际门控走 rcsIsotropicImpulseCapacity 球容量。
+                g.rcsImpulseCapacityBody = new DVector3(rcsIsotropicCapacity, rcsIsotropicCapacity,
+                    rcsIsotropicCapacity);
+                g.rcsIsotropicImpulseCapacity = rcsIsotropicCapacity;
                 g.rcsArmMeters = rcsArm;
-                // B8：饱和闸门的逐轴上限用轮的方向上界包络（≥ 旧保守标量）；实际可交付量由分配器精确夹紧。
-                g.actualActuatorImpulseCapacityBody = wheelEnvelope + rcsCap;
+                // 饱和闸门的盒 = 轮方向包络（RCS 球另行传入）；操纵面 cap*dt 在气动评估时叠加。
+                g.actualActuatorImpulseCapacityBody = wheelEnvelope;
                 g.pendingWheelImpulseBody = DVector3.zero;
                 g.pendingRcsImpulseBody = DVector3.zero;
             }
@@ -4046,15 +4195,15 @@ namespace PioneerFramework
             Array.Resize(ref g.wheelUnitAllocated, cap);
         }
 
-        private static void EnsureRcsNozzle(SpaceEntityGroup g, int needed)
+        private static void EnsureRcsUnit(SpaceEntityGroup g, int needed)
         {
-            if (g.rcsNozzleTorquePerNewton != null && g.rcsNozzleTorquePerNewton.Length >= needed) return;
-            int cap = Math.Max(needed, g.rcsNozzleTorquePerNewton == null ? 4 : g.rcsNozzleTorquePerNewton.Length * 2);
-            Array.Resize(ref g.rcsNozzleFuelGroup, cap);
-            Array.Resize(ref g.rcsNozzleTorquePerNewton, cap);
-            Array.Resize(ref g.rcsNozzleMaxImpulse, cap);
-            Array.Resize(ref g.rcsNozzleExhaustVelocity, cap);
-            Array.Resize(ref g.rcsNozzleUsedImpulse, cap);
+            if (g.rcsUnitArmMeters != null && g.rcsUnitArmMeters.Length >= needed) return;
+            int cap = Math.Max(needed, g.rcsUnitArmMeters == null ? 4 : g.rcsUnitArmMeters.Length * 2);
+            Array.Resize(ref g.rcsUnitFuelGroup, cap);
+            Array.Resize(ref g.rcsUnitArmMeters, cap);
+            Array.Resize(ref g.rcsUnitMaxForceImpulse, cap);
+            Array.Resize(ref g.rcsUnitExhaustVelocity, cap);
+            Array.Resize(ref g.rcsUnitUsedForceImpulse, cap);
         }
 
         private static void EnsureRcsFuelGroup(SpaceEntityGroup g, int needed)
@@ -4373,7 +4522,10 @@ namespace PioneerFramework
             StepAutoStagePlans(dtSeconds);
             // B1：单 part T2 气动表的按几何版本重烘（主线程；只对 useAeroTable 组；空闲零成本）。
             PrepareGroupAeroTables();
+            // 2026-12-24：主线程预判本步哪些组属于 T2 大气气动组（供时间尺度精度限制 / P0-1 fast-path 判定）。
+            PrepareAeroPrecisionPlan(celestialMgr, physicsStartTick);
             // B2b1：操纵面实际偏转按通道速率限速（主线程；命令由 ApplySteering 写入）。
+            // B6b-2：子步组在 ComputeGroupPhysics 的子步循环内按 subDt 推进，这里跳过。
             StepFlightControl(dtSeconds);
 
             // PERF-5：小规模回退顺序——预分配数组存结果，编组数低于阈值走顺序循环，避免并发容器分配

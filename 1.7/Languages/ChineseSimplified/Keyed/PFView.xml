@@ -230,6 +230,7 @@
   <PFV_TimeCombat>交战</PFV_TimeCombat>
   <PFV_TimeTerminal>交会收尾</PFV_TimeTerminal>
   <PFV_TimeManeuver>机动中</PFV_TimeManeuver>
+  <PFV_TimeAero>气动精度</PFV_TimeAero>
   <PFV_TimeUnrestricted>采用玩家选择的空间倍率</PFV_TimeUnrestricted>
   <PFV_TimeStatusTip>空间倍率由物理时钟管理。\n当前：{0}\n状态：{1}\n精度限制解除后自动恢复空间倍率偏好。暂停时空间模拟停止。</PFV_TimeStatusTip>
   <PFV_FleetOverview>我方舰况 ({0})</PFV_FleetOverview>

@@ -78,11 +78,13 @@ namespace PioneerFramework
         {
             public readonly DVector3 HReqBody;
             public readonly DVector3 HCapBody;
+            public readonly double HCapIsotropicBody;
 
-            public ActualGateInput(DVector3 hReqBody, DVector3 hCapBody)
+            public ActualGateInput(DVector3 hReqBody, DVector3 hCapBody, double hCapIsotropicBody = 0.0)
             {
                 HReqBody = hReqBody;
                 HCapBody = hCapBody;
+                HCapIsotropicBody = hCapIsotropicBody;
             }
         }
 
@@ -108,10 +110,10 @@ namespace PioneerFramework
                 in ActualGateInput input, in DVector3 demand, in EccContext ctx)
             {
                 DVector3 cap = input.HCapBody;
-                if (Within(demand.x, cap.x) && Within(demand.y, cap.y) && Within(demand.z, cap.z))
+                if (WithinActual(demand, cap, input.HCapIsotropicBody))
                     return new EccCoverage<DVector3, DVector3>(EccOutcome.Full, EccReason.WithinCapability,
                         demand, default);
-                DVector3 accepted = new(Clamp(demand.x, cap.x), Clamp(demand.y, cap.y), Clamp(demand.z, cap.z));
+                DVector3 accepted = ClampToActual(demand, cap, input.HCapIsotropicBody);
                 DVector3 residual = new(
                     demand.x - accepted.x,
                     demand.y - accepted.y,
@@ -158,7 +160,8 @@ namespace PioneerFramework
             DVector3 currentOmegaWorld, bool hasTarget, DVector3 targetOmegaWorld,
             DVector3 externalTorqueBody, double dtSeconds, float maxAngularRate,
             DVector3 actualSaturationCapabilityBody = default, bool useActualActuatorLimit = false,
-            bool applySaturatedControl = true, bool useActualForFull = false)
+            bool applySaturatedControl = true, bool useActualForFull = false,
+            double actualIsotropicImpulseCapacityBody = 0.0)
         {
             if (!inertia.HasData || !(inertia.p1 > 0.0) || !(inertia.p2 > 0.0) || !(inertia.p3 > 0.0))
                 return new Result(hasTarget ? targetOmegaWorld : currentOmegaWorld, false, hasTarget, false, false,
@@ -207,7 +210,8 @@ namespace PioneerFramework
             if (coverage.Outcome == EccOutcome.Full && useActualForFull && useActualActuatorLimit)
             {
                 DVector3 hReqBody = BodyFromPrincipal(inertia, hReq);
-                var gateInput = new ActualGateInput(hReqBody, actualSaturationCapabilityBody);
+                var gateInput = new ActualGateInput(hReqBody, actualSaturationCapabilityBody,
+                    actualIsotropicImpulseCapacityBody);
                 EccCoverage<DVector3, DVector3> actualCoverage =
                     Ecc.Resolve<ActualGateKernel, ActualGateInput, DVector3, DVector3, DVector3>(
                         in gateInput, in ctx);
@@ -227,8 +231,7 @@ namespace PioneerFramework
             {
                 DVector3 hReqBody = BodyFromPrincipal(inertia, hReq);
                 DVector3 cb = actualSaturationCapabilityBody;
-                desiredBody = new DVector3(Clamp(hReqBody.x, cb.x), Clamp(hReqBody.y, cb.y),
-                    Clamp(hReqBody.z, cb.z));
+                desiredBody = ClampToActual(hReqBody, cb, actualIsotropicImpulseCapacityBody);
                 hCtrl = PrincipalFromBody(inertia, desiredBody);
             }
             else
@@ -281,6 +284,33 @@ namespace PioneerFramework
 
         private static double Clamp(double value, double cap)
             => value > cap ? cap : (value < -cap ? -cap : value);
+
+        /// <summary>2026-12-24：实际能力 = 盒（轮/操纵面）+ 各向同性球（RCS 标量角冲量）。
+        /// iso&lt;=0 时退化为原逐轴盒判定（逐位不变）。</summary>
+        private static bool WithinActual(in DVector3 demand, in DVector3 box, double iso)
+        {
+            if (!(iso > 0.0))
+                return Within(demand.x, box.x) && Within(demand.y, box.y) && Within(demand.z, box.z);
+            double dx = Math.Abs(demand.x) - box.x;
+            double dy = Math.Abs(demand.y) - box.y;
+            double dz = Math.Abs(demand.z) - box.z;
+            if (dx < 0.0) dx = 0.0;
+            if (dy < 0.0) dy = 0.0;
+            if (dz < 0.0) dz = 0.0;
+            double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            return dist <= iso * (1.0 + Eps) + Eps;
+        }
+
+        /// <summary>盒⊕球最近点投影：先逐轴夹到盒，残余超出球半径时沿残余方向缩到球面。</summary>
+        private static DVector3 ClampToActual(in DVector3 demand, in DVector3 box, double iso)
+        {
+            DVector3 b = new(Clamp(demand.x, box.x), Clamp(demand.y, box.y), Clamp(demand.z, box.z));
+            if (!(iso > 0.0)) return b;
+            DVector3 d = demand - b;
+            double m = d.magnitude;
+            if (!(m > iso)) return b;
+            return b + d * (iso / m);
+        }
 
         private static DVector3 PrincipalFromBody(in InertiaTensor.InertiaResult r, DVector3 b)
             => new(

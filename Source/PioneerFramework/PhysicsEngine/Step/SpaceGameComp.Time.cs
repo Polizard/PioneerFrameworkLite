@@ -14,6 +14,21 @@ namespace PioneerFramework
     public partial class SpaceGameComp
     {
         internal bool HasTrackedManeuvers => trackedManeuvers.Count > 0;
+        /// <summary>2026-12-24：有气动组需要细步长（失控/手动/非 P0-1 fast-path/首步未评估）⇒
+        /// TimeScaleManager 把全局切到 Combat（1/60×，dt=1/30 s），取代原有内部气动子步。</summary>
+        internal bool RequiresAeroPrecision
+        {
+            get
+            {
+                foreach (var group in groups.Values)
+                {
+                    if (group == null || !group.IsActive) continue;
+                    if (group.aeroPrecisionNeeded) return true;
+                    if (group.useFlightControl && !group.aeroPrecisionEvaluated) return true;
+                }
+                return false;
+            }
+        }
         internal bool RequiresTerminalPrecision
         {
             get

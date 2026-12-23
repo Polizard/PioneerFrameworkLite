@@ -221,10 +221,14 @@ namespace PioneerFramework.Tests
             _ = table[0].Atmosphere;   // 测试宿主 initialised=true 绕过生产预暖；显式建一次（同 B8）
         }
 
-        /// <summary>生产物理步（UpdateAllMovements 全量；不含 TimeScaleManager 批次提交/渲染）。</summary>
+        /// <summary>生产物理步（UpdateAllMovements 全量；不含 TimeScaleManager 批次提交/渲染）。
+        /// 2026-12-24：T2 大气组生产步长 = 时间尺度精度限制强制的 Combat 1/60× ⇒ dt=1/30 s。</summary>
+        private const double CombatDt = 1.0 / 30.0;
+
         private static void ProductionStep(Fixture f, double dt, double tick)
         {
-            var step = new PhysicsStep(100, 102, tick, tick + dt, TimeScaleLevel.Normal);
+            var level = dt <= CombatDt + 1e-12 ? TimeScaleLevel.Combat : TimeScaleLevel.Normal;
+            var step = new PhysicsStep(100, 102, tick, tick + dt, level);
             UpdateAllMovementsMi.Invoke(f.Host.Space, new object[] { null, (PhysicsStep?)step });
         }
 
@@ -460,6 +464,91 @@ namespace PioneerFramework.Tests
             ProductionStep(f, 0.05, 100.0);
 
             Assert.Null(f.Host.Space.GetGroupById(groupId));
+        }
+
+        // ── B6b-2 补充：B9 生产飞机链在**生产 dt=2 s**（Normal 档）下的 headless 覆盖 ──
+        // 既有 9 例都用 dt=0.05 s（稳定区）；本组验证子步修复后生产飞机链在真实步长下同样可控。
+
+        [Fact]
+        public void ProductionDt_ManualPitchAndThrottle_StaysBoundedAndFlies()
+        {
+            using var f = new Fixture(PlanetMu);
+            var def = ProductionDef(AircraftAeroDef());
+            var spec = Spec(def);
+            var entity = SpawnAircraft(f, spec, def, new DVector3(PlanetRadius + FlightAltitude, 0, 0),
+                new DVector3(0, 0, 50), LevelRotation(), out var group);
+
+            SteeringController.Open(group.GroupId);
+            SteeringController.KeyForward = true;
+            SteeringController.KeyPitchU = true;
+            double fuel0 = entity.TotalPropellantMass;
+            double speed0 = group.CurrentOrbit.velocitySystem.v.magnitude;
+            double vx0 = group.CurrentOrbit.velocitySystem.v.x;
+            int steps = (int)Math.Round(10.0 / CombatDt);
+            for (int i = 0; i < steps; i++)
+                ProductionStep(f, CombatDt, 100.0 + i * CombatDt);
+            SteeringController.ClearHeldInput();
+
+            Assert.True(group.IsActive, "生产 dt 下应保持存活");
+            Assert.InRange(fuel0 - entity.TotalPropellantMass, 35.0, 60.0);
+            double vx = group.CurrentOrbit.velocitySystem.v.x;
+            Assert.True(group.CurrentOrbit.velocitySystem.v.magnitude > 5.0,
+                $"10 s 后速度应非零有界：{speed0:F3} → {group.CurrentOrbit.velocitySystem.v.magnitude:F3}");
+            // 径向自由落体 10 s 约 −80 m/s（重力 −8）；抬头/升力/推力应显著抵消。
+            Assert.True(vx > -75.0, $"升力/姿态应明显抵消重力：vx={vx:F3} m/s（自由落体约 −80）");
+            Assert.True(group.flightControlCommand.x < -0.5,
+                $"PitchUp 应写负 pitch 命令，实际 {group.flightControlCommand}");
+            Assert.True(group.flightControlActual.x < -0.05,
+                $"操纵面实际偏转应为负，实际 {group.flightControlActual.x:F4}");
+            Assert.True(group.angularVelocity.magnitude < 30.0,
+                $"生产 dt=2 s 下姿态应有界，实际 |ω|={group.angularVelocity.magnitude:F3}");
+            Assert.True(double.IsFinite(vx0) && double.IsFinite(group.CurrentOrbit.positionSystem.v.x));
+        }
+
+        [Fact]
+        public void ProductionDt_SasPrograde_AlignsMainAxisAndStaysBounded()
+        {
+            using var f = new Fixture(1e-100);
+            var def = ProductionDef(AircraftAeroDef());
+            var spec = Spec(def);
+            DQuaternion rot = DQuaternion.AngleAxis(0.5, DVector3.up) * LevelRotation();
+            SpawnAircraft(f, spec, def, new DVector3(PlanetRadius + FlightAltitude, 0, 0),
+                new DVector3(0, 0, 50), rot, out var group);
+
+            SteeringController.Open(group.GroupId);
+            SteeringController.SasKind = SasTargetKind.Prograde;
+            double Angle() => Math.Acos(Math.Clamp(
+                DVector3.Dot(DVector3.Rotate(DVector3.forward, group.CurrentOrbit.rotation),
+                    group.CurrentOrbit.velocitySystem.v.normalized), -1.0, 1.0));
+            double before = Angle();
+            int steps = (int)Math.Round(10.0 / CombatDt);
+            for (int i = 0; i < steps; i++)
+                ProductionStep(f, CombatDt, 100.0 + i * CombatDt);
+            SteeringController.ClearHeldInput();
+            double after = Angle();
+
+            Assert.True(before > 0.3, $"初始应对准误差明显，实际 {before:F4} rad");
+            Assert.True(after < before * 0.5,
+                $"SAS Prograde 应把主轴转向速度方向（生产 dt）：{before:F4} → {after:F4} rad");
+            Assert.True(group.angularVelocity.magnitude < 5.0,
+                $"生产 dt=2 s 下 SAS 姿态应有界，实际 |ω|={group.angularVelocity.magnitude:F3}");
+            Assert.Equal(0.0, group.flightControlCommand.magnitude, 9);
+        }
+
+        [Fact]
+        public void ProductionDt_SafeTouchdown_EntersLanded()
+        {
+            using var f = new Fixture(PlanetMu);
+            var def = ProductionDef(AircraftAeroDef());
+            var spec = Spec(def);
+            SpawnAircraft(f, spec, def, new DVector3(PlanetRadius + 1.05, 0, 0),
+                new DVector3(-2.0, 0, 0), LevelRotation(), out var group);
+
+            for (int i = 0; i < 300 && !group.landed && group.IsActive; i++)
+                ProductionStep(f, CombatDt, 100.0 + i * CombatDt);
+
+            Assert.True(group.landed, "生产 dt 下安全触地应进入 Landed 解析档");
+            Assert.NotNull(f.Host.Space.GetGroupById(group.GroupId));
         }
     }
 }

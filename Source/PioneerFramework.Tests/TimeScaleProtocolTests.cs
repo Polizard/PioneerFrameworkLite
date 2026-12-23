@@ -49,6 +49,24 @@ public class TimeScaleProtocolTests
         });
     }
     [Fact]
+    public void AeroPrecisionRestrictionForcesCombatAndRestoresPreference()
+    {
+        WithClock((host, clock) =>
+        {
+            var group = host.AddShip();
+            group.IsActive = true;
+            group.aeroPrecisionNeeded = true;
+            clock.SetFastMode();
+            Assert.Equal(TimeScaleLevel.Combat, clock.CurrentLevel);
+            Assert.True(clock.Restrictions.HasFlag(TimeScaleRestriction.AeroPrecision));
+            group.aeroPrecisionNeeded = false;
+            clock.RefreshConstraints();
+            Assert.Equal(TimeScaleLevel.Fast, clock.CurrentLevel);
+            Assert.Equal(TimeScaleRestriction.None, clock.Restrictions);
+        });
+    }
+
+    [Fact]
     public void SpeedPreferenceDoesNotWaitForAnotherGameTick()
     {
         WithClock((host, clock) =>

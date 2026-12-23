@@ -159,8 +159,14 @@ namespace PioneerFramework.Tests
                 Assert.NotNull(prepare);
                 prepare!.Invoke(host.Space, new object?[] { 2.0 });
                 Assert.True(group.rcsArmMeters > 0.0);
-                Assert.Equal(1500.0 * group.rcsArmMeters, group.rcsImpulseCapacityBody.y, 6);   // 0.5kg 工质上限
-                Assert.Equal(0.0, group.rcsImpulseCapacityBody.x, 6);
+                Assert.Equal(1, group.rcsUnitCount);
+                double arm = group.rcsUnitArmMeters![0];
+                Assert.True(arm > 0.0);
+                // 0.5kg 工质上限：0.5 kg × 3000 m/s × arm = 1500·arm（小于推力上限 6000·arm）。
+                Assert.Equal(1500.0 * arm, group.rcsIsotropicImpulseCapacity, 6);
+                Assert.Equal(group.rcsIsotropicImpulseCapacity, group.rcsImpulseCapacityBody.x, 6);
+                Assert.Equal(group.rcsIsotropicImpulseCapacity, group.rcsImpulseCapacityBody.y, 6);
+                Assert.Equal(group.rcsIsotropicImpulseCapacity, group.rcsImpulseCapacityBody.z, 6);
             }
         }
 

@@ -666,24 +666,72 @@ namespace PioneerFramework
             return true;
         }
 
-        /// <summary>B7b：三通道控制效能列（本体系 Nm / 归一化偏转），(pos−neg)/2；给操纵面分配用。</summary>
+        /// <summary>B7b：三通道控制效能列（本体系 Nm / 归一化偏转），(pos−neg)/2；给操纵面分配用。
+        /// B6b-4 性能：控制项在 TryEvaluate 中线性叠加，故列 = q·(M_c − com×(f_q,c)) 可直接由
+        /// 导数表与一次几何定位算出（原实现 7 次完整 TryEvaluate：base + 3 通道 ±1）。</summary>
         internal bool TryControlTorqueColumns(in DVector3 vAirWorld, DQuaternion rotation, double rho,
             double soundSpeed, double mass, in DVector3 comBody,
             out DVector3 pitch, out DVector3 roll, out DVector3 yaw)
         {
             pitch = roll = yaw = DVector3.zero;
             if (!hasControlSurfaces) return true;
-            if (!TryEvaluate(vAirWorld, rotation, rho, soundSpeed, mass, 0.0, comBody, DVector3.zero,
-                    out _, out DVector3 baseTorque)) return false;
+            if (!hasGeometry) return true;
+            if (!(rho > 0.0)) return true;
+            double speedWorld = vAirWorld.magnitude;
+            if (!(speedWorld > 0.0)) return true;
+            if (!(soundSpeed > 0.0) || !(mass > 0.0)) return false;
+
+            DVector3 body = DVector3.Rotate(vAirWorld, DQuaternion.Inverse(rotation));
+            double speed = body.magnitude;
+            if (!(speed > 0.0)) return true;
+            DVector3 u = body / speed;
+            double alpha = AeroMath.Atan2Approx(u.y, Math.Sqrt(u.x * u.x + u.z * u.z));
+            double beta = AeroMath.Atan2Approx(u.x, u.z);
+            double alphaDeg = alpha * AeroMath.Rad2Deg;
+            double betaDeg = beta * AeroMath.Rad2Deg;
+            if (alphaDeg < AlphaDeg[0]) alphaDeg = AlphaDeg[0];
+            else if (alphaDeg > AlphaDeg[AlphaCount - 1]) alphaDeg = AlphaDeg[AlphaCount - 1];
+            if (betaDeg < BetaDeg[0]) betaDeg = BetaDeg[0];
+            else if (betaDeg > BetaDeg[BetaCount - 1]) betaDeg = BetaDeg[BetaCount - 1];
+            double mach = speed / soundSpeed;
+            if (!TrySegment(AlphaDeg, alphaDeg, out int ai, out double af)) return false;
+            if (!TrySegment(BetaDeg, betaDeg, out int bi, out double bf)) return false;
+            if (!TrySegment(MachGrid, mach, out int mi, out double mf)) return false;
+            int aBase = ai * MachCount + mi;
+            int bBase = bi * MachCount + mi;
+
+            double cosB = Math.Cos(beta);
+            double wLong = cosB > 0.0 ? cosB * cosB : 0.0;
+            double wLat = 1.0 - wLong;
+            DVector3 z = DVector3.up - u * u.y;
+            double zn = z.magnitude;
+            if (zn < 1e-9)
+            {
+                z = DVector3.forward - u * u.z;
+                zn = z.magnitude;
+            }
+            if (zn > 1e-12) z = z / zn;
+            else z = DVector3.up;
+            DVector3 y = Cross(z, u);
+            double q = 0.5 * rho * speed * speed;
+
             for (int c = 0; c < 3; c++)
             {
-                DVector3 controlPos = new(c == 0 ? 1.0 : 0.0, c == 1 ? 1.0 : 0.0, c == 2 ? 1.0 : 0.0);
-                DVector3 controlNeg = new(c == 0 ? -1.0 : 0.0, c == 1 ? -1.0 : 0.0, c == 2 ? -1.0 : 0.0);
-                if (!TryEvaluate(vAirWorld, rotation, rho, soundSpeed, mass, 0.0, comBody, controlPos,
-                        out _, out DVector3 torquePos)) return false;
-                if (!TryEvaluate(vAirWorld, rotation, rho, soundSpeed, mass, 0.0, comBody, controlNeg,
-                        out _, out DVector3 torqueNeg)) return false;
-                DVector3 col = (torquePos - torqueNeg) * 0.5;
+                double dDl = InterpAt(ctrlLongD![c], aBase, mf, af);
+                double dLl = InterpAt(ctrlLongL![c], aBase, mf, af);
+                double dMxl = InterpAt(ctrlLongMx![c], aBase, mf, af);
+                double dMyl = InterpAt(ctrlLongMy![c], aBase, mf, af);
+                double dMzl = InterpAt(ctrlLongMz![c], aBase, mf, af);
+                double dDt = InterpAt(ctrlLatD![c], bBase, mf, bf);
+                double dYt = InterpAt(ctrlLatY![c], bBase, mf, bf);
+                double dMxt = InterpAt(ctrlLatMx![c], bBase, mf, bf);
+                double dMyt = InterpAt(ctrlLatMy![c], bBase, mf, bf);
+                double dMzt = InterpAt(ctrlLatMz![c], bBase, mf, bf);
+                DVector3 mCoeff = new DVector3(dMxl, dMyl, dMzl) * wLong
+                    + new DVector3(dMxt, dMyt, dMzt) * wLat;
+                double dDrag = wLong * dDl + wLat * dDt;
+                DVector3 fPerQ = (-u) * dDrag + y * dYt + z * dLl;
+                DVector3 col = (mCoeff - Cross(comBody, fPerQ)) * q;
                 if (c == 0) pitch = col; else if (c == 1) roll = col; else yaw = col;
             }
             return true;
@@ -729,16 +777,23 @@ namespace PioneerFramework
             else if (betaDeg > BetaDeg[BetaCount - 1]) betaDeg = BetaDeg[BetaCount - 1];
             double mach = speed / soundSpeed;
 
-            if (!Interp(dragAlpha, AlphaDeg, alphaDeg, mach, out double dAlpha)) return false;
-            if (!Interp(liftAlpha, AlphaDeg, alphaDeg, mach, out double lift)) return false;
-            if (!Interp(longMx, AlphaDeg, alphaDeg, mach, out double lMxValue)) return false;
-            if (!Interp(longMy, AlphaDeg, alphaDeg, mach, out double lMyValue)) return false;
-            if (!Interp(longMz, AlphaDeg, alphaDeg, mach, out double lMzValue)) return false;
-            if (!Interp(dragBeta, BetaDeg, betaDeg, mach, out double dBetaValue)) return false;
-            if (!Interp(sideBeta, BetaDeg, betaDeg, mach, out double side)) return false;
-            if (!Interp(latMx, BetaDeg, betaDeg, mach, out double tMxValue)) return false;
-            if (!Interp(latMy, BetaDeg, betaDeg, mach, out double tMyValue)) return false;
-            if (!Interp(latMz, BetaDeg, betaDeg, mach, out double tMzValue)) return false;
+            // B6b-4 性能：网格分段查找每个评估只做一次（原实现每次 Interp 都重扫 α/β/Mach 网格；
+            // 基础 10 次 + 操纵面最多 30 次插值 ⇒ 反复线性扫描）。分段/分数与旧 Interp 逐位同算法。
+            if (!TrySegment(AlphaDeg, alphaDeg, out int ai, out double af)) return false;
+            if (!TrySegment(BetaDeg, betaDeg, out int bi, out double bf)) return false;
+            if (!TrySegment(MachGrid, mach, out int mi, out double mf)) return false;
+            int aBase = ai * MachCount + mi;
+            int bBase = bi * MachCount + mi;
+            double dAlpha = InterpAt(dragAlpha, aBase, mf, af);
+            double lift = InterpAt(liftAlpha, aBase, mf, af);
+            double lMxValue = InterpAt(longMx, aBase, mf, af);
+            double lMyValue = InterpAt(longMy, aBase, mf, af);
+            double lMzValue = InterpAt(longMz, aBase, mf, af);
+            double dBetaValue = InterpAt(dragBeta, bBase, mf, bf);
+            double side = InterpAt(sideBeta, bBase, mf, bf);
+            double tMxValue = InterpAt(latMx, bBase, mf, bf);
+            double tMyValue = InterpAt(latMy, bBase, mf, bf);
+            double tMzValue = InterpAt(latMz, bBase, mf, bf);
 
             double cosB = Math.Cos(beta);
             double wLong = cosB > 0.0 ? cosB * cosB : 0.0;
@@ -755,16 +810,16 @@ namespace PioneerFramework
                 {
                     double s = ch == 0 ? controlActual.x : ch == 1 ? controlActual.y : controlActual.z;
                     if (s == 0.0) continue;
-                    if (!Interp(ctrlLongD![ch], AlphaDeg, alphaDeg, mach, out double dDl)) return false;
-                    if (!Interp(ctrlLongL![ch], AlphaDeg, alphaDeg, mach, out double dLl)) return false;
-                    if (!Interp(ctrlLongMx![ch], AlphaDeg, alphaDeg, mach, out double dMxl)) return false;
-                    if (!Interp(ctrlLongMy![ch], AlphaDeg, alphaDeg, mach, out double dMyl)) return false;
-                    if (!Interp(ctrlLongMz![ch], AlphaDeg, alphaDeg, mach, out double dMzl)) return false;
-                    if (!Interp(ctrlLatD![ch], BetaDeg, betaDeg, mach, out double dDt)) return false;
-                    if (!Interp(ctrlLatY![ch], BetaDeg, betaDeg, mach, out double dYt)) return false;
-                    if (!Interp(ctrlLatMx![ch], BetaDeg, betaDeg, mach, out double dMxt)) return false;
-                    if (!Interp(ctrlLatMy![ch], BetaDeg, betaDeg, mach, out double dMyt)) return false;
-                    if (!Interp(ctrlLatMz![ch], BetaDeg, betaDeg, mach, out double dMzt)) return false;
+                    double dDl = InterpAt(ctrlLongD![ch], aBase, mf, af);
+                    double dLl = InterpAt(ctrlLongL![ch], aBase, mf, af);
+                    double dMxl = InterpAt(ctrlLongMx![ch], aBase, mf, af);
+                    double dMyl = InterpAt(ctrlLongMy![ch], aBase, mf, af);
+                    double dMzl = InterpAt(ctrlLongMz![ch], aBase, mf, af);
+                    double dDt = InterpAt(ctrlLatD![ch], bBase, mf, bf);
+                    double dYt = InterpAt(ctrlLatY![ch], bBase, mf, bf);
+                    double dMxt = InterpAt(ctrlLatMx![ch], bBase, mf, bf);
+                    double dMyt = InterpAt(ctrlLatMy![ch], bBase, mf, bf);
+                    double dMzt = InterpAt(ctrlLatMz![ch], bBase, mf, bf);
 
                     totalDrag += s * (wLong * dDl + (1.0 - wLong) * dDt);
                     totalLift += s * dLl;
@@ -802,21 +857,16 @@ namespace PioneerFramework
             return true;
         }
 
-        private static bool Interp(double[] table, double[] grid, double gridValue, double mach, out double value)
+        /// <summary>B6b-4：在已定位的 (轴段, Mach 段) 基址上做双线性插值（与旧 Interp 同公式/同归约序）。</summary>
+        private static double InterpAt(double[] table, int baseIndex, double mf, double gf)
         {
-            value = 0.0;
-            if (!(mach >= MachGrid[0] && mach <= MachGrid[MachCount - 1])) return false;
-            if (!(gridValue >= grid[0] && gridValue <= grid[grid.Length - 1])) return false;
-            if (!TrySegment(grid, gridValue, out int gi, out double gf)) return false;
-            if (!TrySegment(MachGrid, mach, out int mi, out double mf)) return false;
-            int i0 = gi * MachCount + mi;
-            int i1 = gi * MachCount + mi + 1;
-            int i2 = (gi + 1) * MachCount + mi;
-            int i3 = (gi + 1) * MachCount + mi + 1;
+            int i0 = baseIndex;
+            int i1 = baseIndex + 1;
+            int i2 = baseIndex + MachCount;
+            int i3 = i2 + 1;
             double a = table[i0] + (table[i1] - table[i0]) * mf;
             double b = table[i2] + (table[i3] - table[i2]) * mf;
-            value = a + (b - a) * gf;
-            return true;
+            return a + (b - a) * gf;
         }
 
         private static bool TrySegment(double[] grid, double value, out int index, out double fraction)

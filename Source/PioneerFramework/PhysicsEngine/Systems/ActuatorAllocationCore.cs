@@ -52,97 +52,128 @@ namespace PioneerFramework
         }
 
         /// <summary>
-        /// 多轮分配：沿需求方向 u 取各轮 α_i，按 α_i 比例分摊 min(|d|, Σα_i)。返回施加总角冲量。
-        /// allocations[0..count) 清零后写入逐轮角冲量（长度必须 ≥ count）。
+        /// 多轮分配（B6b-3）：单轮可行角冲量集为球 `(h_i, C_i)`（约束 `|h_i − a_i| ≤ C_i`），多轮和集为
+        /// 球 `(H=Σh_i, R=ΣC_i)`。把 `desired` 投影到该可行球（球内直接取 desired，球外取最近边界点），
+        /// 再按 `a_i = h_i + (C_i/R)(total − H)` 分摊到各轮（逐轮严格满足 `|h_i−a_i|≤C_i`）——全向最优残差，
+        /// 且只需一次 `Sqrt` + O(n) 算术（旧算法沿需求方向两遍 α 计算、每轮 2 次 `Sqrt`，且对非共线需求会留残差）。
+        /// 返回施加总角冲量；`allocations` 写入（accumulate=false 清零后写入；true 累加且扣减 `momenta` 快照）。
+        /// 无需求/无有效轮返回零；无托管分配、确定性。默认 `accumulate=false`。
         /// </summary>
         internal static DVector3 AllocateWheels(in DVector3 desired, double[] capacities, DVector3[] momenta,
-            DVector3[] allocations, int count)
+            DVector3[] allocations, int count, bool accumulate = false)
         {
-            for (int i = 0; i < count; i++) allocations[i] = DVector3.zero;
-            double mag = desired.magnitude;
-            if (!(mag > Eps) || count <= 0) return DVector3.zero;
-            DVector3 u = desired / mag;
-            double totalHeadroom = 0.0;
-            // 两遍：先求总余量，再按比例写（不分配临时数组；逐轮重算 α 只多做几次算术）。
-            for (int i = 0; i < count; i++)
-                totalHeadroom += WheelDirectionalHeadroom(capacities[i], momenta[i], u);
-            if (!(totalHeadroom > Eps)) return DVector3.zero;
-            double take = Math.Min(mag, totalHeadroom);
-            DVector3 total = DVector3.zero;
+            if (!accumulate)
+                for (int i = 0; i < count; i++) allocations[i] = DVector3.zero;
+            if (!(desired.sqrMagnitude > Eps) || count <= 0) return DVector3.zero;
+
+            DVector3 hSum = DVector3.zero;
+            double radius = 0.0;
+            int validCount = 0;
             for (int i = 0; i < count; i++)
             {
-                double alpha = WheelDirectionalHeadroom(capacities[i], momenta[i], u);
-                if (!(alpha > 0.0)) continue;
-                DVector3 ai = u * (take * (alpha / totalHeadroom));
-                allocations[i] = ai;
-                total += ai;
+                double c = capacities[i];
+                if (!(c > 0.0) || !double.IsFinite(c)) continue;
+                validCount++;
+                hSum += momenta[i];
+                radius += c;
+            }
+            if (validCount == 0 || !(radius > Eps)) return DVector3.zero;
+
+            DVector3 delta = desired - hSum;
+            double dist = delta.magnitude;
+            DVector3 total;
+            if (dist <= radius)
+            {
+                total = desired;                                  // 需求在可行球内 ⇒ 精确可达（残差 0）
+            }
+            else
+            {
+                total = hSum + delta * (radius / dist);           // 球面最近点投影
+            }
+
+            DVector3 shift = total - hSum;
+            double invRadius = 1.0 / radius;
+            for (int i = 0; i < count; i++)
+            {
+                double c = capacities[i];
+                if (!(c > 0.0) || !double.IsFinite(c)) continue;
+                DVector3 ai = momenta[i] + shift * (c * invRadius);
+                allocations[i] += ai;
+                if (accumulate) momenta[i] -= ai;
             }
             return total;
         }
 
         /// <summary>
-        /// RCS 喷口分配（确定性贪心：每轮选“每 kg 工质带来的残余平方减少最大”的喷口）。
-        /// 只向能减小残余的方向出力（dot(remaining, τ_i) &gt; 0）；受喷口最大比冲、
-        /// 所属工质组剩余工质限制；工质组按 fuelAvailableKg − fuelUsedKg 记账。
-        /// 返回总施加角冲量；fuelUsedKg 累加本次消耗（调用方先清零）。
+        /// 2026-12-24 用户裁定：RCS = 各向同性角动量部件（不考虑喷口方向）。
+        /// 每个引擎 i 的角冲量容量 = arm_i · forceImpulse_i，单位工质角冲量效率 = arm_i · ve_i；
+        /// 需求向量只看模长 H（施加方向恒为 desired 方向），按效率从高到低一次分配，
+        /// 受单引擎力冲量上限与工质组剩余 kg 限制；无方向/无耦合残差迭代。
+        /// `usedForceImpulse` 单位 N·s（引擎力冲量账）；`fuelUsedKg` 单位 kg。
+        /// `accumulate=true` 保留累计量（子步循环），默认 false 清零。
+        /// 无需求/无可用引擎返回零；零托管分配、确定性。
         /// </summary>
-        internal static DVector3 AllocateRcsNozzles(in DVector3 desired, int count,
-            DVector3[] torquePerNewton, double[] maxImpulse, double[] exhaustVelocity,
-            int[] fuelGroup, double[] fuelAvailableKg, double[] fuelUsedKg, double[] usedImpulse)
+        internal static DVector3 AllocateRcsIsotropic(in DVector3 desired, int count,
+            double[] armMeters, double[] maxForceImpulse, double[] exhaustVelocity,
+            int[] fuelGroup, double[] fuelAvailableKg, double[] fuelUsedKg, double[] usedForceImpulse,
+            bool accumulate = false)
         {
-            for (int i = 0; i < count; i++) usedImpulse[i] = 0.0;
-            DVector3 remaining = desired;
-            DVector3 total = DVector3.zero;
-            if (count <= 0 || !(desired.sqrMagnitude > Eps)) return total;
-
             int fuelGroups = fuelUsedKg.Length;
-            for (int g = 0; g < fuelGroups; g++) fuelUsedKg[g] = 0.0;
-
-            for (int guard = 0; guard <= count; guard++)
+            if (!accumulate)
             {
-                if (!(remaining.sqrMagnitude > Eps)) break;
+                for (int i = 0; i < count; i++) usedForceImpulse[i] = 0.0;
+                for (int g = 0; g < fuelGroups; g++) fuelUsedKg[g] = 0.0;
+            }
+            if (count <= 0 || !(desired.sqrMagnitude > Eps)) return DVector3.zero;
+
+            double H = desired.magnitude;
+            if (!(H > 0.0)) return DVector3.zero;
+            double delivered = 0.0;
+            // 每轮选当前最高效率（arm·ve）的可用引擎；一次分配直到需求满足或引擎/工质耗尽。
+            for (int guard = 0; guard < count && delivered < H; guard++)
+            {
                 int best = -1;
-                double bestScore = 0.0;
-                double bestImpulse = 0.0;
+                double bestEff = 0.0;
                 for (int i = 0; i < count; i++)
                 {
+                    double arm = armMeters[i];
+                    if (!(arm > 0.0) || !double.IsFinite(arm)) continue;
                     double ve = exhaustVelocity[i];
                     if (!(ve > 0.0)) continue;
-                    double leftImpulse = maxImpulse[i] - usedImpulse[i];
-                    if (!(leftImpulse > Eps)) continue;
+                    double leftForce = maxForceImpulse[i] - usedForceImpulse[i];
+                    if (!(leftForce > Eps)) continue;
                     int grp = fuelGroup[i];
                     if (grp < 0 || grp >= fuelGroups) continue;
                     double fuelLeft = fuelAvailableKg[grp] - fuelUsedKg[grp];
                     if (!(fuelLeft > 0.0)) continue;
-                    DVector3 tau = torquePerNewton[i];
-                    double tau2 = tau.sqrMagnitude;
-                    if (!(tau2 > Eps)) continue;
-                    double along = DVector3.Dot(remaining, tau);
-                    if (!(along > 0.0)) continue;
-                    double tOpt = along / tau2;
-                    double tMax = Math.Min(leftImpulse, fuelLeft * ve);
-                    double t = Math.Min(tOpt, tMax);
-                    if (!(t > Eps)) continue;
-                    double improvement = 2.0 * t * along - t * t * tau2;
-                    if (!(improvement > 0.0)) continue;
-                    double fuel = t / ve;
-                    double score = improvement / fuel;
-                    if (score > bestScore)
+                    double eff = arm * ve;
+                    if (eff > bestEff)
                     {
-                        bestScore = score;
+                        bestEff = eff;
                         best = i;
-                        bestImpulse = t;
                     }
                 }
                 if (best < 0) break;
-                int bg = fuelGroup[best];
-                usedImpulse[best] += bestImpulse;
-                fuelUsedKg[bg] += bestImpulse / exhaustVelocity[best];
-                DVector3 contribution = torquePerNewton[best] * bestImpulse;
-                total += contribution;
-                remaining -= contribution;
+
+                double armB = armMeters[best];
+                double veB = exhaustVelocity[best];
+                int grpB = fuelGroup[best];
+                double leftForceB = maxForceImpulse[best] - usedForceImpulse[best];
+                double fuelLeftB = fuelAvailableKg[grpB] - fuelUsedKg[grpB];
+                double fuelForceCap = fuelLeftB * veB;
+                double maxForce = leftForceB < fuelForceCap ? leftForceB : fuelForceCap;
+                if (!(maxForce > 0.0)) break;
+                double needForce = (H - delivered) / armB;
+                double takeForce = needForce < maxForce ? needForce : maxForce;
+                if (!(takeForce > 0.0)) break;
+                usedForceImpulse[best] += takeForce;
+                fuelUsedKg[grpB] += takeForce / veB;
+                delivered += takeForce * armB;
             }
-            return total;
+
+            if (!(delivered > 0.0)) return DVector3.zero;
+            if (delivered >= H) return desired;
+            return desired * (delivered / H);
         }
 
         /// <summary>

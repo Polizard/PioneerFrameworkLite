@@ -129,7 +129,7 @@ namespace PioneerFramework
             double satAngle = RotationAngleDeg(sat.CurrentOrbit.rotation);
             Log.Message($"[P0-1力矩闭环] 诊断：G{sat.GroupId} inertia={sat.InertiaResult.HasData} "
                 + $"actualCap=({sat.actualActuatorImpulseCapacityBody.x:F3},{sat.actualActuatorImpulseCapacityBody.y:F3},{sat.actualActuatorImpulseCapacityBody.z:F3}) "
-                + $"wheels={sat.wheelUnitCount} rcs={sat.rcsNozzleCount} surfaces={sat.controlTorqueColumnsValid}");
+                + $"wheels={sat.wheelUnitCount} rcs={sat.rcsUnitCount} surfaces={sat.controlTorqueColumnsValid}");
             Log.Message($"[P0-1力矩闭环] {(fastOk ? "PASS" : "FAIL")} 快路径：目标 {FastTarget} → "
                 + $"ω=({fast.angularVelocity.x:F6},{fast.angularVelocity.y:F6},{fast.angularVelocity.z:F6})"
                 + $"（期望 {FastTarget}）｜旋转≈{fastAngle:F2}°");
