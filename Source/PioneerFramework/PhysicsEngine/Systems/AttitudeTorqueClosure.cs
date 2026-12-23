@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace PioneerFramework
 {
@@ -18,7 +19,9 @@ namespace PioneerFramework
     /// 单位：ω rad/s（世界/本体系），h N·m·s，p kg·m²，τ N·m，dt s。
     /// 本批 saturated 的控制限幅 = 同一 rated authority（轮/RCS/操纵面控制力矩分配另批）；
     /// 引擎偏心矩由调用方先扣掉轮吸收的部分（见 `WheelDesaturationCore.UnabsorbedTorque`）。
-    /// 纯：只 using System；可在 Pure.Tests 单测。
+    /// ECC-1（2026-12-21）：目标路径的 `Within` 判定改由纯核心 ECC 判定内核给出
+    /// （`Full` = 原快路径，`Partial` = 原饱和分支）；数值公式不变，无目标/无惯量旧路径留在 ECC 外。
+    /// 纯：只 using System / System.Runtime.CompilerServices；可在 Pure.Tests 单测。
     /// </summary>
     internal static class AttitudeTorqueClosure
     {
@@ -51,11 +54,111 @@ namespace PioneerFramework
             }
         }
 
+        /// <summary>ECC-1 P0-1 判定输入：本步需求与 rated 能力（主轴系，Step 用原公式同源算出）。</summary>
+        private readonly struct EccDecisionInput
+        {
+            public readonly DVector3 HReqPrincipal;
+            public readonly DVector3 HCapPrincipal;
+
+            public EccDecisionInput(DVector3 hReqPrincipal, DVector3 hCapPrincipal)
+            {
+                HReqPrincipal = hReqPrincipal;
+                HCapPrincipal = hCapPrincipal;
+            }
+        }
+
+        /// <summary>
+        /// ECC-1 P0-1 判定内核：`Full` = 原快路径（能力内直接设目标），`Partial` = 原饱和分支。
+        /// 需求/能力的数值仍由 `Step` 用原公式算出后喂入（不改数值）；内核只把既有 `Within`
+        /// 判定显式化为 ECC 覆盖结果，并给出 rated 能力下已接受的控制角冲量与残差。
+        /// 实际执行器限幅与 `DesiredControlImpulseBody` 仍按原分支在 `Step` 中原式计算。
+        /// </summary>
+        /// <summary>ECC-9：实际执行器快路径门控输入（本体系逐轴）。</summary>
+        private readonly struct ActualGateInput
+        {
+            public readonly DVector3 HReqBody;
+            public readonly DVector3 HCapBody;
+
+            public ActualGateInput(DVector3 hReqBody, DVector3 hCapBody)
+            {
+                HReqBody = hReqBody;
+                HCapBody = hCapBody;
+            }
+        }
+
+        /// <summary>
+        /// ECC-9：实际执行器能否覆盖快路径需求。Full = 实际也够（保持旧快路径）；
+        /// Partial = 实际只能给 witness/残差，必须走饱和分配路径。
+        /// </summary>
+        private readonly struct ActualGateKernel
+            : IEccKernel<ActualGateInput, DVector3, DVector3, DVector3>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static bool Valid(in ActualGateInput input, in EccContext ctx, out EccReason why)
+            {
+                why = EccReason.None;
+                return true;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static DVector3 Demand(in ActualGateInput input, in EccContext ctx) => input.HReqBody;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static EccCoverage<DVector3, DVector3> Cover(
+                in ActualGateInput input, in DVector3 demand, in EccContext ctx)
+            {
+                DVector3 cap = input.HCapBody;
+                if (Within(demand.x, cap.x) && Within(demand.y, cap.y) && Within(demand.z, cap.z))
+                    return new EccCoverage<DVector3, DVector3>(EccOutcome.Full, EccReason.WithinCapability,
+                        demand, default);
+                DVector3 accepted = new(Clamp(demand.x, cap.x), Clamp(demand.y, cap.y), Clamp(demand.z, cap.z));
+                DVector3 residual = new(
+                    demand.x - accepted.x,
+                    demand.y - accepted.y,
+                    demand.z - accepted.z);
+                return new EccCoverage<DVector3, DVector3>(EccOutcome.Partial, EccReason.PartialCapability,
+                    accepted, residual);
+            }
+        }
+
+        private readonly struct EccDecisionKernel
+            : IEccKernel<EccDecisionInput, DVector3, DVector3, DVector3>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static bool Valid(in EccDecisionInput input, in EccContext ctx, out EccReason why)
+            {
+                why = EccReason.None;
+                return true;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static DVector3 Demand(in EccDecisionInput input, in EccContext ctx)
+                => input.HReqPrincipal;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static EccCoverage<DVector3, DVector3> Cover(
+                in EccDecisionInput input, in DVector3 demand, in EccContext ctx)
+            {
+                DVector3 cap = input.HCapPrincipal;
+                if (Within(demand.x, cap.x) && Within(demand.y, cap.y) && Within(demand.z, cap.z))
+                    return new EccCoverage<DVector3, DVector3>(EccOutcome.Full, EccReason.WithinCapability,
+                        demand, default);
+
+                DVector3 accepted = new(Clamp(demand.x, cap.x), Clamp(demand.y, cap.y), Clamp(demand.z, cap.z));
+                DVector3 residual = new(
+                    demand.x - accepted.x,
+                    demand.y - accepted.y,
+                    demand.z - accepted.z);
+                return new EccCoverage<DVector3, DVector3>(EccOutcome.Partial, EccReason.PartialCapability,
+                    accepted, residual);
+            }
+        }
+
         internal static Result Step(in InertiaTensor.InertiaResult inertia, DQuaternion rotation,
             DVector3 currentOmegaWorld, bool hasTarget, DVector3 targetOmegaWorld,
             DVector3 externalTorqueBody, double dtSeconds, float maxAngularRate,
             DVector3 actualSaturationCapabilityBody = default, bool useActualActuatorLimit = false,
-            bool applySaturatedControl = true)
+            bool applySaturatedControl = true, bool useActualForFull = false)
         {
             if (!inertia.HasData || !(inertia.p1 > 0.0) || !(inertia.p2 > 0.0) || !(inertia.p3 > 0.0))
                 return new Result(hasTarget ? targetOmegaWorld : currentOmegaWorld, false, hasTarget, false, false,
@@ -75,6 +178,7 @@ namespace PioneerFramework
 
             if (!hasTarget)
             {
+                // ECC-1 登记：无目标自由积分暂留在 ECC 外（与旧路径逐位一致）。
                 DVector3 newP = new(
                     currentP.x + hExt.x / inertia.p1,
                     currentP.y + hExt.y / inertia.p2,
@@ -88,10 +192,32 @@ namespace PioneerFramework
                 inertia.p2 * (targetP.y - currentP.y) - hExt.y,
                 inertia.p3 * (targetP.z - currentP.z) - hExt.z);
 
-            if (Within(hReq.x, hCap.x) && Within(hReq.y, hCap.y) && Within(hReq.z, hCap.z))
-                return new Result(targetOmegaWorld, true, true, true, false, hReq, hCap);   // 精确快路径
+            // ECC-1：把原来的 `Within` 快路径判定显式化为纯核心 ECC 判定。
+            var decisionInput = new EccDecisionInput(hReq, hCap);
+            var ctx = new EccContext(0.0, dtSeconds, false);
+            EccCoverage<DVector3, DVector3> coverage =
+                Ecc.Resolve<EccDecisionKernel, EccDecisionInput, DVector3, DVector3, DVector3>(
+                    in decisionInput, in ctx);
+            if (coverage.Outcome != EccOutcome.Full && coverage.Outcome != EccOutcome.Partial)
+                throw new InvalidOperationException(
+                    "P0-1 ECC decision returned an unexpected outcome: " + coverage.Outcome);
 
-            // B7a：快路径仍按 rated hCap 判定；只有进入饱和分支后，限幅可切换到
+            // ECC-9：有真实执行器快照时，快路径还必须由实际能力覆盖；否则不能直接设目标 ω。
+            bool actualGateFailed = false;
+            if (coverage.Outcome == EccOutcome.Full && useActualForFull && useActualActuatorLimit)
+            {
+                DVector3 hReqBody = BodyFromPrincipal(inertia, hReq);
+                var gateInput = new ActualGateInput(hReqBody, actualSaturationCapabilityBody);
+                EccCoverage<DVector3, DVector3> actualCoverage =
+                    Ecc.Resolve<ActualGateKernel, ActualGateInput, DVector3, DVector3, DVector3>(
+                        in gateInput, in ctx);
+                if (actualCoverage.Outcome != EccOutcome.Full)
+                    actualGateFailed = true;
+            }
+            if (coverage.Outcome == EccOutcome.Full && !actualGateFailed)
+                return new Result(targetOmegaWorld, true, true, true, false, hReq, hCap);   // Full = 精确快路径
+
+            // B7a/ECC-9：rated 内但实际执行器不足时也进入饱和分支；限幅可切换到
             // 实际执行器可用角冲量（轮容量 / RCS 力矩 / 操纵面力矩 × dt）。
             // B8（2026-12-21）：实际执行器容量是**本体系逐轴**口径（设备/柱列都在本体系），
             // 因此先在体轴夹紧再回主轴；旧写法把体轴容量当主轴向量旋转，主轴基与体轴不一致时会夹错轴。
@@ -107,8 +233,8 @@ namespace PioneerFramework
             }
             else
             {
-                hCtrl = new(Clamp(hReq.x, hCap.x), Clamp(hReq.y, hCap.y),
-                    Clamp(hReq.z, hCap.z));
+                // Partial 见证就是 rated 能力下接受的 h_ctrl；与实际限幅分支数值逐位一致。
+                hCtrl = coverage.Witness;
                 desiredBody = BodyFromPrincipal(inertia, hCtrl);
             }
             DVector3 newSaturated;

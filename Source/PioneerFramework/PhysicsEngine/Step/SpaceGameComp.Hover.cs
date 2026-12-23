@@ -27,6 +27,8 @@ namespace PioneerFramework
         public bool SetHover(SpaceEntityGroup? group, bool on, bool analytic)
         {
             if (group == null) return false;
+            bool wasHover = group.hoverActive;
+            DVector3 beforePos = group.CurrentOrbit.positionSystem.v;
             // [模式互斥] 搬运中不许开悬浮（理由见 `CanHover`）：两者都"每步改位置" ⇒ 同时跑就是互相打架。
             if (on && group.transferActive)
             {
@@ -38,10 +40,22 @@ namespace PioneerFramework
                 PhysicsLogWarning($"[档位] G{group.GroupId} 拒绝进解析档：{(whyAna ?? "原因未给")}（D8：付不起直接拒绝）");
                 return false;
             }
+            if (on && !analytic && !CanHover(group, analytic: false, out string? whyPhys))
+            {
+                PhysicsLogWarning($"[档位] G{group.GroupId} 拒绝开物理档：{(whyPhys ?? "原因未给")}");
+                return false;
+            }
+            // ECC-3：进入/退出悬浮前交还物理权威；其他解析档（圆轨/搬运/落地）先同刻物化，不留下会复活的标志。
+            if (on)
+                group.RequirePhysics(TimeScaleManager.GetPhysicsTickSafe(), "enter hover");
+            else if (group.hoverActive)
+                group.RequirePhysics(TimeScaleManager.GetPhysicsTickSafe(), "exit hover");
             if (!SetHoverCore(group, on)) return false;
             if (on) group.hoverAnalytic = analytic;
             LogTier(group, on ? (analytic ? "进解析档（定点解析，照扣料）" : "进物理档（定点保持控制器）")
                               : "退出悬浮 ⇒ 回默认（解析搬运/巡航）");
+            if (PerfProbe.Enabled && wasHover != on)
+                eccLedger.RecordSwitch((group.CurrentOrbit.positionSystem.v - beforePos).magnitude);
             return true;
         }
 
@@ -58,36 +72,34 @@ namespace PioneerFramework
         /// </summary>
         public bool CanHover(SpaceEntityGroup group, bool analytic, out string? reason)
         {
-            reason = null;
             if (group == null) { reason = "编队不存在"; return false; }
             var mgr = celestialRef.Get();
             var body = mgr?.GetBodyById(group.CelestialBodyId);
-            if (body == null) { reason = "找不到天体"; return false; }
-            if (group.CurrentOrbit.positionSystem.v.magnitude <= body.radius)
-            {
-                reason = "本船在地表以下 ⇒ 没有可锁的定点";
-                return false;
-            }
-            // **[模式互斥]** 搬运中不能开悬浮：两者都"每步改位置"（搬运按航线推、悬浮按定点按），
-            // 一起跑就是互相打架（2026-10-07 用户实测："船疑似被锚定死了，走不出去"）。
-            if (group.transferActive)
-            {
-                reason = "正在搬运中 ⇒ 悬浮不可用（先按「停止」或等它到达）";
-                return false;
-            }
-            // **[D7②] 交战 ⇒ 解析档不可用**（用户 2026-10-08：用现成的"有射弹"信号，不新建交战触发）
-            if (analytic && CombatActionActive)
-            {
-                reason = "处于交战动作（有射弹在飞 / 导弹终末攻击）⇒ 解析档（定点解析）不可用；物理档照常（降级只加精度）";
-                return false;
-            }
             var src = GetGroupPropulsionSource(group);
-            if (src == null || EffectiveFullVectorVe(src) <= 0f)
+            float ve = src != null ? EffectiveFullVectorVe(src) : 0f;
+            bool aboveSurface = body != null && group.CurrentOrbit.positionSystem.v.magnitude > body.radius;
+            var input = new AnalyticHoverInput(body != null, aboveSurface, group.transferActive,
+                CombatActionActive, ve, 0.0, 0.0, 0.0);
+            bool ok = HoverExpectation.Validate(in input, analytic, out EccReason why);
+            reason = why == EccReason.None ? null : HoverReasonText(why);
+            return ok;
+        }
+
+        /// <summary>ECC-2：把纯内核原因码翻译为既有的控制台/日志文本（唯一映射）。</summary>
+        private static string HoverReasonText(EccReason why)
+        {
+            switch (why)
             {
-                reason = "没有可用的全矢量（RCS）网：解析档没有 ve 可计费；物理档开了也纠不动（会掉）";
-                return !analytic;     // 物理档生产上允许开 ⇒ 放行（警告语已给）
+                case EccReason.NotApplicable: return "找不到天体";
+                case EccReason.Invalidated: return "本船在地表以下 ⇒ 没有可锁的定点";
+                case EccReason.Conflict: return "正在搬运中 ⇒ 悬浮不可用（先按「停止」或等它到达）";
+                case EccReason.NotAdmissible:
+                    return "处于交战动作（有射弹在飞 / 导弹终末攻击）⇒ 解析档（定点解析）不可用；物理档照常（降级只加精度）";
+                case EccReason.NoCapability:
+                    return "没有可用的全矢量（RCS）网：解析档没有 ve 可计费；物理档开了也纠不动（会掉）";
+                case EccReason.ModelInvalid: return "悬浮前提数据无效";
+                default: return "悬浮不可用";
             }
-            return true;
         }
 
         /// <summary>
@@ -104,10 +116,30 @@ namespace PioneerFramework
                 PhysicsLogWarning($"[档位] G{group.GroupId} 拒绝切解析档：{(whyAna ?? "原因未给")}（D8：付不起直接拒绝）");
                 return false;
             }
+            DVector3 beforePos = group.CurrentOrbit.positionSystem.v;
             group.hoverAnalytic = analytic;
+            if (PerfProbe.Enabled)
+                eccLedger.RecordSwitch((group.CurrentOrbit.positionSystem.v - beforePos).magnitude);
             LogTier(group, analytic ? "切解析档（定点解析，照扣料；**定点不变**）"
                                     : "切物理档（定点保持控制器；**定点不变**）");
             return true;
+        }
+
+        /// <summary>
+        /// **ECC-2 主线程提交解析悬浮 Exit 意图**（并行区只写 `GroupPhysicsResult`，这里才改持久档位/写日志）：
+        /// 交战 → 切物理档（保持 hoverActive 与定点不变）；其他前提失效 → 退出悬浮。
+        /// </summary>
+        private void CommitHoverAnalyticExit(SpaceEntityGroup group, EccReason why)
+        {
+            if (!group.hoverActive || !group.hoverAnalytic) return;
+            if (why == EccReason.NotAdmissible)
+            {
+                PhysicsLogMessage($"[档位] G{group.GroupId} **交战动作出现 ⇒ 自动退出解析档**（降级只加精度、可自动）｜定点不变，改由物理档保持");
+                SwitchHoverTier(group, analytic: false);
+                return;
+            }
+            PhysicsLogWarning($"[档位] G{group.GroupId} 解析悬浮前提失效（{HoverReasonText(why)}）⇒ 退出悬浮");
+            SetHover(group, false);
         }
 
         /// <summary>全矢量（RCS）网的有效 ve（解析档计费用；与物理档用同一批网 ⇒ 两档账单可比）。</summary>
@@ -326,13 +358,28 @@ namespace PioneerFramework
                     float veA = EffectiveFullVectorVe(src);
                     double gMagA = fieldAcc.magnitude;
                     double dvA = HoverCore.EquivalentDvPerStep(gMagA, dtSeconds);
-                    if (veA <= 0f || !(dvA > 0.0))
+                    double massA = GetGroupMass(group, src);
+                    var ctx = new EccContext(0.0, dtSeconds, true);
+                    var input = new AnalyticHoverInput(true, pos.magnitude > body.radius,
+                        group.transferActive, CombatActionActive, veA, massA, gMagA, 0.0);
+                    // ECC-2：解析悬浮每步先做 Valid；交战不扣本步解析料，留给并行区出意图、主线程提交。
+                    if (!AnalyticHoverKernel.Valid(in input, in ctx, out EccReason why))
                     {
-                        LogTier(group, "解析档中止（没有可用全矢量 ve）⇒ 退出悬浮");
+                        if (why == EccReason.NotAdmissible) continue;
+                        if (why == EccReason.NoCapability)
+                        {
+                            LogTier(group, "解析档中止（没有可用全矢量 ve）⇒ 退出悬浮");
+                        }
+                        else
+                        {
+                            PhysicsLogWarning($"[悬浮·解析档] G{group.GroupId} 前提失效（{HoverReasonText(why)}）⇒ 退出悬浮");
+                        }
                         SetHover(group, false);
                         continue;
                     }
-                    double dmA = GetGroupMass(group, src) * dvA / veA;
+
+                    AnalyticHoverDemand demand = AnalyticHoverKernel.Demand(in input, in ctx);
+                    double dmA = demand.PropellantMassKg;
                     float mfA = 0f;
                     for (int i = 0; i < nets.Count; i++)
                     {
@@ -340,9 +387,8 @@ namespace PioneerFramework
                         if (!nA.HasRcsEngines || nA.MassFlow <= 0f || nA.propellant == null) continue;
                         mfA += nA.MassFlow;
                     }
-                    bool dryA = mfA <= 0f;
                     double gotA = 0.0;
-                    if (!dryA)
+                    if (dmA > 0.0 && mfA > 0f)
                     {
                         for (int i = 0; i < nets.Count; i++)
                         {
@@ -351,11 +397,25 @@ namespace PioneerFramework
                             double shareA = dmA * ((double)nA.MassFlow / mfA);
                             gotA += ConsumeGroupPropellant(group, nA, (float)shareA);
                         }
-                        dryA = gotA < dmA * 0.5;   // 抽不够（料尽）⇒ 判干
                     }
-                    if (dryA)
+                    var paidInput = new AnalyticHoverInput(true, pos.magnitude > body.radius,
+                        group.transferActive, CombatActionActive, veA, massA, gMagA, gotA);
+                    EccCoverage<AnalyticHoverWitness, double> coverage =
+                        Ecc.Resolve<AnalyticHoverKernel, AnalyticHoverInput, AnalyticHoverDemand,
+                            AnalyticHoverWitness, double>(in paidInput, in ctx);
+                    if (PerfProbe.Enabled)
+                        eccLedger.RecordExpectation(new ExpectationSample(physicsTick,
+                            coverage.Outcome, coverage.Reason, dmA, gotA, coverage.Residual));
+                    if (coverage.Outcome != EccOutcome.Full)
                     {
-                        LogTier(group, "解析档**料尽** ⇒ 退出悬浮（不静默）");
+                        if (coverage.Reason == EccReason.ModelInvalid)
+                        {
+                            PhysicsLogWarning($"[悬浮·解析档] G{group.GroupId} 本步等效需求无效（g={gMagA:F4} m/s²，dt={dtSeconds:F3} s）⇒ 退出悬浮");
+                        }
+                        else
+                        {
+                            PhysicsLogWarning($"[悬浮·解析档] G{group.GroupId} 工质不足：需求 {dmA:F3} kg｜实扣 {gotA:F3} kg｜残差 {coverage.Residual:F3} kg ⇒ 退出悬浮（不保留半付档）");
+                        }
                         SetHover(group, false);
                         continue;
                     }
@@ -578,6 +638,9 @@ namespace PioneerFramework
                 group.hoverResumeAnalytic = false;
             }
 
+            // ECC-3：搬运接管位置/速度前交还物理权威；圆轨/悬停/落地解析档先同刻物化并清投影。
+            group.RequirePhysics(physicsTick, "start analytic transfer");
+
             var pos = group.CurrentOrbit.positionSystem.v;
             var vel = group.CurrentOrbit.velocitySystem.v;
             double mass = GetGroupMass(group, src);
@@ -604,10 +667,9 @@ namespace PioneerFramework
         public bool StopAnalyticTransfer(SpaceEntityGroup group, string reason)
         {
             if (group == null || !group.transferActive) return false;
-            double u = AnalyticTransferCore.Progress(
-                TimeScaleManager.GetPhysicsTickSafe() - group.transferStartTick, group.transferDuration);
-            group.transferActive = false;
-            group.OrbitDirty = true;
+            double physicsTick = TimeScaleManager.GetPhysicsTickSafe();
+            double u = AnalyticTransferCore.Progress(physicsTick - group.transferStartTick, group.transferDuration);
+            group.ExitAnalyticTransfer(physicsTick);
             PhysicsLogMessage($"[搬运] G{group.GroupId} **中止**（{(reason ?? "无理由")}）：停在当前位置（已到 u={u:F2}）｜Δv 只记到这儿");
             return true;
         }

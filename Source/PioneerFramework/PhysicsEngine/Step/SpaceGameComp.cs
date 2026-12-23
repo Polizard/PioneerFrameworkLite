@@ -92,6 +92,10 @@ namespace PioneerFramework
         private readonly GameComponentRef<AutonomousVehicleManager> avmRef = new();
         private readonly GameComponentRef<CelestialBodyManager> celestialRef = new();
 
+        /// <summary>ECC-5 诊断账本（2026-12-21）：默认不序列化、不参与判定；仅 PerfProbe.Enabled 时由主线程写入。</summary>
+        private readonly ExpectationLedger eccLedger = new();
+        internal ExpectationLedger EccLedger => eccLedger;
+
         /// <summary>
         /// **带缓存的自身自取**（R5，2026-09-26）：`SpaceEntityGroup`（纯数据类，拿不到 `this`）与其它
         /// 需要"当前 SpaceGameComp"的地方走它 ⇒ 相位里不再做组件表线性扫描（理由同
@@ -1298,6 +1302,9 @@ namespace PioneerFramework
             public bool BurnStarvedNoPower;
             /// <summary>RCS 修正燃烧耗尽时不终结 burn（主网仍有料、可能仍在等对准），避免误终止（D15 弱 RCS）。</summary>
             public bool SuppressAutoBurnEnd;
+            /// <summary>ECC-2：并行区判定解析悬浮必须退出，只写意图；主线程 apply 阶段再改档/退出/写日志。</summary>
+            public bool HoverAnalyticExitIntent;
+            public EccReason HoverAnalyticExitReason;
             // ── D15 无 Map 主推/RCS 详细日志快照（并行区只写，主线程打日志）──
             public bool NoMapThrust;
             public bool UseMainSel;
@@ -2529,10 +2536,21 @@ namespace PioneerFramework
             //    ⇒ 一出现交战动作就**自动降级到物理档**（D7 的不对称原则：降级只加精度，**可自动**）。
             //    ⚠ 信号是**全局**的（任何地方在打都算）——按用户裁定刻意取的粗口径；
             //      若要"只对附近交火降级"，加局部性判据（射弹到本组的距离）即可，另案。
-            if (group.hoverActive && group.hoverAnalytic && CombatActionActive)
+            // ECC-2：并行区只读判许可并写意图；不得在这里 SwitchHoverTier/写日志。
+            bool analyticHoverActive = group.hoverActive && group.hoverAnalytic;
+            var hoverBody = analyticHoverActive ? celestialMgr.GetBodyById(group.CelestialBodyId) : null;
+            if (analyticHoverActive)
             {
-                PhysicsLogMessage($"[档位] G{group.GroupId} **交战动作出现 ⇒ 自动退出解析档**（降级只加精度、可自动）｜定点不变，改由物理档保持");
-                SwitchHoverTier(group, analytic: false);
+                bool aboveSurface = hoverBody != null
+                    && group.CurrentOrbit.positionSystem.v.magnitude > hoverBody.radius;
+                var hoverInput = new AnalyticHoverInput(hoverBody != null, aboveSurface, group.transferActive,
+                    CombatActionActive, 0f, 0.0, 0.0, 0.0);
+                if (!HoverExpectation.PermissionValid(in hoverInput, out EccReason why))
+                {
+                    result.HoverAnalyticExitIntent = true;
+                    result.HoverAnalyticExitReason = why;
+                    analyticHoverActive = false;
+                }
             }
 
             if (group.transferActive)
@@ -2544,13 +2562,12 @@ namespace PioneerFramework
                 result.NewVelocity = AnalyticTransferCore.VelocityAt(group.transferFromPos, group.transferToPos, u,
                     group.transferDuration);
             }
-            else if (group.hoverActive && group.hoverAnalytic)
+            else if (analyticHoverActive)
             {
-                var hvBody = celestialMgr.GetBodyById(group.CelestialBodyId);
-                if (hvBody != null)
+                if (hoverBody != null)
                 {
                     var (hvPos, hvVel) = Launch.GetSurfaceState.HoverState(celestialMgr, group.CelestialBodyId,
-                        hvBody.radius, group.hoverLatRad, group.hoverLonRad0, group.hoverAltitudeMeters, physicsTick);
+                        hoverBody.radius, group.hoverLatRad, group.hoverLonRad0, group.hoverAltitudeMeters, physicsTick);
                     result.NeedsUpdate = true;
                     result.NewPosition = hvPos;
                     result.NewVelocity = hvVel;
@@ -3477,7 +3494,7 @@ namespace PioneerFramework
             bool preciseAllocation = surfaceAllocation || hasRealActuators;
             var result = AttitudeTorqueClosure.Step(inertia, group.CurrentOrbit.rotation, group.angularVelocity,
                 hasTarget, group.controlTargetOmega, externalTorque, dtSeconds, group.maxAngularRate,
-                group.actualActuatorImpulseCapacityBody, true, !preciseAllocation);
+                group.actualActuatorImpulseCapacityBody, true, !preciseAllocation, useActualForFull: preciseAllocation);
             if (result.Applicable)
                 group.angularVelocity = result.NewOmegaWorld;
             else if (hasTarget)
@@ -3833,7 +3850,7 @@ namespace PioneerFramework
         private int burnAuditLinesThisStep;
         private bool burnAuditTruncatedThisStep;
 
-        private void ApplyPendingImpulses()
+        private void ApplyPendingImpulses(double physicsTick)
         {
             burnAuditLinesThisStep = 0;             // 审计限流（2026-10-02）：每步重置
             burnAuditTruncatedThisStep = false;
@@ -3841,8 +3858,10 @@ namespace PioneerFramework
             {
                 if (!group.IsMovable) continue;
                 if (group.pendingImpulse.sqrMagnitude <= 0.0) continue;
-                if (group.IsCircularOrbit)
-                    group.ExitCircularOrbit();
+                // ECC-3：任何速度写入前交还物理权威；只物化当前权威解析档，清掉其它旧投影。
+                // 快速门（只读布尔，不改状态）：普通物理组不调用较大的 RequirePhysics，守住点火热路径。
+                if (group.IsCircularOrbit || group.transferActive || group.landed || group.hoverAnalytic)
+                    group.RequirePhysics(physicsTick, "pending impulse");
                 // ★ **逐步对账**（2026-09-19）：命令说这一步该给 aCmd·dt，这一行是**状态实际吃到的量**。
                 //   悬案：交付端逐项验证精确（每步命令 / 工质 / 方向），但有效能量系统性少 0.34%
                 //   （Δa = +8.46 km，而台架同政策全族只有 +0.9~+1.9 km）⇒ 这一步必须逐笔对。
@@ -4338,7 +4357,7 @@ namespace PioneerFramework
             // ── 物理步首：统一施加上一步累积的合冲量（burn/碰撞动量交换/爆炸/手动 ΔV），
             //    然后清零。并行区此后只累积新冲量，不直接改速度。──
             long phImpulse = PerfProbe.PhaseClockStart();
-            ApplyPendingImpulses();
+            ApplyPendingImpulses(physicsStartTick);
             PerfProbe.PhaseClockEnd(PerfProbe.PhaseImpulse, phImpulse);
 
             // ── §5 电/热闭环（2026-10-22 步 4/5）：每物理步、每群一次，**只读派生缓存** ──
@@ -4518,6 +4537,10 @@ namespace PioneerFramework
                 var result = physicsResults[ri];
                 if (!groups.TryGetValue(result.GroupId, out var group)) continue;
 
+                // ECC-2：解析悬浮退出意图只在这里提交（并行区只写 result，不改持久档位、不写日志）。
+                if (result.HoverAnalyticExitIntent)
+                    CommitHoverAnalyticExit(group, result.HoverAnalyticExitReason);
+
                 // §5（用户 2026-10-26 裁定：欠电 ⇒ 拒绝点火）：本步推进拿不到全额电力 ⇒
                 // 直接熄火（**主线程唯一写点**；与"工质尽"的 EndBurn 同一条退场路径）。
                 // 并行区只置 `BurnStarvedNoPower` 标记（不碰 group 状态）。
@@ -4662,6 +4685,8 @@ namespace PioneerFramework
                         trackedManeuvers.Remove(group.GroupId);
                         alignStateByGroup.Remove(group.GroupId);
                         PhysicsLogMessage($"[Burn] Group {group.GroupId} burn completed: 实际时长={(group.burnActualStartTick >= 0.0 ? physicsTick - group.burnActualStartTick : 0.0):F0}s appliedDv={group.appliedBurnDV:F1} m/s actualDv(mass,veBurn={veBurn:F0})={actualDv:F1} m/s（比值 {(group.appliedBurnDV > 1e-9 ? actualDv / group.appliedBurnDV : 0.0):F4}）propellant={group.burnConsumedPropellant:F1} kg (propellantOut={allNetworksExhausted})｜全部网络合并 ve={veMerged:F0}（**非执行器所用**，仅参考）");
+                        if (PerfProbe.Enabled)
+                            eccLedger.RecordDeltaV(group.appliedBurnDV, actualDv);
                         group.burnActualEndTick = physicsTick;
                         LogNonRootBurnState(group, physicsTick, "收工后");   // 批5.B 探针（见方法注释）
                         LogRendezvousTrack(group, "烧完", group.appliedBurnDV);   // 交会轨迹读数：烧完那一刻
@@ -5193,18 +5218,8 @@ namespace PioneerFramework
                 //   `burnDirectionSystem` 与 `pendingAlignDir`。**不能放在这里** —— 门过不去会 `continue`，
                 //   放这里的块永远执行不到（我第一版就是这么写的，实测 `带角度点火：残留 79.5°` ✗✗）。
 
-                bool hadOrbitKeeping = group.HasOrbitKeeping;
-                HashSet<int>? savedWhitelist = group.orbitKeepingWhitelist != null
-                    ? new HashSet<int>(group.orbitKeepingWhitelist) : null;
-
-                if (group.IsCircularOrbit)
-                    group.ExitCircularOrbit();
-
-                if (hadOrbitKeeping)
-                {
-                    group.HasOrbitKeeping = true;
-                    group.orbitKeepingWhitelist = savedWhitelist;
-                }
+                // ECC-3：点火前交还物理权威；圆轨保持是机动计划刻意开的，退出圆轨时保留。
+                group.RequirePhysics(physicsTick, "maneuver ignition", preserveOrbitKeeping: group.HasOrbitKeeping);
 
                 DVector3 relPos2 = group.positionBody;
                 DVector3 relVel2 = group.velocityBody;
@@ -5638,23 +5653,14 @@ namespace PioneerFramework
                 }
             }
 
-            // ⚠ 任何引导烧都必须先**退出圆轨解析模式**：圆轨群组的位置/速度每步由 GetCircularPositionAtTick
-            // /GetCircularVelocityAtTick 重算 ⇒ 冲量（pendingImpulse）会被静默抹掉，等于没烧。
-            // 机动点火路径早有这一步（见上面 hadOrbitKeeping 的保存/恢复），引导修正烧此前漏了
-            // ⇒ "登记即生效"的滚动接近对圆轨船完全无效（两艘放置船互相接近会原地不动，且日志全绿）。
-            if (group.IsCircularOrbit)
-            {
-                bool hadKeeping = group.HasOrbitKeeping;
-                HashSet<int>? keptWhitelist = group.orbitKeepingWhitelist;   // ExitCircularOrbit 会把它置空
-                group.ExitCircularOrbit();
-                if (hadKeeping)
-                {
-                    group.HasOrbitKeeping = true;                            // 圆轨保持是交会计划刻意开的，别丢
-                    if (keptWhitelist != null)
-                        group.orbitKeepingWhitelist = keptWhitelist;
-                }
+            // ⚠ 任何引导烧都必须先**交还物理权威**（ECC-3）：圆轨群组的位置/速度每步由
+            // GetCircularPositionAtTick/GetCircularVelocityAtTick 重算 ⇒ 冲量（pendingImpulse）会被静默抹掉。
+            // 机动点火路径同样先 RequirePhysics（preserveOrbitKeeping 保留计划刻意开的轨道保持），
+            // 引导修正烧此前漏了这一步 ⇒ "登记即生效"的滚动接近对圆轨船完全无效（两艘放置船互相接近会原地不动，且日志全绿）。
+            bool wasCircularForGuidance = group.IsCircularOrbit;
+            group.RequirePhysics(physicsTick, "guidance correction", preserveOrbitKeeping: group.HasOrbitKeeping);
+            if (wasCircularForGuidance)
                 PhysicsLogMessage($"[Guidance] Group {group.GroupId} 退出圆轨解析模式（修正烧要真的改轨道）");
-            }
 
             // 修正 burn 使用任务网络（继承出发机动的工质选择）；执行机构沿用既有 15 s 窗口判据。
             var rcsMc = group.GetLinkedMapComp();
@@ -5679,6 +5685,7 @@ namespace PioneerFramework
                 Log.Message($"[Guidance] Group {group.GroupId} 修正点火被拒（控制核心/欠电）dv={dv.magnitude:F1} {tag}");
                 return;
             }
+            if (PerfProbe.Enabled) eccLedger.RecordCorrection();
             group.rendezvousLastBurnTick = physicsTick; // 冷却：烧完等一个冷却期再评估
             if (trackedManeuvers.ContainsKey(group.GroupId))
                 trackedManeuvers[group.GroupId] = new ManeuverTracker { ExecutePhysicsTick = physicsTick, IsActive = true };
@@ -5853,6 +5860,8 @@ namespace PioneerFramework
 
                 PhysicsLogMessage($"[Guidance] Group {group.GroupId} rendezvous complete（阶梯引导）: dist={relDist:F0}m relVel={relSpeed:F2} m/s｜目的={group.EffectiveRendezvousGoal}｜相位差={(double.IsNaN(phaseErrDeg) ? "—" : $"{phaseErrDeg:+0.0;-0.0;0}°")}");
                 Messages.Message($"Group {group.GroupId} 交会完成（距离 {relDist:F0} m，相对速度 {relSpeed:F2} m/s）", MessageTypeDefOf.TaskCompletion);
+                if (PerfProbe.Enabled)
+                    eccLedger.RecordTerminal(relDist, relSpeed, met: true);
                 group.ClearRendezvousGuidance();
                 return;
             }
@@ -5897,6 +5906,8 @@ namespace PioneerFramework
                     group.pendingImpulse = DVector3.zero;   // 本步已无待施加冲量
                     PhysicsLogMessage($"[Guidance·捷径] G{group.GroupId} **收尾捷径生效**：dist={relDist:F0} m ≤ 容差、残余相对速度 {relSpeed:F3} m/s ≤ 一步可给 {aMainStep:F3} m/s（a_full={aMainStep / Math.Max(UPDATE_INTERVAL_TICKS, 1e-9):F3}×dt={UPDATE_INTERVAL_TICKS:F0}s）⇒ **直接抹平相对速度**并**退出交会**（省掉整条控制链；物理上等价于全油门烧一步）");
                     Messages.Message($"Group {group.GroupId} 交会完成（捷径：抹平 {relSpeed:F2} m/s）", MessageTypeDefOf.TaskCompletion);
+                    if (PerfProbe.Enabled)
+                        eccLedger.RecordTerminal(relDist, relSpeed, met: true);
                     group.ClearRendezvousGuidance();
                     return;
                 }

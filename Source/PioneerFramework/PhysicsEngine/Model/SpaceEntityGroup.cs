@@ -1903,9 +1903,7 @@ namespace PioneerFramework
                     break;
             }
 
-            if (plan.clearCircularOrbit && IsCircularOrbit)
-                ExitCircularOrbit();
-
+            // ECC-3：clearCircularOrbit 旧标志保留为存档/API 投影；真正退出由 StartBurn 的 RequirePhysics 统一完成。
             StartBurn(plan.dv);
             if (!HasActiveBurn) return false;
 
@@ -1941,6 +1939,8 @@ namespace PioneerFramework
             }
             powerThermal.BurnIgnitionBlockedByPower = false;
             powerThermal.BurnEndedByPower = false;
+            // ECC-3：点火是物理权威写入 ⇒ 先把当前解析档同刻物化，禁止旧圆轨/搬运/解析悬浮投影复活。
+            RequirePhysics("start burn");
             BurnCommandVersion++;
             HasActiveBurn = true;
             burnTargetReached = false;
@@ -2160,9 +2160,10 @@ namespace PioneerFramework
                         return false;   // 缺量 ⇒ 保守不判达成（不冒充）
                     double aSelf = OrbitMath.SemiMajorAxis(rSelf, vSelf, gm);
                     double aTgt = OrbitMath.SemiMajorAxis(target.positionBody, target.velocityBody, gm);
-                    return goal.IsMet(System.Math.Abs(aSelf - aTgt), relVel, phaseErrDeg);
+                    return goal.ResolveCoverage(System.Math.Abs(aSelf - aTgt), relVel, phaseErrDeg).Outcome
+                        == EccOutcome.Full;
                 default:
-                    return goal.IsMet(dist, relVel);
+                    return goal.ResolveCoverage(dist, relVel).Outcome == EccOutcome.Full;
             }
         }
         /// <summary>**终端 CW 的交班窗口**（占轨道半径的比例）。**默认保持原值 0.05** —— 它是**收敛性**参数
@@ -2385,6 +2386,14 @@ namespace PioneerFramework
         /// <param name="centralBodyId">环绕的中心天体 ID</param>
         public void EnterCircularOrbit(int realTick, double physicsTick, int centralBodyId)
         {
+            // ECC-3：解析圆轨与其他解析/工作模式必须有唯一权威。搬运/悬浮未退出时拒绝入轨，
+            // 否则 ComputeGroupPhysics 的分支会静默吞掉其中一个模式。
+            if (transferActive || hoverActive)
+            {
+                GroupPhysicsWarning($"SpaceEntityGroup {GroupId}: Cannot enter circular orbit while {(transferActive ? "analytic transfer" : "hover")} is active.");
+                return;
+            }
+
             DVector3 pos = CurrentOrbit.positionSystem.v;
             DVector3 vel = CurrentOrbit.velocitySystem.v;
 
@@ -2501,11 +2510,16 @@ namespace PioneerFramework
         /// 使用记录的轨道平面法线和径向参考方向，支持倾斜轨道。
         /// </summary>
         public void ExitCircularOrbit()
+            => ExitCircularOrbit(TimeScaleManager.GetPhysicsTickSafe(), preserveOrbitKeeping: false);
+
+        /// <summary>
+        /// **ECC-3 统一圆轨退出**：在调用方给的 `physicsTick` 上物化位置/速度并清投影字段。
+        /// `preserveOrbitKeeping=true` 供“离开圆轨去点火/引导/规划”调用（原来它们手工保存再恢复
+        /// whitelist，那是两份权威）；默认 false 保持原行为（退出圆轨同时退出轨道保持）。
+        /// </summary>
+        public void ExitCircularOrbit(double physicsTick, bool preserveOrbitKeeping = false)
         {
             if (!IsCircularOrbit) return;
-
-            var timeScaleManager = Current.Game?.GetComponent<TimeScaleManager>();
-            double physicsTick = timeScaleManager != null ? timeScaleManager.GetPhysicsTick() : (double)Find.TickManager.TicksGame;
 
             DVector3 pos = GetCircularPositionAtTick(physicsTick);
             // 系统系 → 天体局部系：**唯一换算** `FrameConvert`（只要方向 ⇒ 取 `.v` 再归一化）
@@ -2547,7 +2561,12 @@ namespace PioneerFramework
             }
 
             CurrentOrbit.positionSystem = (SystemVec3)pos;
+            ClearCircularOrbitProjection(preserveOrbitKeeping);
+        }
 
+        /// <summary>只清圆轨投影字段（不物化）：供 RequirePhysics 清除低优先级幽灵标志。</summary>
+        private void ClearCircularOrbitProjection(bool preserveOrbitKeeping)
+        {
             IsCircularOrbit = false;
             circularCentralBodyId = -1;
             circularRadius = 0.0;
@@ -2557,9 +2576,139 @@ namespace PioneerFramework
             circularOrbitNormal = DVector3.up;
             circularRadialRef = DVector3.right;
             InvalidateOrbitCache();
+            if (!preserveOrbitKeeping) ExitOrbitKeeping();
+        }
 
-            // 退出轨道保持
-            ExitOrbitKeeping();
+        /// <summary>
+        /// **ECC-3 解析搬运退出**：在 `physicsTick` 上按大圆路径物化位置/速度，再清投影标志。
+        /// 不再把“停在中途”留成上一刻的状态。
+        /// </summary>
+        public bool ExitAnalyticTransfer(double physicsTick)
+        {
+            if (!transferActive) return false;
+            double u = AnalyticTransferCore.Progress(physicsTick - transferStartTick, transferDuration);
+            CurrentOrbit.positionSystem = (SystemVec3)AnalyticTransferCore.PositionAt(transferFromPos, transferToPos, u);
+            CurrentOrbit.velocitySystem = (SystemVec3)AnalyticTransferCore.VelocityAt(
+                transferFromPos, transferToPos, u, transferDuration);
+            transferActive = false;
+            OrbitDirty = true;
+            InvalidateOrbitCache();
+            return true;
+        }
+
+        /// <summary>
+        /// **ECC-3 落地解析退出**：同刻按固连坐标物化位置/速度，清 landed 投影与落地碰撞豁免。
+        /// 真实起飞若需要爬升豁免，应由起飞/发射控制器显式重新设置，而不是继承 landed 的旧豁免。
+        /// </summary>
+        public bool ExitLanded(double physicsTick)
+        {
+            if (!landed) return false;
+            var mgr = Current.Game?.GetComponent<CelestialBodyManager>();
+            if (mgr == null)
+                throw new InvalidOperationException("ExitLanded requires CelestialBodyManager");
+            double omega = Launch.GetSurfaceState.RotationOmega(mgr, CelestialBodyId);
+            var fixedPos = new DVector3(landedFixedX, landedFixedY, landedFixedZ);
+            DVector3 pos = SurfaceFrame.FixedToEci(fixedPos, omega, physicsTick);
+            DVector3 vel = SurfaceFrame.SurfaceVelocity(pos, omega);
+            CurrentOrbit.positionSystem = (SystemVec3)pos;
+            CurrentOrbit.velocitySystem = (SystemVec3)vel;
+            landed = false;
+            landedFixedX = landedFixedY = landedFixedZ = 0.0;
+            exemptPlanetCollision = false;
+            OrbitDirty = true;
+            InvalidateOrbitCache();
+            return true;
+        }
+
+        /// <summary>**ECC-3 解析悬浮退出**：同刻物化到定点，降级为物理档（保留 hoverActive 工作模式）。</summary>
+        public bool ExitAnalyticHover(CelestialBodyManager? mgr, double physicsTick)
+        {
+            if (!(hoverActive && hoverAnalytic)) return false;
+            if (mgr == null)
+                throw new InvalidOperationException("ExitAnalyticHover requires CelestialBodyManager");
+            var body = mgr.GetBodyById(CelestialBodyId);
+            if (body == null)
+                throw new InvalidOperationException($"ExitAnalyticHover: body {CelestialBodyId} not found");
+            var (pos, vel) = Launch.GetSurfaceState.HoverState(mgr, CelestialBodyId, body.radius,
+                hoverLatRad, hoverLonRad0, hoverAltitudeMeters, physicsTick);
+            CurrentOrbit.positionSystem = (SystemVec3)pos;
+            CurrentOrbit.velocitySystem = (SystemVec3)vel;
+            hoverAnalytic = false;   // 物理权威，但保留悬浮工作模式（物理档）
+            OrbitDirty = true;
+            InvalidateOrbitCache();
+            return true;
+        }
+
+        /// <summary>
+        /// **ECC-3 唯一“交还物理”入口**：任何物理写入者（冲量、碰撞、分离、燃烧、搬运/悬浮入口）
+        /// 在改位置/速度前调用。它按 `PhysicsAuthorityCore` 的权威优先级只物化当前拥有者，
+        /// 其余旧解析投影一律清除（不能事后复活覆盖物理状态）；悬停只从解析档降级到物理档。
+        /// </summary>
+        public bool RequirePhysics(double physicsTick, string reason, bool preserveOrbitKeeping = false)
+        {
+            PhysicsAuthority owner = PhysicsAuthorityCore.Resolve(
+                landed, transferActive, hoverActive, hoverAnalytic, IsCircularOrbit);
+            bool changed = false;
+            switch (owner)
+            {
+                case PhysicsAuthority.Landed:
+                    changed |= ExitLanded(physicsTick);
+                    break;
+                case PhysicsAuthority.AnalyticTransfer:
+                    changed |= ExitAnalyticTransfer(physicsTick);
+                    break;
+                case PhysicsAuthority.AnalyticHover:
+                    // 只有真正需要悬浮物化时才查管理器；普通物理写入的零解析档路径不碰组件表。
+                    changed |= ExitAnalyticHover(Current.Game?.GetComponent<CelestialBodyManager>(), physicsTick);
+                    break;
+                case PhysicsAuthority.CircularOrbit:
+                    if (IsCircularOrbit)
+                    {
+                        ExitCircularOrbit(physicsTick, preserveOrbitKeeping);
+                        changed = true;
+                    }
+                    break;
+            }
+
+            // 只清“非权威”的解析投影；权威模式已经在上面物化。绝不能反过来用旧投影覆盖。
+            if (owner != PhysicsAuthority.CircularOrbit && IsCircularOrbit)
+            {
+                ClearCircularOrbitProjection(preserveOrbitKeeping);
+                changed = true;
+            }
+            if (owner != PhysicsAuthority.AnalyticTransfer && transferActive)
+            {
+                transferActive = false;
+                changed = true;
+            }
+            if (owner != PhysicsAuthority.AnalyticHover && hoverAnalytic)
+            {
+                hoverAnalytic = false;   // hoverActive 若为 true ⇒ 降级到物理档
+                changed = true;
+            }
+            if (changed)
+            {
+                OrbitDirty = true;
+                GroupPhysicsMessage($"[RequirePhysics] Group {GroupId} → 物理权威（{reason}，t={physicsTick:F2}，owner={owner}）");
+            }
+            return changed;
+        }
+
+        /// <summary>当前物理步时间的便捷重载（用于事件入口/UI，不用于物理步内已知区间 tick 的调用）。</summary>
+        public bool RequirePhysics(string reason, bool preserveOrbitKeeping = false)
+        {
+            PhysicsAuthority owner = PhysicsAuthorityCore.Resolve(
+                landed, transferActive, hoverActive, hoverAnalytic, IsCircularOrbit);
+            if (owner == PhysicsAuthority.Physics)
+            {
+                // 无解析档要物化：不需要向 TimeScaleManager 要 tick（单测/无局上下文也可安全调用）。
+                if (!hoverAnalytic) return false;
+                hoverAnalytic = false;   // 孤立投影，清掉即可
+                OrbitDirty = true;
+                GroupPhysicsMessage($"[RequirePhysics] Group {GroupId} → 物理权威（{reason}，清孤立 hoverAnalytic）");
+                return true;
+            }
+            return RequirePhysics(TimeScaleManager.GetPhysicsTickSafe(), reason, preserveOrbitKeeping);
         }
 
         /// <summary>

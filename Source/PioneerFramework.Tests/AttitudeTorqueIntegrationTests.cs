@@ -243,5 +243,21 @@ namespace PioneerFramework.Tests
                 Assert.Equal(0.0, group.angularVelocity.z, 12);
             }
         }
+
+        [Fact]
+        public void FastPath_ActualActuatorGate_RoutesSurfaceAllocation()
+        {
+            var (host, group) = Ship(0.25f);   // rated 0.5 以内，但实际执行器只够 100 N·m·s
+            using (host)
+            {
+                group.controlTorqueColumnsValid = true;
+                group.controlTorqueColumnPitch = new DVector3(100.0, 0.0, 0.0);
+                group.actualActuatorImpulseCapacityBody = new DVector3(100.0, 0.0, 0.0);
+                RunPhysics(host, group);
+                Assert.False(group.controlTargetValid);
+                Assert.Equal(0.0, group.angularVelocity.x, 12);     // 饱和分配本步不叠抽象 h_ctrl
+                Assert.Equal(0.5, group.flightControlCommand.x, 12); // 100/(100×2)=0.5，实际门控接管
+            }
+        }
     }
 }

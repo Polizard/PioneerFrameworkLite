@@ -58,12 +58,18 @@ namespace PioneerFramework
                 AircraftAcceptanceRunner.Run, null);
             AddAction("【单part小飞机】真实飞行（5km；重力开；手动键/SAS/前进油门）", "00 验收", 28,
                 AircraftFlightDemoRunner.Run, null);
+            // G4（2026-12-23）：真实飞行 27.6 km/s 撞地的配置矩阵探针；只读遥测，自动清场。
+            AddAction("【G4】真实飞行配置矩阵·A/B/C/D四组探针（每组≤60物理秒；自动清场；不要按键）", "00 验收", 24,
+                AircraftFreeFlightProbeRunner.Run,
+                () => AircraftFreeFlightProbeRunner.IsRunning
+                    ? "G4 配置矩阵探针（运行中…）"
+                    : "【G4】真实飞行配置矩阵·A/B/C/D四组探针（每组≤60物理秒；自动清场；不要按键）");
             // P0-1（2026-12-20 用户要游戏内一键测试）：真实物理步验证快路径/饱和，自动判 PASS/FAIL 并清场。
-            AddAction("【P0-1】姿态力矩闭环·一键验收（快路径 0.25 / 饱和 0.5；自动清场）", "00 验收", 33,
+            AddAction("【P0-1】姿态力矩闭环·一键验收（快路径 0.25 / 饱和 0.5；测试船轮容量钉为额定；自动清场）", "00 验收", 33,
                 AttitudeTorqueAcceptanceRunner.Run,
                 () => AttitudeTorqueAcceptanceRunner.IsRunning
                     ? "P0-1 姿态力矩闭环验收（运行中…）"
-                    : "【P0-1】姿态力矩闭环·一键验收（快路径 0.25 / 饱和 0.5；自动清场）");
+                    : "【P0-1】姿态力矩闭环·一键验收（快路径 0.25 / 饱和 0.5；测试船轮容量钉为额定；自动清场）");
             AddAction("【降落】验收（只跑降落/撞击；不弹其他窗口）", "00 验收", 36,
                 RunLandingAcceptanceOnly, null);
             AddAction("【船格】船列表/涂刷（P2-2；先「新建空船」）", "00 验收", 31,

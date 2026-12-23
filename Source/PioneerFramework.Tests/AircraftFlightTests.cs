@@ -215,7 +215,7 @@ namespace PioneerFramework.Tests
             var host = craft.Host;
             if (thrust)
                 ApplyThrustMi.Invoke(host.Space, new object[] { craft.Group, dt });
-            ApplyPendingMi.Invoke(host.Space, null);
+            ApplyPendingMi.Invoke(host.Space, new object[] { tick });
             host.Space.StepAllGroupsWheel((float)dt);
             PrepareCapMi.Invoke(host.Space, new object[] { dt });
             PrepareAeroMi.Invoke(host.Space, null);

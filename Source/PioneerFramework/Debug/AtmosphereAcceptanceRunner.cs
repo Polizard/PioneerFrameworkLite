@@ -47,6 +47,9 @@ namespace PioneerFramework
         private static int stageStartTick;
         private static int hoverGroupId = -1;
         private static int intakeGroupId = -1;
+        private static bool takeoverSteeringWindowOwned;
+        private static int takeoverFlightControlGroupId = -1;
+        private static bool takeoverFlightControlWas;
 
         // 切档前的定点（判"切档不重锁"）
         private static double latBefore, lonBefore, altBefore;
@@ -610,17 +613,35 @@ namespace PioneerFramework
             if (elapsed < 3)
             {
                 SteeringController.Open(hoverGroupId);
+                // 2026-12-23：输入安全门要求"操舵窗/前台窗口可读键盘"；仅设静态 KeyForward 会被
+                // EnsureInputSafety 每步清掉。另外 Window_Steering 自己会关闭"无 Map 且
+                // useFlightControl=false"的组（悬浮试验船就是这种）⇒ 先把测试组切成可操舵 HUD 组，
+                // 验收结束后还原，否则窗口瞬间自关、输入仍然/被清。
+                var takeoverGroup = spaceGame.GetGroupById(hoverGroupId);
+                if (takeoverGroup != null)
+                {
+                    takeoverFlightControlGroupId = takeoverGroup.GroupId;
+                    takeoverFlightControlWas = takeoverGroup.useFlightControl;
+                    takeoverGroup.useFlightControl = true;
+                }
+                if (Find.WindowStack.WindowOfType<Window_Steering>() == null)
+                {
+                    Find.WindowStack.Add(new Window_Steering(false, false));
+                    takeoverSteeringWindowOwned = true;
+                }
                 SteeringController.KeyForward = true;      // 一次平移输入 = 接管
                 return;
             }
             if (elapsed < HoverTakeoverTicks) return;
 
             var g = spaceGame.GetGroupById(hoverGroupId);
+            bool keyStillHeld = SteeringController.KeyForward;
+            bool steeringWindowOpen = Find.WindowStack.WindowOfType<Window_Steering>() != null;
             PflTestKit.Check(PflTestKit.Kind.Value, g == null || !g.hoverActive,
                 "操舵台接管 ⇒ 悬浮必须**退出**（D7 触发①：玩家下令）",
-                g == null ? "组已销毁" : "hoverActive=" + g.hoverActive);
-            SteeringController.KeyForward = false;
-            SteeringController.Close();
+                g == null ? "组已销毁" : "hoverActive=" + g.hoverActive
+                    + "，KeyForward=" + keyStillHeld + "，Window_Steering=" + steeringWindowOpen);
+            CloseTakeoverSteeringWindow();
 
             // ③ 最后一站：**有 Map 侧飞行中行为**（[A3] 进气道 / 15:1 抽气 / 包线在同一批数据上）
             // ① 负对照船：**大气之外**（150 km，ρ=0）② 正对照船：**大气之内**（60 km，ρ≈6.7e-4）
@@ -704,6 +725,10 @@ namespace PioneerFramework
             double rT = SpaceConstants.PlanetRadiusMeters + 30_000.0;
             var posT = new DVector3(rT, 0, 0);
             var velT = SurfaceFrame.SurfaceVelocity(posT, 2.0 * Math.PI / 60000.0);   // 与地表共转（"悬停"起点）
+            // 2026-12-23：旧台架档 overThrust:false 只有 500 kg 肼 RCS；400 m/s 搬运按质量流分摊会先把
+            // RCS 烧干，到达后物理档悬浮被"料尽"立即清掉，旧判据"到达后 hoverActive"因此假红。
+            // 保留台架主推参数，只把 RCS 从 500 补到 2000 kg（不动 ve/主推），专门验证
+            // "搬运 → 恢复物理档悬浮"本身；不是放宽判据。
             var tg = DebugShipSpawner.CreateNoMapShipGroup(spaceGame, EARTH_BODY_ID,
                 posT, velT, out int tgEnt, overThrust: false, circularOrbit: false);
             if (tg == null)
@@ -712,7 +737,20 @@ namespace PioneerFramework
                 Finish();
                 return;
             }
-            _ = tgEnt;
+            // 只补 RCS 料；显式推进以实体数据为准，改后走 InvalidatePropulsion 重建总账。
+            var transferEntity = spaceGame.GetEntityById(tgEnt);
+            if (transferEntity != null)
+            {
+                bool changed = false;
+                for (int i = 0; i < transferEntity.propulsion.Count; i++)
+                {
+                    var p = transferEntity.propulsion[i];
+                    if (p == null || !p.isVectoredRcs) continue;
+                    if (p.mass < 2000.0) { p.mass = 2000.0; changed = true; }
+                    if (p.capacity < 2000.0) { p.capacity = 2000.0; changed = true; }
+                }
+                if (changed) transferEntity.InvalidatePropulsion();
+            }
             transferGroupId = tg.GroupId;
             var tSrc = spaceGame.GetGroupPropulsionSource(tg);
             transferFuel0 = tSrc != null ? tSrc.TotalPropellantMass : 0.0;
@@ -780,10 +818,26 @@ namespace PioneerFramework
                 Finish();
                 return;
             }
-            bool arrived = !g.transferActive;
+            // ⚠ `!transferActive` 不等于成功到达：交战/料尽/RequirePhysics 都可能提前把它清掉；
+            //   旧验收器因此把"早退"当成到达，而 `transferArrivalErrorMeters` 默认 0.0 又让位置判据假绿。
+            //   只有生产在 u≥1 到达分支里自己置的 `transferArriveLogged` 才算到达。
+            bool arrived = g.transferArriveLogged;
+            bool stillTransferring = g.transferActive;
             // **等多久由搬运单自己定**（核心算的时长 + 余量），兜底才用常量
             double waitNeed = Math.Max(TransferTicks, g.transferDuration + 60.0);
-            if (!arrived && elapsed < waitNeed) return;
+            if (!arrived && stillTransferring && elapsed < waitNeed) return;
+            if (!arrived && !stillTransferring)
+            {
+                var srcEarly = spaceGame.GetGroupPropulsionSource(g);
+                PflTestKit.Check(PflTestKit.Kind.Value, false,
+                    "解析搬运：必须**正常到达**（不能提前退出）",
+                    "arriveLogged=False，transferActive=False，hoverResume=" + g.hoverResumeAfterTransfer
+                    + "，hoverActive=" + g.hoverActive
+                    + "，已等=" + $"{elapsed:F0}s / duration={g.transferDuration:F0}s"
+                    + "，料=" + $"{(srcEarly != null ? srcEarly.TotalPropellantMass : 0.0):F0} kg");
+                Finish();
+                return;
+            }
             if (!arrived)
             {
                 PflTestKit.Check(PflTestKit.Kind.Value, false, "解析搬运：预算内应到达",
@@ -793,6 +847,9 @@ namespace PioneerFramework
             }
 
             var src = spaceGame.GetGroupPropulsionSource(g);
+            Log.Message($"[大气判据] 搬运到达：arriveLogged={g.transferArriveLogged} "
+                + $"hoverResume={g.hoverResumeAfterTransfer} hoverActive={g.hoverActive} "
+                + $"hoverAnalytic={g.hoverAnalytic} 料={((src != null) ? src.TotalPropellantMass : 0.0):F0} kg");
             double fuel1 = src != null ? src.TotalPropellantMass : 0.0;
             double mass1 = GroupMass(spaceGame, g, src);
             // ⚠ **按轨道量判"落位"**（不按"站在那一点上"）：到达设在**这一步的主线程**，
@@ -836,10 +893,28 @@ namespace PioneerFramework
 
         private static void Finish()
         {
+            CloseTakeoverSteeringWindow();
             Cleanup();
             PflTestKit.End();
             stage = Phase.Done;
             Log.Message("[大气判据] 收工（结论见上方「用例 … 结算」行；汇总块由调用方打印）");
+        }
+
+        /// <summary>结束程序化接管：清输入、关操舵台；只关闭本验收器自己开的 Window_Steering。</summary>
+        private static void CloseTakeoverSteeringWindow()
+        {
+            SteeringController.KeyForward = false;
+            SteeringController.Close();
+            if (takeoverFlightControlGroupId >= 0)
+            {
+                var g = Current.Game?.GetComponent<SpaceGameComp>()?.GetGroupById(takeoverFlightControlGroupId);
+                if (g != null) g.useFlightControl = takeoverFlightControlWas;
+                takeoverFlightControlGroupId = -1;
+            }
+            if (!takeoverSteeringWindowOwned) return;
+            takeoverSteeringWindowOwned = false;
+            var ws = Find.WindowStack.WindowOfType<Window_Steering>();
+            if (ws != null) ws.Close();
         }
 
         private static void Cleanup()

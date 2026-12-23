@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using PioneerFramework;
 using Xunit;
 
@@ -72,6 +73,34 @@ namespace PioneerFramework.Pure.Tests
                 DVector3.zero, 2.0, -1f, DVector3.zero, true);
             Assert.True(res.FastPath);
             Assert.Equal(target.x, res.NewOmegaWorld.x, 12);   // 快路径规则：能力内直接设目标
+        }
+
+        [Fact]
+        public void FastPath_WithActualGate_WithinActual_IsStillFast()
+        {
+            var r = Inertia();
+            double cap = Cap(r.p1);
+            var target = new DVector3(cap * 0.5, 0, 0);
+            var actual = new DVector3(r.p1 * cap * 0.6, 0, 0);   // 实际够 0.6 rad/s > 需求 0.5
+            var res = AttitudeTorqueClosure.Step(r, DQuaternion.identity, DVector3.zero, true, target,
+                DVector3.zero, 2.0, -1f, actual, true, true, useActualForFull: true);
+            Assert.True(res.FastPath);
+            Assert.False(res.Saturated);
+            Assert.Equal(target.x, res.NewOmegaWorld.x, 12);
+        }
+
+        [Fact]
+        public void FastPath_WithActualGate_ActualInsufficient_SaturatesAndClampsActual()
+        {
+            var r = Inertia();
+            double cap = Cap(r.p1);
+            var target = new DVector3(cap * 0.5, 0, 0);
+            var actual = new DVector3(r.p1 * cap * 0.25, 0, 0);  // 实际只够 0.25 rad/s
+            var res = AttitudeTorqueClosure.Step(r, DQuaternion.identity, DVector3.zero, true, target,
+                DVector3.zero, 2.0, -1f, actual, true, true, useActualForFull: true);
+            Assert.False(res.FastPath);
+            Assert.True(res.Saturated);
+            Assert.Equal(cap * 0.25, res.NewOmegaWorld.x, 12);
         }
 
         [Fact]
@@ -217,6 +246,79 @@ namespace PioneerFramework.Pure.Tests
             Assert.Equal(expected.x, res.NewOmegaWorld.x, 10);
             Assert.Equal(expected.y, res.NewOmegaWorld.y, 10);
             Assert.Equal(expected.z, res.NewOmegaWorld.z, 10);
+        }
+
+        // ── ECC-1：显式 Full/Partial 映射不得改变既有需求/能力/交付字段 ──
+
+        [Fact]
+        public void Ecc1_Full_KeepsDemandCapabilityAndFastPathMapping()
+        {
+            var r = Inertia();
+            double cap = Cap(r.p1);
+            var target = new DVector3(cap * 0.5, 0, 0);
+            var res = AttitudeTorqueClosure.Step(r, DQuaternion.identity, DVector3.zero, true, target,
+                DVector3.zero, 2.0, -1f);
+
+            Assert.True(res.FastPath);
+            Assert.False(res.Saturated);
+            Assert.Equal(r.p1 * target.x, res.DemandPrincipal.x, 12);
+            Assert.Equal(r.p1 * cap, res.CapabilityPrincipal.x, 12);
+            Assert.Equal(0.0, res.DesiredControlImpulseBody.sqrMagnitude);
+        }
+
+        [Fact]
+        public void Ecc1_Partial_KeepsFullDemandRatedCapabilityAndClampedDelivery()
+        {
+            var r = Inertia();
+            double cap = Cap(r.p1);
+            var target = new DVector3(cap * 2.0, 0, 0);
+            var actual = new DVector3(r.p1 * 0.1, 0, 0);
+            var res = AttitudeTorqueClosure.Step(r, DQuaternion.identity, DVector3.zero, true, target,
+                DVector3.zero, 2.0, -1f, actual, true);
+
+            Assert.False(res.FastPath);
+            Assert.True(res.Saturated);
+            Assert.Equal(r.p1 * target.x, res.DemandPrincipal.x, 12);
+            Assert.Equal(r.p1 * cap, res.CapabilityPrincipal.x, 12);
+            Assert.Equal(actual.x, res.DesiredControlImpulseBody.x, 12);
+            Assert.Equal(0.0, res.DesiredControlImpulseBody.y, 12);
+            Assert.Equal(0.0, res.DesiredControlImpulseBody.z, 12);
+        }
+
+        private static long s_stepSink;
+
+        [Fact]
+        public void Step_DoesNotAllocateOnManagedHeap()
+        {
+            var r = Inertia();
+            double cap = Cap(r.p1);
+            var fast = new DVector3(cap * 0.5, 0, 0);
+            var saturated = new DVector3(cap * 2.0, 0, 0);
+
+            _ = MeasureStepAllocations(in r, fast, saturated, 20_000);
+            Assert.Equal(0L, MeasureStepAllocations(in r, fast, saturated, 100_000));
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static long MeasureStepAllocations(in InertiaTensor.InertiaResult r,
+            DVector3 fast, DVector3 saturated, int iterations)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            double checksum = 0.0;
+            var actual = new DVector3(r.p1 * Cap(r.p1) * 0.75, 0, 0);
+            for (int i = 0; i < iterations; i++)
+            {
+                var a = AttitudeTorqueClosure.Step(r, DQuaternion.identity, DVector3.zero,
+                    true, fast, DVector3.zero, 2.0, -1f);
+                var b = AttitudeTorqueClosure.Step(r, DQuaternion.identity, DVector3.zero,
+                    true, saturated, DVector3.zero, 2.0, -1f);
+                var c = AttitudeTorqueClosure.Step(r, DQuaternion.identity, DVector3.zero,
+                    true, fast, DVector3.zero, 2.0, -1f, actual, true, false, useActualForFull: true);
+                checksum += a.NewOmegaWorld.x + b.NewOmegaWorld.x + c.NewOmegaWorld.x;
+            }
+            long after = GC.GetAllocatedBytesForCurrentThread();
+            s_stepSink = (long)checksum;
+            return after - before;
         }
     }
 }

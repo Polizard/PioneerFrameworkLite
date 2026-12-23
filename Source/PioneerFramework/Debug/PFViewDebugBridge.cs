@@ -37,8 +37,7 @@ namespace PioneerFramework
                 shooterVel = tan * (shooter.circularAngularVelocity * shooter.circularRadius);
             }
 
-            if (target.IsCircularOrbit)
-                target.ExitCircularOrbit();
+            target.RequirePhysics("debug teleport");
             DVector3 dir = shooterVel.sqrMagnitude > 1e-6 ? shooterVel.normalized : new DVector3(1, 0, 0);
             target.CurrentOrbit.positionSystem = (SystemVec3)(shooterPos + dir * 1000.0);
             target.CurrentOrbit.velocitySystem = (SystemVec3)shooterVel;
@@ -55,8 +54,7 @@ namespace PioneerFramework
             var target = spaceGame?.GetGroupById(targetGroupId);
             if (shooter == null || target == null) return false;
 
-            if (target.IsCircularOrbit)
-                target.ExitCircularOrbit();
+            target.RequirePhysics("debug deltaV");
 
             DVector3 toShooter = GroupExactPos(shooter) - GroupExactPos(target);
             double len = toShooter.magnitude;

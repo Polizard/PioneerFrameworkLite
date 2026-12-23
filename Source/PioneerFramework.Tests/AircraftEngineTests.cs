@@ -78,7 +78,7 @@ namespace PioneerFramework.Tests
         {
             var apply = AccessTools.Method(typeof(SpaceGameComp), "ApplyPendingImpulses");
             Assert.NotNull(apply);
-            apply!.Invoke(host.Space, null);
+            apply!.Invoke(host.Space, new object[] { 0.0 });
         }
 
         [Fact]

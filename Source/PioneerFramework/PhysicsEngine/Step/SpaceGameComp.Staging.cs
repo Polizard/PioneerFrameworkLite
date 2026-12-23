@@ -170,14 +170,12 @@ namespace PioneerFramework
                 return Array.Empty<SpaceEntityGroup>();
             }
 
-            // 解析档（圆轨）：位置/速度每步由 circular* 重新导出 ⇒ 重定会被下一步覆盖。
-            // 2026-10-30 用户裁定：**不拒绝，先把圆轨物化（退出解析档）再分离**。放在拒绝之后，拒绝路径不改状态。
-            if (parent.IsCircularOrbit)
-            {
-                parent.ExitCircularOrbit();      // 写回当前位置/速度并清 circular* 参数
-                if (Prefs.DevMode)
-                    Log.Message($"[抛级] G{parent.GroupId} 先退出圆轨解析档（物化位置/速度）再分离");
-            }
+            // 解析档（圆轨/搬运/悬停/落地）：位置/速度每步由解析档重新导出 ⇒ 重定会被下一步覆盖。
+            // 2026-10-30 用户裁定：**不拒绝，先把解析档物化再分离**。放在拒绝之后，拒绝路径不改状态。
+            bool wasCircular = parent.IsCircularOrbit;
+            parent.RequirePhysics("stage separation");
+            if (wasCircular && Prefs.DevMode)
+                Log.Message($"[抛级] G{parent.GroupId} 先退出圆轨解析档（物化位置/速度）再分离");
 
             var blocks = StagePartition.BlocksOf(all, max);
             if (blocks.Count == 0) { reason = "empty-stage"; return Array.Empty<SpaceEntityGroup>(); }

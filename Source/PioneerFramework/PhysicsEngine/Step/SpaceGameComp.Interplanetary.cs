@@ -155,7 +155,10 @@ namespace PioneerFramework
                 return;
             }
 
-            if (InterplanetaryTransferCore.IsBound(mu, r, v))
+            EccCoverage<bool, double> goal = NavigationExpectationCore.ResolveGoal(
+                inTargetFrame: group.CelestialBodyId == bodyId,
+                bound: InterplanetaryTransferCore.IsBound(mu, r, v));
+            if (goal.Outcome == EccOutcome.Full)
             {
                 group.interplanetaryPhase = InterplanetaryPhaseCaptured;
                 Log.Message($"[粗转移] G{group.GroupId} 进入 {body.label} SOI 时已是有界轨道"
@@ -171,16 +174,20 @@ namespace PioneerFramework
                 Log.Error("[粗转移] G" + group.GroupId + " 捕获解算失败（" + why + "）⇒ 将飞掠。");
                 return;
             }
-            if (!(dv > 0.0))
-            {
-                group.interplanetaryPhase = InterplanetaryPhaseCaptured;
-                return;
-            }
 
-            if (!HasUsablePropellant(group))
+            bool hasFuel = HasUsablePropellant(group);
+            NavigationCaptureAction captureAction = NavigationExpectationCore.CaptureFeedback(
+                hasActiveBurn: false, in goal, alreadyRetried: false,
+                canAttemptBurn: dv > 0.0 && hasFuel);
+            if (captureAction != NavigationCaptureAction.BurnCapture)
             {
                 group.interplanetaryPhase = InterplanetaryPhaseFlyby;
-                Log.Error($"[粗转移] G{group.GroupId} 捕获失败：燃料不足（需要 Δv≈{dv:F0} m/s）⇒ 将飞掠。");
+                if (!(dv > 0.0))
+                    Log.Error($"[粗转移] G{group.GroupId} 捕获解算返回非正 Δv（{dv:F3} m/s）且轨道未束缚 ⇒ 无法点火，将飞掠。");
+                else if (!hasFuel)
+                    Log.Error($"[粗转移] G{group.GroupId} 捕获失败：燃料不足（需要 Δv≈{dv:F0} m/s）⇒ 将飞掠。");
+                else
+                    Log.Error($"[粗转移] G{group.GroupId} 捕获残差未满足（{goal.Outcome}/{goal.Reason}）⇒ 将飞掠。");
                 return;
             }
 
@@ -283,15 +290,24 @@ namespace PioneerFramework
         ///
         /// 不改任何判定：只在既有终态之外补一个收尾动作。
         /// </summary>
-        private void CompleteInterplanetaryTransfer(SpaceEntityGroup group, int outcome, string reason, bool clearTorch)
+        private int CompleteInterplanetaryTransfer(SpaceEntityGroup group, int outcome, string reason)
         {
-            group.interplanetaryEndOutcome = outcome;
-            group.interplanetaryEndReason = reason;
-            group.interplanetaryPhase = InterplanetaryPhaseNone;
-            group.interplanetaryTargetBodyId = -1;
-            group.interplanetaryCaptureRetried = false;
+            NavigationCleanup cleanup = NavigationExpectationCore.ExitMask((NavigationOutcome)outcome);
 
-            if (clearTorch)
+            if ((cleanup & NavigationCleanup.PendingBurn) != 0 && group.HasActiveBurn)
+                EmergencyStopBurn(group);
+
+            int removedNavigationManeuvers = 0;
+            if ((cleanup & NavigationCleanup.NavigationManeuvers) != 0)
+                removedNavigationManeuvers = group.RemoveNavigationManeuvers();
+
+            if ((cleanup & NavigationCleanup.PendingCircularize) != 0 && group.HasPendingCircularize)
+            {
+                group.HasPendingCircularize = false;
+                group.pendingCircularizeBodyId = -1;
+            }
+
+            if ((cleanup & NavigationCleanup.TorchPlan) != 0)
             {
                 group.torchPlan = default;
                 group.torchPhase = 0;
@@ -301,10 +317,29 @@ namespace PioneerFramework
                 group.torchTargetDistance = 0.0;
             }
 
-            group.abFreezeDirection = false;
-            burnWatch.Remove(group.GroupId);
-            transferProbes.Remove(group.GroupId);
-            trackedManeuvers.Remove(group.GroupId);
+            if ((cleanup & NavigationCleanup.FrozenDirection) != 0)
+                group.abFreezeDirection = false;
+
+            if ((cleanup & NavigationCleanup.Tracking) != 0)
+            {
+                burnWatch.Remove(group.GroupId);
+                transferProbes.Remove(group.GroupId);
+                trackedManeuvers.Remove(group.GroupId);
+            }
+
+            if ((cleanup & NavigationCleanup.Target) != 0)
+            {
+                group.interplanetaryTargetBodyId = -1;
+                group.interplanetaryCaptureRetried = false;
+            }
+
+            group.interplanetaryEndOutcome = outcome;
+            group.interplanetaryEndReason = reason;
+            group.interplanetaryPhase = InterplanetaryPhaseNone;
+            if (PerfProbe.Enabled
+                && (outcome == InterplanetaryOutcomeCompleted || outcome == InterplanetaryOutcomeCompletedWithWarning))
+                eccLedger.RecordGoal(outcome == InterplanetaryOutcomeCompleted);
+            return removedNavigationManeuvers;
         }
 
         /// <summary>
@@ -322,28 +357,18 @@ namespace PioneerFramework
             reason = "";
             if (group == null) { reason = "群组不存在"; return false; }
 
-            int phase = group.interplanetaryPhase;
-            if (phase == InterplanetaryPhaseNone) { reason = "没有进行中的行星际导航"; return false; }
-            if (phase == InterplanetaryPhaseCaptured || phase == InterplanetaryPhaseFlyby)
+            var phase = (NavigationPhase)group.interplanetaryPhase;
+            if (phase == NavigationPhase.None) { reason = "没有进行中的行星际导航"; return false; }
+            if (NavigationExpectationCore.IsTerminal(phase))
             {
-                reason = "导航已结束（" + (phase == InterplanetaryPhaseCaptured ? "已捕获" : "飞掠") + "），无需取消";
+                reason = "导航已结束（" + (phase == NavigationPhase.Captured ? "已捕获" : "飞掠") + "），无需取消";
                 return false;
             }
 
-            string phaseText = phase == InterplanetaryPhaseOutbound ? "出航段" : "捕获段";
+            string phaseText = phase == NavigationPhase.Outbound ? "出航段" : "捕获段";
             bool wasBurning = group.HasActiveBurn;
-            if (wasBurning) EmergencyStopBurn(group);
-
-            int removed = group.RemoveNavigationManeuvers();
-
-            if (group.HasPendingCircularize)
-            {
-                group.HasPendingCircularize = false;
-                group.pendingCircularizeBodyId = -1;
-            }
-
-            CompleteInterplanetaryTransfer(group, InterplanetaryOutcomeCancelled,
-                "玩家取消（" + phaseText + (wasBurning ? "，燃烧中" : "") + "）", clearTorch: true);
+            int removed = CompleteInterplanetaryTransfer(group, InterplanetaryOutcomeCancelled,
+                "玩家取消（" + phaseText + (wasBurning ? "，燃烧中" : "") + "）");
 
             PhysicsLogMessage($"[粗转移] G{group.GroupId} 导航已取消（{phaseText}）｜清除队列节点 {removed} 条｜燃烧中={wasBurning}");
             Messages.Message($"Group {group.GroupId} 行星际导航已取消（{phaseText}）。", MessageTypeDefOf.NeutralEvent, false);
@@ -361,25 +386,25 @@ namespace PioneerFramework
 
             foreach (var group in groups.Values)
             {
-                // 2026-11-20：终态收口 —— Captured/Flyby 记结果并释放阶段锁。
-                // 释放后 Probe/Verify 不再处理该组；"转移一次后永远不能再转移"的泄漏随之消失。
-                if (group.interplanetaryPhase == InterplanetaryPhaseCaptured
-                    || group.interplanetaryPhase == InterplanetaryPhaseFlyby)
+                // ECC-4：G/π/作用域 —— 终端分类与子期望路由走纯核心。
+                var phase = (NavigationPhase)group.interplanetaryPhase;
+                if (NavigationExpectationCore.IsTerminal(phase))
                 {
-                    bool captured = group.interplanetaryPhase == InterplanetaryPhaseCaptured;
-                    CompleteInterplanetaryTransfer(group, captured
-                            ? InterplanetaryOutcomeCompleted
-                            : InterplanetaryOutcomeCompletedWithWarning,
-                        captured ? "已捕获（束缚轨道）" : "飞掠（未捕获，见日志）",
-                        clearTorch: false);
+                    var outcome = NavigationExpectationCore.TerminalOutcome(phase);
+                    bool captured = phase == NavigationPhase.Captured;
+                    CompleteInterplanetaryTransfer(group, (int)outcome,
+                        captured ? "已捕获（束缚轨道）" : "飞掠（未捕获，见日志）");
                     continue;
                 }
 
-                if (group.interplanetaryPhase != InterplanetaryPhaseNone)
+                if (phase != NavigationPhase.None)
                 {
                     ProbeInterplanetaryFlight(group, manager, physicsTick);
                     WatchBurnCompletion(group, physicsTick);
-                    AdvanceTorchPlan(group, physicsTick);
+                    NavigationChild child = NavigationExpectationCore.ChildFor(
+                        phase, group.torchPhase, group.HasActiveBurn);
+                    if (NavigationExpectationCore.IsTorchChild(child))
+                        AdvanceTorchPlan(group, physicsTick);
                 }
 
                 if (group.interplanetaryPhase != InterplanetaryPhaseCapture) continue;
@@ -398,7 +423,10 @@ namespace PioneerFramework
                 double r = relativePosition.magnitude;
                 double v = relativeVelocity.magnitude;
 
-                if (InterplanetaryTransferCore.IsBound(mu, r, v))
+                EccCoverage<bool, double> goal = NavigationExpectationCore.ResolveGoal(
+                    inTargetFrame: group.CelestialBodyId == group.interplanetaryTargetBodyId,
+                    bound: InterplanetaryTransferCore.IsBound(mu, r, v));
+                if (goal.Outcome == EccOutcome.Full)
                 {
                     group.interplanetaryPhase = InterplanetaryPhaseCaptured;
                     Log.Message($"[粗转移] G{group.GroupId} 捕获成功：v={v:F1} < 逃逸 "
@@ -406,24 +434,20 @@ namespace PioneerFramework
                     continue;
                 }
 
-                if (group.interplanetaryCaptureRetried)
-                {
-                    group.interplanetaryPhase = InterplanetaryPhaseFlyby;
-                    Log.Error($"[粗转移] G{group.GroupId} 补烧后仍未捕获（v={v:F0}）⇒ 飞掠。");
-                    continue;
-                }
-
                 double periapsis = body.radius + Math.Max(200_000.0, body.radius * 0.05);
-                if (!InterplanetaryTransferCore.TryCaptureDv(mu, r, v, periapsis,
-                        InterplanetaryTransferCore.DefaultCaptureMargin, out double dv, out _) || !(dv > 0.0))
+                bool dvSolved = InterplanetaryTransferCore.TryCaptureDv(mu, r, v, periapsis,
+                    InterplanetaryTransferCore.DefaultCaptureMargin, out double dv, out _) && dv > 0.0;
+                bool hasFuel = dvSolved && HasUsablePropellant(group);
+                NavigationCaptureAction captureAction = NavigationExpectationCore.CaptureFeedback(
+                    hasActiveBurn: false, in goal, alreadyRetried: group.interplanetaryCaptureRetried,
+                    canAttemptBurn: hasFuel);
+                if (captureAction != NavigationCaptureAction.BurnCapture)
                 {
                     group.interplanetaryPhase = InterplanetaryPhaseFlyby;
-                    continue;
-                }
-                if (!HasUsablePropellant(group))
-                {
-                    group.interplanetaryPhase = InterplanetaryPhaseFlyby;
-                    Log.Error($"[粗转移] G{group.GroupId} 捕获欠烧且燃料不足（还需 Δv≈{dv:F0} m/s）⇒ 飞掠。");
+                    if (group.interplanetaryCaptureRetried)
+                        Log.Error($"[粗转移] G{group.GroupId} 补烧后仍未捕获（v={v:F0}）⇒ 飞掠。");
+                    else if (dvSolved && !hasFuel)
+                        Log.Error($"[粗转移] G{group.GroupId} 捕获欠烧且燃料不足（还需 Δv≈{dv:F0} m/s）⇒ 飞掠。");
                     continue;
                 }
 
@@ -519,7 +543,10 @@ namespace PioneerFramework
         /// <summary>到点执行两段燃烧（事件驱动，非每步规划）。</summary>
         private void AdvanceTorchPlan(SpaceEntityGroup group, double physicsTick)
         {
-            if (group.torchPhase <= 0 || group.torchPhase >= 3) return;
+            // ECC-4：π 只放行“当前确为火炬子期望”的组；弹道组/终端/后续圆化阶段在这里不空转。
+            var phase = (NavigationPhase)group.interplanetaryPhase;
+            NavigationChild child = NavigationExpectationCore.ChildFor(phase, group.torchPhase, group.HasActiveBurn);
+            if (!NavigationExpectationCore.IsTorchChild(child)) return;
 
             // 捕获烧结束 ⇒ 自动圆化（失败不影响"已捕获"这个既成事实）
             if (group.torchPhase == 2 && !group.HasActiveBurn)
@@ -530,9 +557,11 @@ namespace PioneerFramework
                     // 2026-11-20：捕获段结束 = 本导航**真实可观测的终点**。
                     // ⚠ 阶段 3/4 的"自动圆化"分支当前不可达（守卫 `torchPhase >= 3` 先返回，见登记）；
                     //    等那个缺陷修好后，完成点要挪到阶段 4（开始圆化），而不是这里。
+                    bool inTargetFrame = group.torchTargetBodyId != 0
+                        && group.CelestialBodyId == group.torchTargetBodyId;
                     bool bound = false;
                     var mgr2 = celestialRef.Get();
-                    if (mgr2 != null && group.torchTargetBodyId != 0 && group.CelestialBodyId == group.torchTargetBodyId)
+                    if (mgr2 != null && inTargetFrame)
                     {
                         var tb = mgr2.GetBodyById(group.torchTargetBodyId);
                         if (tb != null && tb.gravitationalParameter > 0.0)
@@ -542,14 +571,12 @@ namespace PioneerFramework
                             bound = InterplanetaryTransferCore.IsBound(tb.gravitationalParameter, rp.magnitude, rv.magnitude);
                         }
                     }
+                    bool goalMet = NavigationExpectationCore.GoalSatisfied(inTargetFrame, bound);
 
-                    Log.Message($"[火炬·完成] 捕获段结束：{(bound ? "束缚" : "未束缚（将飞掠）")}"
+                    Log.Message($"[火炬·完成] 捕获段结束：{(goalMet ? "束缚" : "未束缚（将飞掠）")}"
                         + $"｜当前帧 {group.CelestialBodyId}｜目标体 {group.torchTargetBodyId}｜SOI {group.torchSoi / 1e9:F4}e9 m");
-                    CompleteInterplanetaryTransfer(group, bound
-                            ? InterplanetaryOutcomeCompleted
-                            : InterplanetaryOutcomeCompletedWithWarning,
-                        bound ? "火炬：已捕获（束缚轨道）" : "火炬：捕获段结束但轨道未束缚",
-                        clearTorch: true);
+                    CompleteInterplanetaryTransfer(group, (int)NavigationExpectationCore.OutcomeForGoal(goalMet),
+                        goalMet ? "火炬：已捕获（束缚轨道）" : "火炬：捕获段结束但轨道未束缚");
                     return;
                 }
             }

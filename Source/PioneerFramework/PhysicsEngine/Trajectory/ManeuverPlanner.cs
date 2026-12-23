@@ -774,19 +774,9 @@ namespace PioneerFramework
                 vel = group.CurrentOrbit.velocitySystem.v;
             }
 
-            // 保存 OrbitKeeping 状态（ExitCircularOrbit 会清空白名单），确保执行时仍保持
-            bool hadOK = group.HasOrbitKeeping;
-            HashSet<int>? savedOK = group.orbitKeepingWhitelist != null
-                ? new HashSet<int>(group.orbitKeepingWhitelist) : null;
-
+            // ECC-3：圆轨退出改为显式 tick + 保留 OrbitKeeping（不再手工保存/恢复 whitelist）。
             if (group.IsCircularOrbit)
-                group.ExitCircularOrbit();
-
-            if (hadOK)
-            {
-                group.HasOrbitKeeping = true;
-                group.orbitKeepingWhitelist = savedOK;
-            }
+                group.ExitCircularOrbit(physicsTickNow, preserveOrbitKeeping: group.HasOrbitKeeping);
 
             // R/T/N 基向量用中心天体相对坐标（group.positionBody/Velocity 由 SpaceGameComp 每帧同步）
             DVector3 dV = OrbitMath.GetDeltaVSystem(group.positionBody, group.velocityBody, radialDV, tangentialDV, normalDV);

@@ -775,8 +775,7 @@ namespace PioneerFramework
             }
 
             // ── 本组原点移到领弹世界位（后续制导按领弹实际位置）──
-            if (group.IsCircularOrbit)
-                group.ExitCircularOrbit(); // 圆轨模式 CurrentOrbit 非权威：先退出（用真实位置拆组）
+            group.RequirePhysics("volley split"); // 解析档 CurrentOrbit 非权威：先同刻物化（用真实位置拆组）
             int leaderId = rec.entityId;
             if (!group.ContainsEntity(leaderId) && ids.Count > 0)
                 leaderId = ids[0];

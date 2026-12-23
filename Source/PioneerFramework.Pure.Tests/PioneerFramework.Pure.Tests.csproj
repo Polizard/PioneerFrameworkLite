@@ -115,6 +115,16 @@
     <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\AttitudeTorqueClosure.cs" Link="Pure\AttitudeTorqueClosure.cs" />
     <!-- P0-1 执行器精确分配纯核（2026-12-21）：轮方向余量/多轮、RCS 喷口贪心燃料、操纵面耦合 LSQ。 -->
     <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\ActuatorAllocationCore.cs" Link="Pure\ActuatorAllocationCore.cs" />
+    <!-- ECC-0 纯核心契约（2026-12-21）：结果/原因/上下文/覆盖/静态泛型内核入口；只 System、无 Verse。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\ExpectationCapabilityCore.cs" Link="Pure\ExpectationCapabilityCore.cs" />
+    <!-- ECC-2 解析悬浮纯内核（2026-12-21）：CanHover 同源许可 + m*g*dt/ve 需求/覆盖；只 System、无 Verse。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\HoverExpectationCore.cs" Link="Pure\HoverExpectationCore.cs" />
+    <!-- ECC-3 状态所有权权威表（2026-12-21）：落地 > 搬运 > 解析悬浮 > 圆轨 > 物理，与 ComputeGroupPhysics 顺序一致。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\PhysicsAuthorityCore.cs" Link="Pure\PhysicsAuthorityCore.cs" />
+    <!-- ECC-4 导航动态期望纯核心（2026-12-21）：G 验收、生成器 π、父作用域退出清理掩码；只 System。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\NavigationExpectationCore.cs" Link="Pure\NavigationExpectationCore.cs" />
+    <!-- ECC-5 期望/交付/残差与终端指标账本（2026-12-21）：纯记录、无分配、不改判定。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\ExpectationLedgerCore.cs" Link="Pure\ExpectationLedgerCore.cs" />
     <!-- B1 Group T2 解耦气动表（2026-12-20）：纯模型/BoxElement/快 atan2；链进来钉住网格与前后飞/侧滑/力矩。 -->
     <Compile Include="..\PioneerFramework\PhysicsEngine\Aero\GroupAeroTable.cs" Link="Pure\GroupAeroTable.cs" />
     <!-- PFView 地图浮雕（V-7，2026-10-02）：逐格分类 → 矩形盒体的纯逻辑（合并/降采样/确定性）——

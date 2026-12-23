@@ -7,15 +7,19 @@ namespace PioneerFramework
     ///
     /// ## 它是什么
     /// 把船**保持在一个固连系定点**（经纬度 + 高度）上：每步
-    /// `a_cmd = −g_local + Kp·(p_target − p) + Kd·(v_target − v)`（PD + 死区 + 上限），
+    /// `a_cmd = −g_local + Kp·(p_target − p)·s + Kd·(v_target − v)`（PD + 软死区残差 + 上限），
     /// 其中 `−g_local` 那项**抵消本地引力**（没有它，PD 只能把船按到地上）。
     /// 姿态由 [D10] 单列：**船体上轴 = 本地铅垂**（<see cref="UpAxisTarget"/>）——与既有的 SAS
     /// （"**主推轴**对准"）**不是同一根轴**，别塞进 `SasTargetKind`。
     ///
-    /// ## 为什么抖动是 dt² 量级（"悬浮是战斗时标的玩法"）
-    /// 指令加速度在一个物理步内是**常值**（零阶保持）⇒ 位置残差的稳态量级 ∝ `a·dt²`；
-    /// 正常时标 dt = 2 s ⇒ 十米级；战斗时标 dt = 1/30 s ⇒ 厘米级。
-    /// ⚠ 这条是**被台架量出来的**（`HoverBenchTests`），不是推演 —— 推演只给出量级，系数由增益定。
+    /// ## ECC-7：软死区残差反馈（2026-12-22）
+    /// 旧硬死区在 `|p_err| ≤ 5 m` 把位置项直接归零；零阶保持 + 边界切换会产生约 3.8 m（2 s）/
+    /// 2.8 m（1/30 s）的稳态极限环。现在位置残差不丢弃：
+    /// `s = clamp(|p_err| / deadZone, 0, 1)`，死区内按残差连续加权位置项；速度阻尼/上限不变。
+    /// 这是台架量出的控制律语义改变（`HoverBenchTests`），**不是**统一 Ecc.Resolve 内核；
+    /// 无分配、无新对象、无额外查询。
+    /// ECC-7c（2026-12-22）：软死区已消除硬切换，默认死区由 5 m 收紧到 1 m；2-D 默认前馈台架
+    /// 振幅 2.3403→1.1032 m、稳态平均 Δv 不变（15.69939 m/s）。
     ///
     /// ## 增益取值（占位，与 ρ₀/H 同一种处境）
     /// 临界阻尼取 `Kp = ω²`、`Kd = 2ω`：默认 `ω = 0.1 rad/s`（时间常数 τ = 10 s，不追着噪声跑）。
@@ -31,15 +35,33 @@ namespace PioneerFramework
         /// <summary>速度项增益 Kd（1/s）：默认 2ω（**临界阻尼**）。</summary>
         public const double DefaultKd = 0.2;
 
-        /// <summary>死区（m）：位置误差小于它 ⇒ 不产生位置项（只留阻尼项）—— 防"在零点附近抖"。</summary>
-        public const double DefaultDeadZoneMeters = 5.0;
+        /// <summary>
+        /// **软死区残差反馈**（ECC-7）：位置误差模 e 在死区内不再被丢弃，而是按归一化残差
+        /// `s = clamp(e / deadZone, 0, 1)` 连续加权位置项；e ≥ deadZone 时 s=1（旧行为）。
+        /// deadZone ≤ 0 ⇒ s=1（不设死区）；e 与 deadZone 比较用平方，只有真正落入死区才开方。
+        /// </summary>
+        public static double SoftDeadZoneScale(double positionErrorMagnitude, double deadZoneMeters)
+        {
+            if (deadZoneMeters <= 0.0) return 1.0;
+            if (positionErrorMagnitude <= 0.0) return 0.0;
+            return positionErrorMagnitude >= deadZoneMeters
+                ? 1.0
+                : positionErrorMagnitude / deadZoneMeters;
+        }
+
+        /// <summary>
+        /// 死区（m）：软死区的归一化尺度上限；不再把位置项直接归零。
+        /// ECC-7c：硬切换极限环消除后由 5 m 收紧到 1 m（软死区仍连续；台架 Δv 不变）。
+        /// </summary>
+        public const double DefaultDeadZoneMeters = 1.0;
 
         /// <summary>指令加速度上限（m/s²）：安全阀，防增益/误差发疯时把船甩出去（≈2.5 g）。</summary>
         public const double DefaultMaxAccelMps2 = 20.0;
 
         /// <summary>
-        /// **PD 项**（不含引力抵消）：`Kp·posErr + Kd·velErr`，其中位置项在**死区内归零**
-        /// （按误差**模**判死区，不逐轴 —— 逐轴会让每一轴独立抖）。
+        /// **PD 项**（不含引力抵消）：`Kp·posErr + Kd·velErr`；位置项用软死区残差反馈
+        /// `Kp·posErr·SoftDeadZoneScale(|posErr|, deadZone)`（模判定，不逐轴）。
+        /// ECC-7b：截断用平方模判定，典型未饱和路径不再为上限多开一次方。
         /// 结果按 <paramref name="maxAccelMps2"/> 截断模长（>0 才截）。
         /// </summary>
         public static DVector3 PidAccel(DVector3 posErrSystem, DVector3 velErrSystem,
@@ -47,13 +69,29 @@ namespace PioneerFramework
             double deadZoneMeters = DefaultDeadZoneMeters, double maxAccelMps2 = DefaultMaxAccelMps2)
         {
             DVector3 a = DVector3.zero;
-            if (posErrSystem.sqrMagnitude > deadZoneMeters * deadZoneMeters)
-                a += posErrSystem * kp;
+            double errSq = posErrSystem.sqrMagnitude;
+            double dzSq = deadZoneMeters * deadZoneMeters;
+            if (deadZoneMeters <= 0.0 || errSq >= dzSq)
+            {
+                a += posErrSystem * kp;                  // 旧路径：e ≥ deadZone（含 deadZone≤0）
+            }
+            else if (errSq > 0.0)
+            {
+                // 已确认 0 < e < deadZone；直接归一化，免得再过 SoftDeadZoneScale 的分支。
+                a += posErrSystem * (kp * (Math.Sqrt(errSq) / deadZoneMeters));
+            }
             a += velErrSystem * kd;
 
-            double mag = a.magnitude;
-            if (maxAccelMps2 > 0.0 && mag > maxAccelMps2)
-                a = a * (maxAccelMps2 / mag);
+            // ECC-7b：通常不超上限，先比较平方模长，避免每次调用都白开一次方。
+            if (maxAccelMps2 > 0.0)
+            {
+                double aSq = a.sqrMagnitude;
+                if (aSq > maxAccelMps2 * maxAccelMps2)
+                {
+                    double mag = Math.Sqrt(aSq);
+                    a = a * (maxAccelMps2 / mag);
+                }
+            }
             return a;
         }
 

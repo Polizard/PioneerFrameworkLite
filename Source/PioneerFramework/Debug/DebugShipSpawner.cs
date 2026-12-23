@@ -2150,6 +2150,8 @@ namespace PioneerFramework
             // P0-1 力矩闭环一键验收（2026-12-20）：同一每步钩子；空闲第一行返回。
             AttitudeTorqueAcceptanceRunner.Tick();
             AircraftAcceptanceRunner.Tick();
+            // G4 配置矩阵探针（2026-12-23）：Debug-only 遥测，空闲第一行返回。
+            AircraftFreeFlightProbeRunner.Tick();
             // G-03：起飞上升段监视与一键验收（空闲第一行返回；不新增后端调用点）。
             TakeoffAscentMonitor.Tick();
             TakeoffAscentAcceptanceRunner.Tick();

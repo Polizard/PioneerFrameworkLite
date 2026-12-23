@@ -2418,10 +2418,8 @@ namespace PioneerFramework.Combat
 
         private void ApplyTunneledStop(SpaceEntityGroup b, DVector3 stopPos, int aGroupId)
         {
-            // 圆轨组的位置是解析的（GetCircularPositionAtTick），改 CurrentOrbit.position 无效；
-            // 必须退出圆轨后停位才能生效（否则 tunneling 对圆轨目标无效，快速船照样穿过）
-            if (b.IsCircularOrbit)
-                b.ExitCircularOrbit();
+            // 圆轨/搬运/悬停/落地解析档的位置会在下一步重写；先交还物理权威，停位才能生效。
+            b.RequirePhysics("collision tunneled stop");
             b.CurrentOrbit.positionSystem = (SystemVec3)stopPos;
             b.OrbitDirty = true;
             shipPrevPositions[b.GroupId] = stopPos;
@@ -2627,8 +2625,7 @@ namespace PioneerFramework.Combat
         /// </summary>
         private void ApplyGroupVelocity(SpaceEntityGroup group, DVector3 newVel)
         {
-            if (group.IsCircularOrbit)
-                group.ExitCircularOrbit();
+            group.RequirePhysics("collision velocity");
             DVector3 delta = newVel - group.CurrentOrbit.velocitySystem.v;
             if (delta.sqrMagnitude <= 0.0) return;
             group.pendingImpulse += delta;
@@ -2970,8 +2967,8 @@ namespace PioneerFramework.Combat
         private void SeparatePositions(SpaceEntityGroup a, SpaceEntityGroup b, DVector3 n, double depth)
         {
             if (PerfProbe.Enabled) PerfProbe.NoteContact(); // 探针：接触解算唯一收口（验收器碰撞阶段判据）
-            if (a.IsCircularOrbit) a.ExitCircularOrbit();
-            if (b.IsCircularOrbit) b.ExitCircularOrbit();
+            a.RequirePhysics("collision separation");
+            b.RequirePhysics("collision separation");
 
             // 碰5：质量反比分离（轻的多走、重的少走；总质量退化时各半）
             double ma = GetGroupMass(a);
