@@ -37,6 +37,10 @@ namespace PioneerFramework.Celestial
                 postfix: new HarmonyMethod(typeof(CelestialPlanetEnvironmentHooks), nameof(LightSource)));
             harmony.Patch(AccessTools.Method(typeof(JobGiver_SeekSafeTemperature), nameof(JobGiver_SeekSafeTemperature.TryGetAllowedCellInRegion)),
                 postfix: new HarmonyMethod(typeof(CelestialPlanetEnvironmentHooks), nameof(SafeTemperatureDestination)));
+            // W6-D1：离球面瓦片（环/壳追加到宿主层的瓦片）的 LongLatOf 统一走方向投影，避免 NaN/越界；
+            // 宿主球面瓦片的结果不改。
+            harmony.Patch(AccessTools.Method(typeof(PlanetLayer), nameof(PlanetLayer.LongLatOf), new[] { typeof(int) }),
+                postfix: new HarmonyMethod(typeof(CelestialTileCoordinates), nameof(CelestialTileCoordinates.LongLatOf_Postfix)));
             installed = true;
         }
         internal static double DisplayTime => timeScaleRef.Get()?.GetDisplayTicksAbs() ?? Find.TickManager?.TicksAbs ?? 0;
@@ -69,7 +73,7 @@ namespace PioneerFramework.Celestial
         private static bool SampleNow(PlanetTile tile, PlanetLayer layer, double displayTime, out CelestialSurfaceEnvironmentSample sample)
         {
             sample = null!;
-            var coords = Find.WorldGrid.LongLatOf(tile);
+            var coords = CelestialTileCoordinates.LongLat(tile);
             return CelestialEnvironmentBridge.TrySample(layer, new(displayTime, coords.x, coords.y,
                 Find.WorldGrid[tile].elevation, Find.WorldGrid[tile].PrimaryBiome?.defName), out sample);
         }

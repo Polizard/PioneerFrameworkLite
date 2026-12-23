@@ -122,7 +122,7 @@ namespace PioneerFramework
                 return false;
             }
 
-            Vector2 naturalLongLat = Find.WorldGrid.LongLatOf(map.Tile);
+            Vector2 naturalLongLat = Celestial.CelestialTileCoordinates.LongLat(map.Tile);
             if (Celestial.CelestialEnvironmentBridge.TryEvaluate(map.Tile.Layer,
                 new(GetCelestialDisplayTicksAbs(), naturalLongLat.x, naturalLongLat.y, map.Biome.defName), out var natural))
             {
@@ -133,7 +133,7 @@ namespace PioneerFramework
             // 用 Map 所在 tile 的天体自转周期，而非当前查看的星球
             float dayLength = CelestialBodyLayerManager.GetDayLengthForMap(map);
             long celestialTicks = GetCelestialScaledTicksAbs(dayLength);
-            Vector2 longLat = Find.WorldGrid.LongLatOf(map.Tile);
+            Vector2 longLat = Celestial.CelestialTileCoordinates.LongLat(map.Tile);
 
             // 绕过 GenDate：等价于 GenDate.DayPercent / GenDate.DayOfYear
             // DayPercent = PositiveMod(adjustedTicks, 60000) / 60000f (fractional part of days)
@@ -168,7 +168,7 @@ namespace PioneerFramework
                 return false;
             }
 
-            Vector2 naturalLongLat = Find.WorldGrid.LongLatOf(map.Tile);
+            Vector2 naturalLongLat = Celestial.CelestialTileCoordinates.LongLat(map.Tile);
             if (Celestial.CelestialEnvironmentBridge.TryEvaluate(map.Tile.Layer,
                 new(GetCelestialDisplayTicksAbs(), naturalLongLat.x, naturalLongLat.y, map.Biome.defName), out var natural))
             {
@@ -183,7 +183,7 @@ namespace PioneerFramework
             long displayTicksAbs = GetCelestialScaledTicksAbs(dayLength);
 
             long celestialTicks = (long)(displayTicksAbs * (60000.0 / dayLength));
-            Vector2 longLat = Find.WorldGrid.LongLatOf(map.Tile);
+            Vector2 longLat = Celestial.CelestialTileCoordinates.LongLat(map.Tile);
             double adjustedTicks = (double)celestialTicks + (double)(longLat.x / 360f * 60000f);
 
             __result = (float)(((adjustedTicks / 60000.0 % 1.0) + 1.0) % 1.0);
