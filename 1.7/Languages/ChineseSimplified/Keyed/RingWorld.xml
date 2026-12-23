@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：8eed918 -->
+
 <LanguageData>
   <!-- W5（2026-12-22）：旧星环调试/提示键已随旧路径归档；新路径 rms.tilegen.ring 仍用这一条殖民地命名键（RingParameters.DefaultColonyNameKey / RMS_RingWorld.xml）。 -->
   <PF_RingColonyName>{0} 殖民地 {1}</PF_RingColonyName>

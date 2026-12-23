@@ -1,3 +1,4 @@
+// [RMS-ADD 2026-12-23] 原因：我们加进 PFL 的新增文件，被 PFL 现有接线/内部类型引用或编译目标依赖，无法整体取出，暂留并打记号；上游基线 bbb8816；添加提交：81cd76b
 using System;
 using System.Collections.Generic;
 
