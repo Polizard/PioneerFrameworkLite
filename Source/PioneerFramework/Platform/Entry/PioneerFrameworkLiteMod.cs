@@ -28,6 +28,27 @@ namespace PioneerFramework
 
         /// <summary>世界地图上所有编队的雷达扫描特效显示开关；跨局保留，默认显示。</summary>
         public bool showWorldRadarScanEffect = true;
+
+        /// <summary>
+        /// **巨构靠近虚化的两个距离**（世界单位）。用户 2026-11-28 定：这类参数**统一在这里调**，
+        /// 不允许某个巨构/某个绘制层自己声明。
+        /// 语义：相机到材质的距离 ≤ <see cref="fadeNear"/> ⇒ 完全消失；≥ <see cref="fadeFar"/> ⇒ 完全不透明；
+        /// 中间按 stipple 渐隐（见 <see cref="Megastructures.ProximityFade"/>）。
+        /// 默认 25 / 75，与 2026-11 之前写死在世界层里的值一致（改参数前画面不变）。
+        /// </summary>
+        public float fadeNear = 25f;
+        public float fadeFar = 75f;
+
+        /// <summary>
+        /// **报错敏感度**（用户 2026-11-28 定，见 `文档\巨构_格数据体_声明schema草案.txt` §10）：
+        /// 0 = 宽松（只报契约违反 ERROR/FATAL）/ 1 = 严格（连"本该被兜底"的提示也报，默认）。
+        /// **它只决定报不报，不改变问题的严重性**——严重性由报错方按事实判定（Warn/Error/Fatal）。
+        /// 存 int 而不是 enum：`Scribe_Values` 对 enum 的支持依赖版本，int 最稳。
+        /// </summary>
+        public int diagStrictness = 1;
+
+        /// <summary>报错时是否暂停游戏（开发期开、发布默认关）。</summary>
+        public bool pauseOnDataError;
         internal bool lockWorldPlanetView;
 
         /// <summary>
@@ -42,12 +63,38 @@ namespace PioneerFramework
         /// </summary>
         private bool legacyThirdPersonOnFocus = true;
 
+        /// <summary>把虚化距离夹到合法区间（near ≥ 1、far 至少比 near 大 1；两个都读档/滑条后都要过一遍）。</summary>
+        public void ClampFade()
+        {
+            if (fadeNear < 1f)
+            {
+                fadeNear = 1f;
+            }
+            if (fadeFar < fadeNear + 1f)
+            {
+                fadeFar = fadeNear + 1f;
+            }
+        }
+
         public override void ExposeData()
         {
             Scribe_Values.Look(ref replaceWorldSky, "replaceWorldSky", true);
             Scribe_Values.Look(ref spaceAiRandomEncounters, "spaceAiRandomEncounters");
             Scribe_Values.Look(ref kerbinMagicWheel, "kerbinMagicWheel", false);
             Scribe_Values.Look(ref showWorldRadarScanEffect, "showWorldRadarScanEffect", true);
+            Scribe_Values.Look(ref fadeNear, "pfFadeNear", 25f);
+            Scribe_Values.Look(ref fadeFar, "pfFadeFar", 75f);
+            Scribe_Values.Look(ref diagStrictness, "diagStrictness", 1);
+            Scribe_Values.Look(ref pauseOnDataError, "pauseOnDataError", false);
+            if (diagStrictness < 0)
+            {
+                diagStrictness = 0;
+            }
+            if (diagStrictness > 1)
+            {
+                diagStrictness = 1;
+            }
+            ClampFade();
             Scribe_Values.Look(ref lockWorldPlanetView, "lockWorldPlanetView");
 
             // 降级兼容：旧键只表达「是否仍默认第三人称」（船体/速度正向都算 true）。
@@ -78,6 +125,12 @@ namespace PioneerFramework
         public PioneerFrameworkLiteMod(ModContentPack content) : base(content)
         {
             Settings = GetSettings<PioneerFrameworkLiteSettings>();
+
+            // 2026-11-28 S3：环境量注册表 = 自由接口（变量名由表达式数据体自己声明，框架无白名单）。
+            // 内置真实来源只有两个（world.seed/world.tick、def.<name>.<field>）；几何 face.* 等由 RMS 用时注册。
+            Megastructures.EnvProviderWiring.EnsureRegistered();
+            Megastructures.EnvironmentValues.ReportOnce();
+
             Celestial.CelestialFrameworkStartup.Initialize();
 
             // 2026-10-22 部件功能化 §7：**启动期自检**。
@@ -137,6 +190,41 @@ namespace PioneerFramework
                 Find.WindowStack.Add(new FloatMenu(options));
             }
             listing.Label("PFV_SettingsStellarTip".Translate());
+            // 2026-11-28：巨构靠近虚化距离（全局唯一来源，巨构自己不许声明）
+            listing.Gap(18f);
+            listing.Label("巨构靠近虚化");
+            Rect nearRect = listing.GetRect(26f);
+            nearRect.width -= 60f;
+            Settings.fadeNear = Widgets.HorizontalSlider(nearRect, Settings.fadeNear, 1f, 200f, false,
+                                                         null, null, null, 1f);
+            Widgets.Label(new Rect(nearRect.xMax + 6f, nearRect.y, 56f, 26f), "近 " + Settings.fadeNear.ToString("F0"));
+            Rect farRect = listing.GetRect(26f);
+            farRect.width -= 60f;
+            Settings.fadeFar = Widgets.HorizontalSlider(farRect, Settings.fadeFar, 5f, 400f, false,
+                                                        null, null, null, 1f);
+            Widgets.Label(new Rect(farRect.xMax + 6f, farRect.y, 56f, 26f), "远 " + Settings.fadeFar.ToString("F0"));
+            Settings.ClampFade();
+
+            // 2026-11-28：报错敏感度（只决定报不报）+ 错误时暂停
+            listing.Gap(18f);
+            listing.Label("报错敏感度");
+            string[] strictNames = { "宽松", "严格" };
+            int strict = Settings.diagStrictness;
+            if (strict < 0 || strict > 1)
+            {
+                strict = 1;
+            }
+            if (Widgets.ButtonText(listing.GetRect(30f), "敏感度：" + strictNames[strict]))
+            {
+                var options = new System.Collections.Generic.List<FloatMenuOption>();
+                for (int i = 0; i < strictNames.Length; i++)
+                {
+                    int captured = i;
+                    options.Add(new FloatMenuOption(strictNames[i], () => Settings.diagStrictness = captured));
+                }
+                Find.WindowStack.Add(new FloatMenu(options));
+            }
+            listing.CheckboxLabeled("报错时暂停游戏", ref Settings.pauseOnDataError);
             DrawPilotSettings(listing);
             pilotSettingsHeight = listing.CurHeight + 12f;
             listing.End();

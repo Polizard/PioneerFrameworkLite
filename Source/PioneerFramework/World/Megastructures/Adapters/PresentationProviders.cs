@@ -17,6 +17,8 @@ namespace PioneerFramework.Megastructures
         private double presentationTick=double.NaN;private long presentationRevision=-1;
         private IReadOnlyList<StructurePresentation> presentationCache=Array.Empty<StructurePresentation>();
         public void RegisterPresentationProvider(IMegastructurePresentationProvider provider){presentationProviders.Add(provider);presentationTick=double.NaN;}
+        /// <summary>provider 内容变了（注册/注销组）时调用：让缓存失效，暂停中也能立刻看到变化。</summary>
+        public void InvalidatePresentations(){presentationTick=double.NaN;}
         public IReadOnlyList<StructurePresentation> Presentations(double physicsTick)
         {
             EnsureInitialized();long revision=runtime.LiveInstances.Sum(i=>i.Revision)+runtime.LiveInstances.Count();
