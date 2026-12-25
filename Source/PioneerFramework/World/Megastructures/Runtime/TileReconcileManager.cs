@@ -39,7 +39,7 @@ namespace PioneerFramework.Megastructures
         /// <summary>W5：旧环生成器已归档；只保留与领域无关的剥离实验生成器注册。</summary>
         partial void RegisterBuiltinTileGenerators()
         {
-            tileGenerators!.Register(new TestTileDomain.TestTileGenerator()); // 剥离实验：删这一行即撤销
+            NodeTileCore.RegisterBuiltinGenerators?.Invoke(tileGenerators!);
         }
         /// <summary>
         /// 装配（后处理）：**结构被调用时**把该实例声明的瓦片变成真实实例。
@@ -52,10 +52,27 @@ namespace PioneerFramework.Megastructures
             {
                 return new NodeTileReconcileReport(0, 0, 0, 0, 0, 0);
             }
+            bool hasTiles = false;
+            if (snapshot.Nodes != null)
+            {
+                for (int n = 0; n < snapshot.Nodes.Count; n++)
+                {
+                    NodeState node = snapshot.Nodes[n];
+                    if (node != null && node.Tiles != null && node.Tiles.Count > 0)
+                    {
+                        hasTiles = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasTiles)
+            {
+                return new NodeTileReconcileReport(0, 0, 0, 0, 0, 0);
+            }
             // 装配收据：生成器回传"解析后的绝对参数"，装配记录写回**数据体**（唯一真相）。
             // 不能只把声明的模板 payload 拷过去——模板里是表达式，解析后的才是真相。
             var receipts = new System.Collections.Generic.Dictionary<NodeTileDeclaration, TileGeneratorReceipt>();
-            NodeTileReconcileReport report = NodeTileReconciler.Reconcile(Tiles, new[] { snapshot },
+            NodeTileReconcileReport report = NodeTileCore.Reconcile(Tiles, new[] { snapshot },
                 Faction.OfPlayer != null ? Faction.OfPlayer.loadID : -1,
                 message => Log.Warning("[PFL Megastructures/Tiles] " + message),
                 (declaration, receipt) => receipts[declaration] = receipt);
@@ -76,7 +93,7 @@ namespace PioneerFramework.Megastructures
                         if (receipts.TryGetValue(declaration, out TileGeneratorReceipt receipt))
                         {
                             declaration.InstanceId = string.IsNullOrEmpty(receipt.InstanceId)
-                                ? NodeTileReconciler.InstanceIdFor(instanceId, node.Id, declaration.Id)
+                                ? NodeTileCore.InstanceIdFor(instanceId, node.Id, declaration.Id)
                                 : receipt.InstanceId;
                             declaration.ResolvedPayload = string.IsNullOrEmpty(receipt.ResolvedPayload)
                                 ? declaration.Payload
@@ -202,19 +219,19 @@ namespace PioneerFramework.Megastructures
                             continue;
                         }
                         total++;
-                        string tileId = NodeTileReconciler.InstanceIdFor(snapshot.Id, node.Id, declaration.Id);
-                        FrameworkResult check = NodeTileReconciler.Compare(manager.Tiles, snapshot, node,
+                        string tileId = NodeTileCore.InstanceIdFor(snapshot.Id, node.Id, declaration.Id);
+                        FrameworkResult check = NodeTileCore.Compare(manager.Tiles, snapshot, node,
                                                                           declaration, actor);
                         if (check.Success)
                         {
                             same++;
                         }
-                        else if (check.Code == NodeTileReconciler.InstanceMismatch)
+                        else if (check.Code == NodeTileCore.InstanceMismatch)
                         {
                             different++;
                             Log.Warning("[PFL Tiles/Data] 不一致（数据体为准）：" + tileId + " → " + check.Detail);
                         }
-                        else if (check.Code == NodeTileReconciler.InstanceMissing)
+                        else if (check.Code == NodeTileCore.InstanceMissing)
                         {
                             absent++;
                             Log.Message("[PFL Tiles/Data] 未装配：" + tileId);
@@ -270,23 +287,23 @@ namespace PioneerFramework.Megastructures
                         {
                             continue;
                         }
-                        string tileId = NodeTileReconciler.InstanceIdFor(snapshot.Id, node.Id, declaration.Id);
-                        FrameworkResult check = NodeTileReconciler.Compare(manager.Tiles, snapshot, node,
+                        string tileId = NodeTileCore.InstanceIdFor(snapshot.Id, node.Id, declaration.Id);
+                        FrameworkResult check = NodeTileCore.Compare(manager.Tiles, snapshot, node,
                                                                           declaration, actor);
                         if (check.Success)
                         {
                             same++;
                             continue;
                         }
-                        if (check.Code != NodeTileReconciler.InstanceMismatch
-                            && check.Code != NodeTileReconciler.InstanceMissing)
+                        if (check.Code != NodeTileCore.InstanceMismatch
+                            && check.Code != NodeTileCore.InstanceMissing)
                         {
                             failed++;
                             Log.Warning("[PFL Tiles/Data] 重建前核对失败：" + tileId + " → " + check.Code + ":"
                                         + check.Detail);
                             continue;
                         }
-                        FrameworkResult result = NodeTileReconciler.Rebuild(manager.Tiles, snapshot, node,
+                        FrameworkResult result = NodeTileCore.Rebuild(manager.Tiles, snapshot, node,
                                                                            declaration, actor,
                                                                            out TileGeneratorReceipt receipt);
                         if (result.Success)

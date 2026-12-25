@@ -244,7 +244,7 @@ namespace PioneerFramework.Megastructures
     /// </summary>
     public interface ITileInstanceComparer
     {
-        /// <summary>一致 → Ok；不一致 → Reject(<see cref="NodeTileReconciler.InstanceMismatch"/>, 差异描述)。</summary>
+        /// <summary>一致 → Ok；不一致 → Reject(<see cref="NodeTileCore.InstanceMismatch"/>, 差异描述)。</summary>
         FrameworkResult Compare(NodeTileDeclaration declaration, NodeTileContext context);
     }
 
@@ -254,9 +254,9 @@ namespace PioneerFramework.Megastructures
         public static TileInstanceComparison Same => new TileInstanceComparison(true, "", "");
 
         public static TileInstanceComparison Different(string detail)
-            => new TileInstanceComparison(false, NodeTileReconciler.InstanceMismatch, detail);
+            => new TileInstanceComparison(false, NodeTileCore.InstanceMismatch, detail);
 
         public static TileInstanceComparison Unavailable(string detail)
-            => new TileInstanceComparison(false, NodeTileReconciler.InstanceMissing, detail);
+            => new TileInstanceComparison(false, NodeTileCore.InstanceMissing, detail);
     }
 }
