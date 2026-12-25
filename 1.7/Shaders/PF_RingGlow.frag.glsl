@@ -1,4 +1,5 @@
 #version 450
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：3172475
 
 // PF_RingGlow.frag.glsl — 环世界「电影感」加性辉光：片元阶段（IMPL §2.3 modes 0/1/2，2026-10-17，recon-render/task-5）。
 //

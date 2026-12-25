@@ -1,3 +1,4 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：8eed918
 using System;
 using System.Reflection;
 using LudeonTK;
@@ -559,13 +560,7 @@ namespace PioneerFramework
             AddAction("打印 PlanetLayer 状态", "75 场景 · PlanetLayer", 70,
                 RuntimePlanetLayerDebugActions.PrintLayers, null);
 
-            AddAction("PF_RingCreateSmall".Translate(), "76 场景 · 环世界", 100, RingWorld.RingWorldDebugActions.CreateSmall, null);
-            AddAction("PF_RingCreateLarge".Translate(), "76 场景 · 环世界", 95, RingWorld.RingWorldDebugActions.CreateLarge, null);
-            AddAction("PF_RingView".Translate(), "76 场景 · 环世界", 90, RingWorld.RingWorldDebugActions.View, null);
-            AddAction("PF_RingFocus".Translate(), "76 场景 · 环世界", 85, RingWorld.RingWorldDebugActions.FocusSelected, null);
-            AddAction("PF_RingEnterMap".Translate(), "76 场景 · 环世界", 80, RingWorld.RingWorldDebugActions.EnterSelectedMap, null);
-            AddAction("PF_RingValidate".Translate(), "76 场景 · 环世界", 75, RingWorld.RingWorldDebugActions.Validate, null);
-            AddAction("PF_RingRemove".Translate(), "76 场景 · 环世界", 70, RingWorld.RingWorldDebugActions.Remove, null);
+            // W5（2026-12-22）：旧星环专属层的 7 个调试动作已随 RingWorld 归档；新路径入口在 RMS 调试动作（去层星环·…）。
             AddAction("PF_Mega_DebugOpen".Translate(), "78 场景 · 通用巨构", 100, delegate
             {
                 var tab=DefDatabase<MainButtonDef>.GetNamedSilentFail("PF_Megastructures");

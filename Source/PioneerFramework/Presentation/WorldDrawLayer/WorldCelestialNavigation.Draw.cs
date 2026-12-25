@@ -1,3 +1,4 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：6bea6f7
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -108,8 +109,14 @@ internal sealed partial class WorldCelestialNavigation
         bool gas = profile?.Appearance?.Style == CelestialSurfaceStyle.GasBands;
         var shader = gas ? Shader.Find("PF_PlanetBands") : Shader.Find("PFLit");
         var material = new Material(shader ?? ShaderDatabase.WorldOverlayCutout) { color = member.Color };
-        material.mainTexture = (profile?.TexturePath is { } path ? ContentFinder<Texture2D>.Get(path, false) : null)
-            ?? BaseContent.WhiteTex;
+        Texture2D? texture = profile?.TexturePath is { } path ? ContentFinder<Texture2D>.Get(path, false) : null;
+        // 未加载/无数据区的退化填充：只有当没有显式贴图时用 Ocean；有 TexturePath 的保持原配置。
+        if (texture == null && profile?.TexturePath == null)
+        {
+            texture = DefDatabase<BiomeDef>.GetNamedSilentFail("Ocean")?.DrawMaterial?.mainTexture as Texture2D;
+            if (texture != null) material.color = Color.white;
+        }
+        material.mainTexture = texture ?? BaseContent.WhiteTex;
         material.SetVector("_SunColor", Vector4.one);
         if (gas)
         {

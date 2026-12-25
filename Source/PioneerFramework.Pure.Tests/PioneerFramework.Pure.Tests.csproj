@@ -1,3 +1,4 @@
+<!-- [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：52d4137 -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -46,7 +47,8 @@
     <Compile Include="..\PioneerFramework\PhysicsEngine\Math\InertiaTensor.cs" Link="Pure\InertiaTensor.cs" />
     <Compile Include="..\PioneerFramework\Gameplay\SpaceAI\Core\*.cs" Link="SpaceAI\%(Filename)%(Extension)" />
     <Compile Include="..\PioneerFramework\World\RingWorld\Core\*.cs" Link="RingWorld\%(Filename)%(Extension)" />
-    <Compile Include="..\PioneerFramework\World\Megastructures\Core\**\*.cs" Link="Megastructures\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\PioneerFramework\World\Megastructures\Core\**\*.cs" Link="Megastructures\%(RecursiveDir)%(Filename)%(Extension)"
+             Exclude="..\PioneerFramework\World\Megastructures\Core\Tiles\NodeTileCore.cs" />
     <Compile Include="..\PioneerFramework\Gameplay\Launch\LaunchTransitPath.cs" Link="Pure\LaunchTransitPath.cs" />
     <Compile Include="..\PioneerFramework\Gameplay\Landing\LandingTransitPath.cs" Link="Pure\LandingTransitPath.cs" />
     <!-- 2026-12-08：P0-1 找落点纯核（BFS 环 / 环内 tileId 升序 / 谓词）——只 System，无 Verse。 -->

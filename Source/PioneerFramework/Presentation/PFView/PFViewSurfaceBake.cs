@@ -540,11 +540,19 @@ namespace PioneerFramework
                 }
                 if (tex == null)
                 {
-                    var bg = layer.Def?.backgroundBiome;
+                    Texture2D? oceanTex = null;
+                    try { oceanTex = DefDatabase<BiomeDef>.GetNamedSilentFail("Ocean")?.DrawMaterial?.mainTexture as Texture2D; } catch { }
+                    if (oceanTex != null)
+                    {
+                        tex = oceanTex;
+                        label = $"Ocean 海洋填充贴图（退化方案；贴图 {oceanTex.name}）";
+                    }
+                    else { var bg = layer.Def?.backgroundBiome;
                     tex = bg?.DrawMaterial?.mainTexture as Texture2D;
                     label = $"背景 biome（贴图 {(tex != null ? tex.name : "?")}）";
                     if (bg != null && waterTiles > 0)
                         label += $"〔该层有 {waterTiles} 个水格，但没有够格的水 biome ⇒ 退回背景口径〕";
+                    }
                 }
             }
             catch (Exception ex)
