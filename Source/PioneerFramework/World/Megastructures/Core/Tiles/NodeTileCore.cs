@@ -20,13 +20,15 @@ namespace PioneerFramework.Megastructures
         FrameworkResult Rebuild(StructureTileGeneratorRegistry registry, StructureState instance,
                                 NodeState node, NodeTileDeclaration declaration, int actorFactionId,
                                 out TileGeneratorReceipt receipt);
+        NodeTileReconcileReport AssembleTiles(MegastructureManager manager, string instanceId);
+        void ReconcileTilesOnLoad(MegastructureManager manager);
     }
 
     public static class NodeTileCore
     {
-        public const string DeclarationsMissing = "TilesDeclarationMissing";
-        public const string InstanceMismatch = "TileInstanceMismatch";
-        public const string InstanceMissing = "TileInstanceMissing";
+        public const string DeclarationsMissing = NodeTileReconcileCodes.DeclarationsMissing;
+        public const string InstanceMismatch = NodeTileReconcileCodes.InstanceMismatch;
+        public const string InstanceMissing = NodeTileReconcileCodes.InstanceMissing;
 
         public static INodeTileCore? Impl;
         /// <summary>PFL 管理器初始化内置生成器时调用；RMS 可在此注册测试域生成器。</summary>
@@ -53,5 +55,11 @@ namespace PioneerFramework.Megastructures
                                               NodeState node, NodeTileDeclaration declaration, int actorFactionId,
                                               out TileGeneratorReceipt receipt)
             => Require().Rebuild(registry, instance, node, declaration, actorFactionId, out receipt);
+
+        public static NodeTileReconcileReport AssembleTiles(MegastructureManager manager, string instanceId)
+            => Require().AssembleTiles(manager, instanceId);
+
+        public static void ReconcileTilesOnLoad(MegastructureManager manager)
+            => Require().ReconcileTilesOnLoad(manager);
     }
 }
