@@ -77,8 +77,13 @@ namespace PioneerFramework.Megastructures
             foreach(var capability in state.Capabilities)capability.LastTick=CurrentTick;
             foreach(var template in definition.Nodes)
             {
-                var node=new NodeState {Id=template.Id,Access=MegastructureCodec.Clone(template.Access),Spatial=MegastructureCodec.Clone(request.SpatialOverrides.TryGetValue(template.Id,out var binding)?binding:template.Spatial),Capabilities=MegastructureCodec.Clone(template.Capabilities)};
+                var node=new NodeState {Id=template.Id,Access=MegastructureCodec.Clone(template.Access),Spatial=MegastructureCodec.Clone(request.SpatialOverrides.TryGetValue(template.Id,out var binding)?binding:template.Spatial),Capabilities=MegastructureCodec.Clone(template.Capabilities),Tiles=MegastructureCodec.Clone(template.Tiles),Basic=MegastructureCodec.Clone(template.Basic)};
                 if(node.Spatial.Mode==SpatialMode.NodeRelative&&string.IsNullOrEmpty(node.Spatial.Parent.InstanceId))node.Spatial.Parent=new(request.InstanceId,node.Spatial.Parent.NodeId);
+                // 瓦片锚实例校验（2026-11-29）：模板是瓦片锚 ⇒ 实例必须给瓦片；模板不是 ⇒ 实例不许自己变瓦片锚。
+                {
+                    string anchorError;
+                    if(!TileAnchorRules.ValidateInstanceBinding(template.Spatial.Mode,node.Spatial,out anchorError))return FrameworkResult.Reject(anchorError,template.Id);
+                }
                 foreach(var capability in node.Capabilities)capability.LastTick=CurrentTick;
                 state.Nodes.Add(node);
             }
@@ -129,7 +134,7 @@ namespace PioneerFramework.Megastructures
                 case StructureCommandKind.Maneuver:break;
                 case StructureCommandKind.AddNode:
                     if(command.NodeTemplate==null||!FrameworkValidation.StableId(command.NodeTemplate.Id)||state.Nodes.Any(n=>n.Id==command.NodeTemplate.Id)||command.NodeTemplate.Capabilities.Any(c=>!FrameworkValidation.StableId(c.Id)))return FrameworkResult.Reject("InvalidNode");
-                    var template=command.NodeTemplate;var newNode=new NodeState {Id=template.Id,Access=MegastructureCodec.Clone(template.Access),Spatial=MegastructureCodec.Clone(template.Spatial),Capabilities=MegastructureCodec.Clone(template.Capabilities)};
+                    var template=command.NodeTemplate;var newNode=new NodeState {Id=template.Id,Access=MegastructureCodec.Clone(template.Access),Spatial=MegastructureCodec.Clone(template.Spatial),Capabilities=MegastructureCodec.Clone(template.Capabilities),Tiles=MegastructureCodec.Clone(template.Tiles),Basic=MegastructureCodec.Clone(template.Basic)};
                     if(newNode.Spatial.Mode==SpatialMode.NodeRelative&&string.IsNullOrEmpty(newNode.Spatial.Parent.InstanceId))newNode.Spatial.Parent=new(state.Id,newNode.Spatial.Parent.NodeId);
                     foreach(var capability in newNode.Capabilities)capability.LastTick=CurrentTick;state.Nodes.Add(newNode);break;
                 case StructureCommandKind.RemoveNode:
@@ -153,6 +158,22 @@ namespace PioneerFramework.Megastructures
                     if(replacement==null||command.Capability==null||replacement.HandlerId!=command.Capability.HandlerId||command.Capability.Payload.Length>1_048_576)return FrameworkResult.Reject("InvalidCapability");
                     replacement.Payload=command.Capability.Payload;replacement.Version=command.Capability.Version;replacement.BlockedReason="";break;
                 case StructureCommandKind.SetCombatEnabled:break;
+                case StructureCommandKind.SetNodeTiles:
+                    if(node==null)return FrameworkResult.Reject("NodeMissing");
+                    if(command.Tiles==null)return FrameworkResult.Reject("TilesMissing");
+                    node.Tiles=MegastructureCodec.Clone(command.Tiles);break;
+                case StructureCommandKind.SetNodeBasic:
+                    if(node==null)return FrameworkResult.Reject("NodeMissing");
+                    if(command.Basic==null)return FrameworkResult.Reject("BasicMissing");
+                    node.Basic=MegastructureCodec.Clone(command.Basic);break;
+                case StructureCommandKind.SetNodeRequirements:
+                    if(node==null)return FrameworkResult.Reject("NodeMissing");
+                    if(command.Requirements==null)return FrameworkResult.Reject("RequirementsMissing");
+                    node.Requirements=MegastructureCodec.Clone(command.Requirements);break;
+                case StructureCommandKind.SetNodeFunctions:
+                    if(node==null)return FrameworkResult.Reject("NodeMissing");
+                    if(command.Functions==null)return FrameworkResult.Reject("FunctionsMissing");
+                    node.Functions=MegastructureCodec.Clone(command.Functions);break;
                 case StructureCommandKind.SetAccessPolicy:
                     if(command.Access==null)return FrameworkResult.Reject("InvalidPolicy");
                     if(string.IsNullOrEmpty(command.NodeId))state.Access=MegastructureCodec.Clone(command.Access);
