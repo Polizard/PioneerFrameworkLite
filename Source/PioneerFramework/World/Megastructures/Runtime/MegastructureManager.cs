@@ -94,8 +94,7 @@ namespace PioneerFramework.Megastructures
             runtime.CommandExecutor=ExecuteHostCommand;
             runtime.MutationGuard=HostMutationGuard;
             runtime.CapabilityGuard=MegastructureRegistry.Capabilities.Admit;
-            // 网格 payload 守卫：坏数据在写入时就拒绝，不等到推进阶段才标记阻塞
-            GridCapabilityRegistration.InstallGuards(runtime);
+            // [W7 deep extract 2026-12-25] Grid 建设子系统已迁入 RMS；守卫安装随之移交 RMS，PFL 不再直接引用。
             runtime.CallbackError=e=>Log.Error("[PFL Megastructures] Callback: "+e);
             scheduler=new CapabilityScheduler(runtime,MegastructureRegistry.Capabilities){Services=this,Error=(id,e)=>Log.Error("[PFL Megastructures] "+id+": "+e)};
             MegastructureRegistry.Capabilities.Seal();
@@ -119,8 +118,7 @@ namespace PioneerFramework.Megastructures
                 return;
             }
             assembled=true;
-            // 网格展示 provider：挂上即可（未注册网格时 Query 直接返回空）
-            GridPresentationBootstrap.Ensure(this);
+            // [W7 deep extract 2026-12-25] 网格展示 provider 已随 Grid 建设子系统迁入 RMS，由其自行装配。
             // 表面模块：按节点 capability 对齐一次（之后由 runtime.Changed 增量维护）
             surfaces!.Reconcile();
         }
