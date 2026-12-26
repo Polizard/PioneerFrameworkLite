@@ -77,7 +77,7 @@ namespace PioneerFramework.Megastructures
             foreach(var capability in state.Capabilities)capability.LastTick=CurrentTick;
             foreach(var template in definition.Nodes)
             {
-                var node=new NodeState {Id=template.Id,Access=MegastructureCodec.Clone(template.Access),Spatial=MegastructureCodec.Clone(request.SpatialOverrides.TryGetValue(template.Id,out var binding)?binding:template.Spatial),Capabilities=MegastructureCodec.Clone(template.Capabilities),Tiles=MegastructureCodec.Clone(template.Tiles),Basic=MegastructureCodec.Clone(template.Basic)};
+                var node=new NodeState {Id=template.Id,Access=MegastructureCodec.Clone(template.Access),Spatial=MegastructureCodec.Clone(request.SpatialOverrides.TryGetValue(template.Id,out var binding)?binding:template.Spatial),Capabilities=MegastructureCodec.Clone(template.Capabilities),Tiles=MegastructureCodec.Clone(template.Tiles),Basic=MegastructureCodec.Clone(template.Basic),Physics=MegastructureCodec.Clone(template.Physics??new PhysicsBodyData())};
                 if(node.Spatial.Mode==SpatialMode.NodeRelative&&string.IsNullOrEmpty(node.Spatial.Parent.InstanceId))node.Spatial.Parent=new(request.InstanceId,node.Spatial.Parent.NodeId);
                 // 瓦片锚实例校验（2026-11-29）：模板是瓦片锚 ⇒ 实例必须给瓦片；模板不是 ⇒ 实例不许自己变瓦片锚。
                 {

@@ -24,8 +24,8 @@ namespace PioneerFramework.Megastructures
         public List<NodeConnection> Connections { get; set; }=new();
         public List<CapabilityState> Capabilities { get; set; }=new();
     }
-    public sealed class NodeTemplate
-    {
+public sealed class NodeTemplate
+{
         public StructureAccessPolicy Access { get; set; }=new();
         public string Id { get; set; }="";
         public SpatialBinding Spatial { get; set; }=new();
@@ -37,8 +37,10 @@ namespace PioneerFramework.Megastructures
         /// <summary>前提槽（通用接口；模板默认，实例可覆盖）。</summary>
         public List<NodeRequirement> Requirements { get; set; }=new();
         /// <summary>功能槽（通用接口；实例触发时执行）。</summary>
-        public List<NodeFunction> Functions { get; set; }=new();
-    }
+public List<NodeFunction> Functions { get; set; }=new();
+/// <summary>节点物理体定义（RMS 2026-12-26）：缺省 IsPhysicsBody=false = 旧硬定位兼容路径。</summary>
+public PhysicsBodyData Physics { get; set; }=new();
+}
     public sealed class SpatialBinding
     {
         public SpatialMode Mode { get; set; }
@@ -79,8 +81,8 @@ namespace PioneerFramework.Megastructures
         public bool Enabled { get; set; }=true;
         public string BlockedReason { get; set; }="";
     }
-    public sealed class NodeState
-    {
+public sealed class NodeState
+{
         public StructureAccessPolicy Access { get; set; }=new();
         public string Id { get; set; }="";
         public bool Enabled { get; set; }=true;
@@ -95,8 +97,10 @@ namespace PioneerFramework.Megastructures
         /// <summary>前提槽（实例侧数据体）。</summary>
         public List<NodeRequirement> Requirements { get; set; }=new();
         /// <summary>功能槽（实例侧数据体）。</summary>
-        public List<NodeFunction> Functions { get; set; }=new();
-    }
+public List<NodeFunction> Functions { get; set; }=new();
+/// <summary>节点物理体运行/定义数据（老存档缺项 = 默认 IsPhysicsBody=false）。</summary>
+public PhysicsBodyData Physics { get; set; }=new();
+}
     public sealed class StructureState
     {
         public StructureAccessPolicy Access { get; set; }=new();

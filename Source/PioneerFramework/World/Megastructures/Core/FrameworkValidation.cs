@@ -26,6 +26,7 @@ namespace PioneerFramework.Megastructures
                 foreach(var instance in document.Instances)
                 {
                     if(!StableId(instance.Id)||!Enum.IsDefined(instance.Lifecycle)||instance.Revision<0||!Access(instance.Access)||!Capabilities(instance.Capabilities)||instance.Connections==null)return "InvalidDocument";
+                    foreach(var node in instance.Nodes)if(!PhysicsValid(node))return "InvalidPhysicsDocument";
                     foreach(var node in instance.Nodes)if(!StableId(node.Id)||node.Spatial==null||!Enum.IsDefined(node.Spatial.Ownership)||node.Bindings==null||node.Bindings.Any(b=>b==null||string.IsNullOrWhiteSpace(b.Id)||string.IsNullOrWhiteSpace(b.Kind)||!Enum.IsDefined(b.Ownership))||!Access(node.Access)||!Capabilities(node.Capabilities))return "InvalidDocument";
                     if(instance.Connections.Select(c=>c.Id).Distinct().Count()!=instance.Connections.Count||instance.Connections.Any(c=>!StableId(c.Id)||!double.IsFinite(c.CapacityPerStep)||c.CapacityPerStep<=0||instance.Nodes.All(n=>n.Id!=c.SourceNode)||instance.Nodes.All(n=>n.Id!=c.TargetNode)))return "InvalidConnection";
                 }
@@ -44,5 +45,17 @@ namespace PioneerFramework.Megastructures
             }
             catch(Exception error) when(error is NullReferenceException or ArgumentException or OverflowException){return "InvalidDocument";}
         }
+
+            private static bool PhysicsValid(NodeState node)
+            {
+                if(node==null)return false; var p=node.Physics; if(p==null)return false;
+                if(!double.IsFinite(p.MassKg)||p.MassKg<0||!double.IsFinite(p.Damage)||p.Damage<0||p.Damage>1)return false;
+                if(p.HardLinks==null||p.Thrusters==null||p.Collider==null||p.Material==null)return false;
+                if(p.IsPhysicsBody&&p.MassKg<=0)return false;
+                var c=p.Collider; if(string.IsNullOrWhiteSpace(c.Shape)||!double.IsFinite(c.HalfExtents.x)||!double.IsFinite(c.HalfExtents.y)||!double.IsFinite(c.HalfExtents.z)||c.HalfExtents.x<=0||c.HalfExtents.y<=0||c.HalfExtents.z<=0)return false;
+                foreach(var t in p.Thrusters)if(t==null||string.IsNullOrWhiteSpace(t.Id)||!double.IsFinite(t.MaxThrustN)||t.MaxThrustN<0||!double.IsFinite(t.Throttle)||t.Throttle<0||t.Throttle>1)return false;
+                var m=p.Material; if(!double.IsFinite(m.DensityKgM3)||m.DensityKgM3<=0||!double.IsFinite(m.YoungModulusPa)||m.YoungModulusPa<=0||!double.IsFinite(m.PoissonRatio)||m.PoissonRatio<=-1||m.PoissonRatio>=0.5||!double.IsFinite(m.TensileStrengthPa)||m.TensileStrengthPa<=0||!double.IsFinite(m.CompressiveStrengthPa)||m.CompressiveStrengthPa<=0||!double.IsFinite(m.ShearStrengthPa)||m.ShearStrengthPa<=0)return false;
+                return true;
+            }
     }
 }
