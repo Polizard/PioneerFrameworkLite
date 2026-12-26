@@ -30,6 +30,7 @@ namespace PioneerFramework
         public double MassKg;
         public DVector3 BoundsSize;
         public bool Collidable;
+        public bool ExemptPlanetCollision;
         public bool UseCustomTensor;
         public double Ixx, Iyy, Izz, Ixy, Ixz, Iyz;
         public List<FragmentPartSpec> Parts;
@@ -99,7 +100,7 @@ namespace PioneerFramework
             SpaceGameComp? spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
             if (spaceGame == null) { error = "no-space-game"; return false; }
             int gid = spaceGame.AllocGroupId(), eid = spaceGame.AllocEntityId();
-            var group = new SpaceEntityGroup(gid, spec.FactionId) { IsMovable = true, IsCollidable = spec.Collidable, CelestialBodyId = spec.CelestialBodyId, angularVelocity = spec.AngularVelocity };
+            var group = new SpaceEntityGroup(gid, spec.FactionId) { IsMovable = true, IsCollidable = spec.Collidable, CelestialBodyId = spec.CelestialBodyId, angularVelocity = spec.AngularVelocity, exemptPlanetCollision = spec.ExemptPlanetCollision };
             group.CurrentOrbit = new OrbitState { positionSystem = (SystemVec3)spec.PositionSystem, velocitySystem = (SystemVec3)spec.VelocitySystem, rotation = spec.Rotation };
             spaceGame.RegisterGroup(group);
             var entity = new SpaceEntity(eid, spec.FactionId) { HasMap = false, IsMapArchived = false, IsCollidable = spec.Collidable, IsMovable = true, CanInteract = false, IsAffectedByGravity = true, GroupId = gid };
