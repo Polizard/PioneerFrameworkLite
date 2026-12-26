@@ -8,6 +8,8 @@ namespace PioneerFramework.Megastructures
         public bool IsPhysicsBody { get; set; }
         public double MassKg { get; set; }
         public List<string> HardLinks { get; set; } = new List<string>();
+        /// <summary>参与新破坏判定/自由卫星的节点 tag；空 = 不参与破坏判定(旧兼容/纯物理无破坏)。</summary>
+        public string DamageTag { get; set; } = "";
         public DVector3 PositionSystem { get; set; }
         public DVector3 VelocitySystem { get; set; }
         public DVector3 AngularVelocity { get; set; }
