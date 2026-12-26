@@ -53,7 +53,7 @@ namespace PioneerFramework.Megastructures
                 if(p.HardLinks==null||p.Thrusters==null||p.Collider==null||p.Material==null)return false;
                 if(p.IsPhysicsBody&&p.MassKg<=0)return false;
                 var c=p.Collider; if(string.IsNullOrWhiteSpace(c.Shape)||!double.IsFinite(c.HalfExtents.x)||!double.IsFinite(c.HalfExtents.y)||!double.IsFinite(c.HalfExtents.z)||c.HalfExtents.x<=0||c.HalfExtents.y<=0||c.HalfExtents.z<=0)return false;
-                foreach(var t in p.Thrusters)if(t==null||string.IsNullOrWhiteSpace(t.Id)||!double.IsFinite(t.MaxThrustN)||t.MaxThrustN<0||!double.IsFinite(t.Throttle)||t.Throttle<0||t.Throttle>1)return false;
+                foreach(var t in p.Thrusters)if(t==null||string.IsNullOrWhiteSpace(t.Id)||!double.IsFinite(t.MaxThrustN)||t.MaxThrustN<0||!double.IsFinite(t.PropellantKg)||t.PropellantKg< -1||!double.IsFinite(t.Throttle)||t.Throttle<0||t.Throttle>1)return false;
                 var m=p.Material; if(!double.IsFinite(m.DensityKgM3)||m.DensityKgM3<=0||!double.IsFinite(m.YoungModulusPa)||m.YoungModulusPa<=0||!double.IsFinite(m.PoissonRatio)||m.PoissonRatio<=-1||m.PoissonRatio>=0.5||!double.IsFinite(m.TensileStrengthPa)||m.TensileStrengthPa<=0||!double.IsFinite(m.CompressiveStrengthPa)||m.CompressiveStrengthPa<=0||!double.IsFinite(m.ShearStrengthPa)||m.ShearStrengthPa<=0)return false;
                 return true;
             }

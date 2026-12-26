@@ -42,6 +42,8 @@ namespace PioneerFramework.Megastructures
         public DVector3 ThrustAxis { get; set; } = new DVector3(0, 0, 1);
         public double MaxThrustN { get; set; }
         public string PropellantDefName { get; set; } = "";
+        /// <summary>剩余推进剂 kg；-1 = 旧/不限燃料兼容，>=0 时由控制逻辑按推力消耗。</summary>
+        public double PropellantKg { get; set; } = -1;
         public double Throttle { get; set; }
     }
 
