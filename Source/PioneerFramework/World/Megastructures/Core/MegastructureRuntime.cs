@@ -43,6 +43,9 @@ namespace PioneerFramework.Megastructures
         public bool HasDefinition(string id)=>definitions.ContainsKey(id);
         public StructureState? GetSnapshot(string id)=>Find(id) is { } state?MegastructureCodec.Clone(state):null;
         public FrameworkDocument Export()=>MegastructureCodec.Clone(document);
+        /// <summary>RMS 物理化默认值填充：更新指定实例节点的 Physics 数据（写回数据体，随存档）。</summary>
+        public bool TrySetNodePhysics(string instanceId,string nodeId,PhysicsBodyData physics)
+        { if(string.IsNullOrEmpty(instanceId)||string.IsNullOrEmpty(nodeId)||physics==null)return false; var state=document.Instances.Find(x=>x.Id==instanceId); var node=state?.Nodes.Find(x=>x.Id==nodeId); if(node==null)return false; node.Physics=MegastructureCodec.Clone(physics); state!.Revision++; return true; }
         internal FrameworkResult PreviewCreate(CreateStructureRequest request)
         {
             var preview=new MegastructureRuntime{CurrentTick=CurrentTick};
