@@ -208,6 +208,22 @@ namespace PioneerFramework.Tests
         }
 
         [Fact]
+        public void Airfoil_CdDeflectPerRadian_MustBeFiniteAndNonNegative()
+        {
+            var valid = Airfoil();
+            valid.slices[0].cdDeflectPerRadian = 0.5f;
+            Assert.Empty(valid.ConfigErrors());
+
+            var negative = Airfoil();
+            negative.slices[0].cdDeflectPerRadian = -0.1f;
+            AssertError(negative, "cdDeflectPerRadian must be finite and >= 0");
+
+            var nan = Airfoil();
+            nan.slices[0].cdDeflectPerRadian = float.NaN;
+            AssertError(nan, "cdDeflectPerRadian must be finite and >= 0");
+        }
+
+        [Fact]
         public void References_ReadXmlText()
         {
             var doc = new XmlDocument();

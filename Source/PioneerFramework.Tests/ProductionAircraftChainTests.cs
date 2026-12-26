@@ -316,6 +316,7 @@ namespace PioneerFramework.Tests
             Assert.Empty(f.LaunchController.ActiveLaunches);   // 不进火箭垂直爬升制导
 
             // T2 表/飞行控制接通（aeroRef → part.aeroDef → 自动 T2）。
+            group.aeroInMediumThisStep = true;   // 2026-12-25 惰性气动：直调 Prepare 需显式在大气内
             AccessTools.Method(typeof(SpaceGameComp), "PrepareGroupAeroTables")!.Invoke(f.Host.Space, null);
             Assert.True(group.useAeroTable);
             Assert.NotNull(group.aeroTable);

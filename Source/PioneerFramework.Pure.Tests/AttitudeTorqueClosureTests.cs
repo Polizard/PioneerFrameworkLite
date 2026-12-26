@@ -285,6 +285,38 @@ namespace PioneerFramework.Pure.Tests
             Assert.Equal(0.0, res.DesiredControlImpulseBody.z, 12);
         }
 
+        [Fact]
+        public void EccScalars_FastPath_DemandEqualsDeliveredAndResidualZero()
+        {
+            var r = Inertia();
+            double cap = Cap(r.p1);
+            var target = new DVector3(cap * 0.5, 0, 0);
+            var res = AttitudeTorqueClosure.Step(r, DQuaternion.identity, DVector3.zero, true, target,
+                DVector3.zero, 2.0, -1f);
+
+            Assert.True(res.FastPath);
+            Assert.Equal(r.p1 * target.x, res.DemandMagnitude, 12);
+            Assert.Equal(res.DemandMagnitude, res.DeliveredMagnitude, 12);
+            Assert.Equal(0.0, res.ResidualMagnitude, 12);
+        }
+
+        [Fact]
+        public void EccScalars_Saturated_DeliveredClampedAndResidualPositive()
+        {
+            var r = Inertia();
+            double cap = Cap(r.p1);
+            var target = new DVector3(cap * 2.0, 0, 0);
+            var actual = new DVector3(r.p1 * 0.1, 0, 0);
+            var res = AttitudeTorqueClosure.Step(r, DQuaternion.identity, DVector3.zero, true, target,
+                DVector3.zero, 2.0, -1f, actual, true);
+
+            Assert.True(res.Saturated);
+            Assert.Equal(r.p1 * target.x, res.DemandMagnitude, 12);
+            Assert.Equal(r.p1 * 0.1, res.DeliveredMagnitude, 12);
+            Assert.True(res.ResidualMagnitude > 0.0);
+            Assert.Equal(res.DemandMagnitude - res.DeliveredMagnitude, res.ResidualMagnitude, 9);
+        }
+
         private static long s_stepSink;
 
         [Fact]

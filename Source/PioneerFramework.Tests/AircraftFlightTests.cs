@@ -25,7 +25,9 @@ namespace PioneerFramework.Tests
         private const double Speed = 70.0;
         private const double AlphaDeg = 10.0;
 
-        private static readonly MethodInfo ApplyThrustMi = AccessTools.Method(typeof(SpaceGameComp), "ApplyNoMapManualThrust")!;
+        private static readonly MethodInfo ApplyThrustMi = AccessTools.Method(typeof(SpaceGameComp),
+            "ApplyNoMapManualThrust",
+            new[] { typeof(SpaceEntityGroup), typeof(double), typeof(CelestialBodyManager), typeof(double) })!;
         private static readonly MethodInfo ApplyPendingMi = AccessTools.Method(typeof(SpaceGameComp), "ApplyPendingImpulses")!;
         private static readonly MethodInfo PrepareCapMi = AccessTools.Method(typeof(SpaceGameComp), "PrepareActualActuatorCapacities")!;
         private static readonly MethodInfo PrepareAeroMi = AccessTools.Method(typeof(SpaceGameComp), "PrepareGroupAeroTables")!;
@@ -148,6 +150,7 @@ namespace PioneerFramework.Tests
                     IsActive = true,
                     IsMovable = true,
                     IsCollidable = false,
+                    aeroInMediumThisStep = true,
                 };
                 // 车体 +Y = 世界 +X（本地铅垂）、机头 +Z = 世界 +Z；再让机头相对速度上仰 AlphaDeg
                 // （本体系 α=−10° ⇒ 翼型局部 +10° ⇒ CL>0 ⇒ 升力沿世界 +X）。
@@ -213,15 +216,15 @@ namespace PioneerFramework.Tests
         private static void Step(Craft craft, double dt, double tick, bool thrust)
         {
             var host = craft.Host;
+            var mgr = Current.Game.GetComponent<CelestialBodyManager>();
             if (thrust)
-                ApplyThrustMi.Invoke(host.Space, new object[] { craft.Group, dt });
+                ApplyThrustMi.Invoke(host.Space, new object[] { craft.Group, dt, mgr, tick });
             ApplyPendingMi.Invoke(host.Space, new object[] { tick });
             host.Space.StepAllGroupsWheel((float)dt);
             PrepareCapMi.Invoke(host.Space, new object[] { dt });
             PrepareAeroMi.Invoke(host.Space, null);
             StepFcMi.Invoke(host.Space, new object[] { dt });
 
-            var mgr = Current.Game.GetComponent<CelestialBodyManager>();
             object scratch = Activator.CreateInstance(ScratchType, true)!;
             object result = ComputeMi.Invoke(host.Space,
                 new object[] { craft.Group, dt, tick, mgr, scratch, 1, (double?)null })!;
@@ -288,6 +291,7 @@ namespace PioneerFramework.Tests
             box.Part.aeroDefInvalid = false;
             box.Group.useAeroTable = true;
             box.Group.aeroDefCheckVersion = box.Group.GeometryVersion;
+            box.Group.aeroInMediumThisStep = true;
             AccessTools.Method(typeof(SpaceGameComp), "PrepareGroupAeroTables")!
                 .Invoke(box.Host.Space, null);
             Assert.NotNull(box.Group.aeroTable);

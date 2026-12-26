@@ -11,6 +11,8 @@ namespace PioneerFramework
     public static class GroupAeroCoreAcceptanceRunner
     {
         private static int pass, fail;
+        public static int LastPass { get; private set; }
+        public static int LastFail { get; private set; }
 
         public static void Run()
         {
@@ -78,7 +80,10 @@ namespace PioneerFramework
             Log.Message($"[B1气动核心] {(ok ? "PASS" : "FAIL")} {what}{(detail.Length > 0 ? "：" + detail : "")}");
         }
 
-        private static void Finish() =>
+        private static void Finish()
+        {
+            LastPass = pass; LastFail = fail;
             Log.Message($"[B1气动核心] 结论：{(fail == 0 ? "PASS" : "FAIL")}（PASS={pass} FAIL={fail}）");
+        }
     }
 }

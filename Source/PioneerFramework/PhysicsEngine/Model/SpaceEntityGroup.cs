@@ -40,6 +40,16 @@ namespace PioneerFramework
         }
     }
 
+    /// <summary>2026-12-24 Phase2.5：T2 气动表几何来源种类（统一维护键的一部分）。
+    /// 单 part 无 Map 旋转盒 / 多 part 或多 part Map 包络盒 / 单独 Mappart 体素暴露面。</summary>
+    internal enum AeroTableSourceKind : byte
+    {
+        None = 0,
+        SinglePartBox = 1,
+        EnvelopeBox = 2,
+        VoxelFaces = 3,
+    }
+
     public partial class SpaceEntityGroup : ISpatialEntity, IExposable
     {
         public string LandingTaskId = string.Empty;
@@ -665,6 +675,14 @@ namespace PioneerFramework
         [Unsaved] internal int aeroTableGeometryVersion = -1;
         /// <summary>B2a：aeroDef 自动选择最近检查的 GeometryVersion（每群每步 O(1) 比较；不逐 part 扫描）。</summary>
         [Unsaved] internal int aeroDefCheckVersion = -1;
+        /// <summary>2026-12-24 Phase2.5：统一气动表维护键（来源种类 + 来源 Id/版本）。
+        /// 体素来源：Id = linkedMapId、Version = MappartVoxel.Version；其余来源 Id/Version = -1。
+        /// 与 `aeroTableGeometryVersion` 一起由 `IsAeroTableCurrent` 统一判断（O(1) 失效）。</summary>
+        [Unsaved] internal AeroTableSourceKind aeroTableSourceKind = AeroTableSourceKind.None;
+        [Unsaved] internal int aeroTableSourceId = -1;
+        [Unsaved] internal int aeroTableSourceVersion = -1;
+        /// <summary>2026-12-24 Phase2：Map 组走显式包络盒（无体素块/旋转件/多 part）已记录一次日志。</summary>
+        [Unsaved] internal bool aeroMapEnvelopeLogged;
 
         /// <summary>B2b1：飞行控制通道（瞬态）。命令/实际偏转按 (pitch, roll, yaw) 归一化 [-1,1]；
         /// 仅含操纵面的 T2 组使用。手动飞行分支写命令并清 P0-1 目标；SAS/自动/燃烧写目标时清命令。</summary>
@@ -674,12 +692,35 @@ namespace PioneerFramework
         /// <summary>B6b-2：flightControlCommand 是否来自 P0-1 饱和分配的自动写入（false=飞行员/配平命令）。
         /// 无 Map 姿态保持分支据此保留分配命令、只清陈旧手动命令。</summary>
         [Unsaved] internal bool flightControlCommandFromAllocation;
+        /// <summary>2026-12-25（惰性气动）：本步主线程采样结果——
+        /// `aeroInMediumThisStep` = 处于大气介质内（含缺热力学；T1/T2 共用并行门 + T2 表按需建/维护）；
+        /// `aeroContextValidThisStep` = 有介质且热力学有效（T2 精度限制/时间尺度用）。</summary>
+        [Unsaved] internal bool aeroInMediumThisStep;
+        [Unsaved] internal bool aeroContextValidThisStep;
         /// <summary>2026-12-24（子步移除）：本步该组是否是 T2 大气气动组（主线程 Prepare 写）。</summary>
         [Unsaved] internal bool aeroPrecisionContextThisStep;
         /// <summary>该气动组需要 1/60× 时间尺度精度（非 P0-1 真实能力内 fast-path / 手动 / 首步未评估）。</summary>
         [Unsaved] internal bool aeroPrecisionNeeded;
         /// <summary>该组至少完成过一次气动精度判定（新组默认 false ⇒ 首步先降档保护）。</summary>
         [Unsaved] internal bool aeroPrecisionEvaluated;
+
+        /// <summary>2026-12-24 ECC E_model：本步 T2 气动模型失败类别（主线程 Prepare 复位；并行物理写本组）。</summary>
+        [Unsaved] internal AeroModelFailure aeroModelFailure;
+        [Unsaved] internal double aeroModelFailMassKg;
+        [Unsaved] internal double aeroModelFailSoundSpeed;
+        [Unsaved] internal double aeroModelFailAirSpeed;
+        [Unsaved] internal double aeroModelFailRho;
+        /// <summary>主线程：该组是否已处于"模型无效已报告"状态（进入转换日志；恢复正常时由并行成功路径清）。</summary>
+        [Unsaved] internal bool aeroModelInvalidReported;
+        /// <summary>本步物理姿态闭环开始前是否有 P0-1/SAS 目标（主线程 Prepare 复位；并行姿态闭环写本组）。</summary>
+        [Unsaved] internal bool aeroGoalHeldThisStep;
+        /// <summary>本步 P0-1 姿态闭环 ECC 样本（并行写本组；主线程按 PerfProbe.Enabled 入账）。</summary>
+        [Unsaved] internal bool attitudeEccEvaluated;
+        [Unsaved] internal EccOutcome attitudeEccOutcome;
+        [Unsaved] internal EccReason attitudeEccReason;
+        [Unsaved] internal double attitudeEccDemand;
+        [Unsaved] internal double attitudeEccDelivered;
+        [Unsaved] internal double attitudeEccResidual;
 
         /// <summary>P0-1：设置本步控制目标（世界系）；由 `AlignShipAxis`/`SteeringStepMath` 调用。
         /// B2b1：设置精确姿态目标时清除飞行控制命令（SAS/自动/燃烧优先）。</summary>

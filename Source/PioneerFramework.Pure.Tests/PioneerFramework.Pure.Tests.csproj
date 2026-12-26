@@ -117,6 +117,8 @@
     <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\ActuatorAllocationCore.cs" Link="Pure\ActuatorAllocationCore.cs" />
     <!-- ECC-0 纯核心契约（2026-12-21）：结果/原因/上下文/覆盖/静态泛型内核入口；只 System、无 Verse。 -->
     <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\ExpectationCapabilityCore.cs" Link="Pure\ExpectationCapabilityCore.cs" />
+    <!-- ECC 气动 E_model 内核（2026-12-24）：表/版本/热力学/质量/音速/Mach 表界 ⇒ ModelInvalid；只 System。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\AeroExpectationCore.cs" Link="Pure\AeroExpectationCore.cs" />
     <!-- ECC-2 解析悬浮纯内核（2026-12-21）：CanHover 同源许可 + m*g*dt/ve 需求/覆盖；只 System、无 Verse。 -->
     <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\HoverExpectationCore.cs" Link="Pure\HoverExpectationCore.cs" />
     <!-- ECC-3 状态所有权权威表（2026-12-21）：落地 > 搬运 > 解析悬浮 > 圆轨 > 物理，与 ComputeGroupPhysics 顺序一致。 -->

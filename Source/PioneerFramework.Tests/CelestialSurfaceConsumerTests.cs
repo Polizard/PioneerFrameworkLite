@@ -216,7 +216,7 @@ public class CelestialSurfaceConsumerTests
         DVector3 velLocal = DVector3.Cross(f.AngularVelocity, local) + DVector3.Rotate(relBody, f.Orientation);
         var group = new SpaceEntityGroup(f.Space.AllocGroupId(), 2)
         {
-            CelestialBodyId = f.Handle, IsActive = true, IsMovable = true,
+            CelestialBodyId = f.Handle, IsActive = true, IsMovable = true, aeroInMediumThisStep = true,
             CurrentOrbit = new()
             {
                 positionSystem = (SystemVec3)(offset.Position + local),
@@ -285,7 +285,7 @@ public class CelestialSurfaceConsumerTests
         DVector3 velLocal = DVector3.Cross(f.AngularVelocity, local) + DVector3.Rotate(relBody, f.Orientation);
         var group = new SpaceEntityGroup(f.Space.AllocGroupId(), 2)
         {
-            CelestialBodyId = f.Handle, IsActive = true, IsMovable = true,
+            CelestialBodyId = f.Handle, IsActive = true, IsMovable = true, aeroInMediumThisStep = true,
             CurrentOrbit = new()
             {
                 positionSystem = (SystemVec3)(offset.Position + local),
@@ -357,6 +357,7 @@ public class CelestialSurfaceConsumerTests
         var group = new SpaceEntityGroup(f.Space.AllocGroupId(), 2)
         {
             CelestialBodyId = f.Handle, IsActive = true, IsMovable = true, useAeroTable = true,
+            aeroInMediumThisStep = true,
             CurrentOrbit = new()
             {
                 positionSystem = (SystemVec3)(offset.Position + local),

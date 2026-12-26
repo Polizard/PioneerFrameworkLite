@@ -65,11 +65,13 @@ namespace PioneerFramework
         public float cd;
     }
 
-    /// <summary>翼型极曲线的 Mach 切片：`clDeflectPerRadian` = 控制面单位偏转（弧度）的升力导数。</summary>
+    /// <summary>翼型极曲线的 Mach 切片：`clDeflectPerRadian` = 控制面单位偏转（弧度）的升力导数；
+    /// `cdDeflectPerRadian` = 控制面单位偏转（弧度，|δ| 单侧）的阻力增量导数（0 = 无控制面阻力增量）。</summary>
     public class AirfoilMachSlice
     {
         public float mach;
         public float clDeflectPerRadian;
+        public float cdDeflectPerRadian;
         public List<AirfoilPoint> points = new();
     }
 
@@ -104,6 +106,8 @@ namespace PioneerFramework
                     previousMach = slice.mach;
                 if (!float.IsFinite(slice.clDeflectPerRadian))
                     yield return $"AirfoilDef.slices[{i}].clDeflectPerRadian must be finite";
+                if (!float.IsFinite(slice.cdDeflectPerRadian) || slice.cdDeflectPerRadian < 0f)
+                    yield return $"AirfoilDef.slices[{i}].cdDeflectPerRadian must be finite and >= 0";
                 if (slice.points == null || slice.points.Count < 2)
                 {
                     yield return $"AirfoilDef.slices[{i}].points must contain at least 2 points";

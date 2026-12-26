@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Defs>
   <!-- B2b2 调试翼型（2026-12-20）：CL/CD(α,M) + clDeflectPerRadian；α 覆盖 -90..90，Mach 0..5。
+       2026-12-24：加 cdDeflectPerRadian=0.5（控制面 ΔCD=cd·|δ_rad| 单侧线性阻力增量）。
        仅调试飞机使用，不是玩法平衡数据。 -->
   <AirfoilDef Class="PioneerFramework.AirfoilDef">
     <defName>PF_Airfoil_Debug</defName>
@@ -9,6 +10,7 @@
       <li>
         <mach>0</mach>
         <clDeflectPerRadian>4</clDeflectPerRadian>
+        <cdDeflectPerRadian>0.5</cdDeflectPerRadian>
         <points>
           <li><alphaDeg>-180</alphaDeg><cl>-1.5</cl><cd>1.2</cd></li>
           <li><alphaDeg>-150</alphaDeg><cl>-1.5</cl><cd>1.2</cd></li>
@@ -38,6 +40,7 @@
       <li>
         <mach>0.5</mach>
         <clDeflectPerRadian>4</clDeflectPerRadian>
+        <cdDeflectPerRadian>0.5</cdDeflectPerRadian>
         <points>
           <li><alphaDeg>-180</alphaDeg><cl>-1.5</cl><cd>1.2</cd></li>
           <li><alphaDeg>-150</alphaDeg><cl>-1.5</cl><cd>1.2</cd></li>
@@ -67,6 +70,7 @@
       <li>
         <mach>1</mach>
         <clDeflectPerRadian>4</clDeflectPerRadian>
+        <cdDeflectPerRadian>0.5</cdDeflectPerRadian>
         <points>
           <li><alphaDeg>-180</alphaDeg><cl>-1.5</cl><cd>1.2</cd></li>
           <li><alphaDeg>-150</alphaDeg><cl>-1.5</cl><cd>1.2</cd></li>
@@ -96,6 +100,7 @@
       <li>
         <mach>2</mach>
         <clDeflectPerRadian>4</clDeflectPerRadian>
+        <cdDeflectPerRadian>0.5</cdDeflectPerRadian>
         <points>
           <li><alphaDeg>-180</alphaDeg><cl>-1.5</cl><cd>1.2</cd></li>
           <li><alphaDeg>-150</alphaDeg><cl>-1.5</cl><cd>1.2</cd></li>
@@ -125,6 +130,7 @@
       <li>
         <mach>5</mach>
         <clDeflectPerRadian>4</clDeflectPerRadian>
+        <cdDeflectPerRadian>0.5</cdDeflectPerRadian>
         <points>
           <li><alphaDeg>-180</alphaDeg><cl>-1.5</cl><cd>1.2</cd></li>
           <li><alphaDeg>-150</alphaDeg><cl>-1.5</cl><cd>1.2</cd></li>

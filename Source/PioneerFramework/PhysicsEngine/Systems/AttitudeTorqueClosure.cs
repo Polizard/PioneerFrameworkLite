@@ -38,10 +38,16 @@ namespace PioneerFramework
             public readonly DVector3 CapabilityPrincipal;
             /// <summary>B7b：饱和时夹到实际能力后的控制需求（本体系角冲量），供分配器落设备。</summary>
             public readonly DVector3 DesiredControlImpulseBody;
+            /// <summary>2026-12-24（ECC 残差账本）：本步需求/交付/残差角冲量模长（N·m·s，主轴系同尺）。
+            /// 快路径 = 需求/需求/0；饱和 = 需求/实际夹紧/差；无目标 = 0。</summary>
+            public readonly double DemandMagnitude;
+            public readonly double DeliveredMagnitude;
+            public readonly double ResidualMagnitude;
 
             public Result(DVector3 newOmegaWorld, bool applicable, bool hasTarget, bool fastPath, bool saturated,
                 DVector3 demandPrincipal, DVector3 capabilityPrincipal,
-                DVector3 desiredControlImpulseBody = default)
+                DVector3 desiredControlImpulseBody = default,
+                double demandMagnitude = 0.0, double deliveredMagnitude = 0.0, double residualMagnitude = 0.0)
             {
                 NewOmegaWorld = newOmegaWorld;
                 Applicable = applicable;
@@ -51,6 +57,9 @@ namespace PioneerFramework
                 DemandPrincipal = demandPrincipal;
                 CapabilityPrincipal = capabilityPrincipal;
                 DesiredControlImpulseBody = desiredControlImpulseBody;
+                DemandMagnitude = demandMagnitude;
+                DeliveredMagnitude = deliveredMagnitude;
+                ResidualMagnitude = residualMagnitude;
             }
         }
 
@@ -219,7 +228,8 @@ namespace PioneerFramework
                     actualGateFailed = true;
             }
             if (coverage.Outcome == EccOutcome.Full && !actualGateFailed)
-                return new Result(targetOmegaWorld, true, true, true, false, hReq, hCap);   // Full = 精确快路径
+                return new Result(targetOmegaWorld, true, true, true, false, hReq, hCap,
+                    default, hReq.magnitude, hReq.magnitude, 0.0);   // Full = 精确快路径
 
             // B7a/ECC-9：rated 内但实际执行器不足时也进入饱和分支；限幅可切换到
             // 实际执行器可用角冲量（轮容量 / RCS 力矩 / 操纵面力矩 × dt）。
@@ -257,7 +267,7 @@ namespace PioneerFramework
                     currentP.z + (hCtrl.z + hExt.z) / inertia.p3);
             }
             return new Result(ToWorld(inertia, rotation, newSaturated), true, true, false, true, hReq, hCap,
-                desiredBody);
+                desiredBody, hReq.magnitude, hCtrl.magnitude, (hReq - hCtrl).magnitude);
         }
 
         /// <summary>B7c：把即时实际执行器（轮/RCS）角冲量加到姿态结果（本体系角冲量，世界 ω）。</summary>

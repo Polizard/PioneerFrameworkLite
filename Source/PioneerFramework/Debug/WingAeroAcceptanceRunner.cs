@@ -12,6 +12,8 @@ namespace PioneerFramework
     public static class WingAeroAcceptanceRunner
     {
         private static int pass, fail;
+        public static int LastPass { get; private set; }
+        public static int LastFail { get; private set; }
 
         private static AeroAirfoilTable Airfoil(double alphaLimit = 180.0)
         {
@@ -90,7 +92,10 @@ namespace PioneerFramework
             Log.Message($"[B2a翼面] {(ok ? "PASS" : "FAIL")} {what}{(detail.Length > 0 ? "：" + detail : "")}");
         }
 
-        private static void Finish() =>
+        private static void Finish()
+        {
+            LastPass = pass; LastFail = fail;
             Log.Message($"[B2a翼面] 结论：{(fail == 0 ? "PASS" : "FAIL")}（PASS={pass} FAIL={fail}）");
+        }
     }
 }

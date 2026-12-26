@@ -45,6 +45,10 @@ namespace PioneerFramework
         /// <summary>派生盒集缓存（由 VoxelBoxSet.Of 维护）。</summary>
         internal VoxelBoxSet CachedBoxes;
         internal int CachedBoxVersion = -1;
+        /// <summary>2026-12-24 Phase2/2.5（Map/Mappart 气动）：占用或 tag 真变化后回调（旧/新值）。
+        /// 仅单独 Mappart 共享地图网格会挂（AeroVoxelBuckets 增量桶）；订阅方一律用 `+=` 链式挂接，不覆盖既有观察者；
+        /// ship 网格保持 null ⇒ 只多一次 null 检查。</summary>
+        internal Action<VoxelGrid, int, int, int, bool, byte, bool, byte>? CellChanged;
         private int[] _tileStart = Array.Empty<int>();
         private int[] _tileItems = Array.Empty<int>();
         private bool _dirty = true;
@@ -99,7 +103,16 @@ namespace PioneerFramework
             if (!InRange(x, y, z)) return;
             int i = Index(x, y, z);
             bool was = ((_bits[i >> 6] >> (i & 63)) & 1UL) != 0;
-            if (was == solid) { if (solid) _tags[i] = tag; return; }
+            byte oldTag = _tags[i];
+            if (was == solid)
+            {
+                if (solid && oldTag != tag)
+                {
+                    _tags[i] = tag;
+                    CellChanged?.Invoke(this, x, y, z, true, oldTag, true, tag);
+                }
+                return;
+            }
 
             if (solid) _bits[i >> 6] |= 1UL << (i & 63);
             else _bits[i >> 6] &= ~(1UL << (i & 63));
@@ -110,6 +123,7 @@ namespace PioneerFramework
             _dirty = true;
             Version++;
             _dirtyCells.Add(i);
+            CellChanged?.Invoke(this, x, y, z, was, oldTag, solid, solid ? tag : TagEmpty);
         }
 
         /// <summary>每格 1 字节的 2×2×2 邻域占用掩码（含自身）。越界返回 0。</summary>

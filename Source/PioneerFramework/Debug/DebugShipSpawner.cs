@@ -229,7 +229,8 @@ namespace PioneerFramework
         /// B2b2（2026-12-20）：生成单 part 无 Map 翼面飞机（地球大气 5 km；aeroRef → 自动 T2；手动键飞行控制）。
         /// 仅调试；离开场（不自动清场）。aeroDef/XML 未加载时明确失败。
         /// </summary>
-        public static SpaceEntityGroup? SpawnAircraftDebug(bool freeFlight = false)
+        public static SpaceEntityGroup? SpawnAircraftDebug(bool freeFlight = false,
+            double latRad = 0.0, double lonRad = 0.0)
         {
             var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
             if (spaceGame == null)
@@ -253,7 +254,7 @@ namespace PioneerFramework
             }
             double omega = GetSurfaceState.RotationOmega(celestialMgr, EARTH_BODY_ID);
             double tick = TimeScaleManager.GetPhysicsTickSafe();
-            var (pos, velSurf) = SurfaceFrame.SurfaceState(earth.radius + 5000.0, 0.0, 0.0, omega, tick);
+            var (pos, velSurf) = SurfaceFrame.SurfaceState(earth.radius + 5000.0, latRad, lonRad, omega, tick);
             DVector3 up = pos.normalized;
             DVector3 east = SurfaceFrame.SurfaceVelocity(pos, omega).normalized;
             if (!(east.sqrMagnitude > 0.5) || !(up.sqrMagnitude > 0.5))
@@ -339,7 +340,8 @@ namespace PioneerFramework
         /// 支持指定尺寸 / 姿态（验证旋转感知碰撞盒 GetAabbSystem）/ 初始速度。
         /// </summary>
         internal static SpaceEntityGroup CreateShipNoMap(SpaceGameComp spaceGame, int factionId, DVector3 pos,
-            DVector3 size, Quaternion rotation, string name, DVector3? velocity = null, float dryMass = 0f)
+            DVector3 size, Quaternion rotation, string name, DVector3? velocity = null, float dryMass = 0f,
+            bool quiet = false)
         {
             int groupId = spaceGame.AllocGroupId();
             int entityId = spaceGame.AllocEntityId();
@@ -389,7 +391,8 @@ namespace PioneerFramework
             spaceGame.RegisterEntity(entity);
             group.AddEntity(entityId);
 
-            Log.Message($"[碰撞测试] 创建无Map航天器 \"{name}\" Entity {entityId} Group {groupId} size=({size.x:F0}x{size.y:F0}x{size.z:F0}) 旋转=({rotation.eulerAngles.x:F0},{rotation.eulerAngles.y:F0},{rotation.eulerAngles.z:F0}) pos=({pos.x / 1000.0:F0},{pos.y / 1000.0:F0},{pos.z / 1000.0:F0})km vel=({group.CurrentOrbit.velocitySystem.x:F0},{group.CurrentOrbit.velocitySystem.y:F0},{group.CurrentOrbit.velocitySystem.z:F0})m/s");
+            if (!quiet)
+                Log.Message($"[碰撞测试] 创建无Map航天器 \"{name}\" Entity {entityId} Group {groupId} size=({size.x:F0}x{size.y:F0}x{size.z:F0}) 旋转=({rotation.eulerAngles.x:F0},{rotation.eulerAngles.y:F0},{rotation.eulerAngles.z:F0}) pos=({pos.x / 1000.0:F0},{pos.y / 1000.0:F0},{pos.z / 1000.0:F0})km vel=({group.CurrentOrbit.velocitySystem.x:F0},{group.CurrentOrbit.velocitySystem.y:F0},{group.CurrentOrbit.velocitySystem.z:F0})m/s");
             return group;
         }
 
@@ -2150,6 +2153,8 @@ namespace PioneerFramework
             // P0-1 力矩闭环一键验收（2026-12-20）：同一每步钩子；空闲第一行返回。
             AttitudeTorqueAcceptanceRunner.Tick();
             AircraftAcceptanceRunner.Tick();
+            // 气动总验收（2026-12-27）：Debug-only；空闲第一行返回。
+            AeroFinalAcceptanceRunner.Tick();
             // G4 配置矩阵探针（2026-12-23）：Debug-only 遥测，空闲第一行返回。
             AircraftFreeFlightProbeRunner.Tick();
             // G-03：起飞上升段监视与一键验收（空闲第一行返回；不新增后端调用点）。

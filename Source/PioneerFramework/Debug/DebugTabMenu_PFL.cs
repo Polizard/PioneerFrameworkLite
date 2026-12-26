@@ -54,6 +54,11 @@ namespace PioneerFramework
             AddAction("【B2b1】操纵面/飞行控制·一键自检（clDeflect/通道/速率；不建船）", "00 验收", 30,
                 FlightControlAcceptanceRunner.Run, null);
             // B2b2（2026-12-20）：生成 XML 单 part 翼面飞机（地球 5km）+ 下一物理步 T2/操纵面/飞行控制自检。
+            AddAction("★ 气动总验收·一键（纯表+组合角精确 / 实机单part飞机 / 多part包络盒 / 真空惰性；自动清场；看日志结论）",
+                "00 验收", 34, AeroFinalAcceptanceRunner.Run,
+                () => AeroFinalAcceptanceRunner.IsRunning
+                    ? "★ 气动总验收（运行中…）"
+                    : "★ 气动总验收·一键（纯表+组合角精确 / 实机单part飞机 / 多part包络盒 / 真空惰性；自动清场；看日志结论）");
             AddAction("【B2b2/B3a】单part翼面飞机·生成+自检（推进+操纵面；地球 5km；不自动清场）", "00 验收", 29,
                 AircraftAcceptanceRunner.Run, null);
             AddAction("【单part小飞机】真实飞行（5km；重力开；手动键/SAS/前进油门）", "00 验收", 28,

@@ -57,6 +57,7 @@ namespace PioneerFramework.Tests
         private static bool SkipMessage() => false;
         private static bool AlwaysCanRead(ref bool __result) { __result = true; return false; }
         private static bool CaptureError(string text) { errorSink.Add(text); return false; }
+        private static bool SuppressPerfMismatch() => false;
 
         // ── 生产地球参数（与 NFexp Earth 定义一致；Rho0/H/音速按 P0-3 公式导出） ──
         private static readonly double EarthMolarMass =
@@ -719,6 +720,103 @@ namespace PioneerFramework.Tests
             Assert.True(run.MaxOmega < 20.0, $"[dt={dt:F2}] {Describe(run)}");
             Assert.True(double.IsFinite(run.Last.VAir) && double.IsFinite(run.Last.Alt),
                 $"[dt={dt:F2}] {Describe(run)}");
+        }
+
+        // ── 2026-12-24 ECC E_model + 手动/SAS 目标级 Exit / 残差账本 ─────────────
+
+        private static void WithPerfProbe(System.Action body)
+        {
+            var patch = new Harmony("PFL.Tests.AeroModelEcc.PerfProbe");
+            patch.Patch(AccessTools.Method(typeof(PerfProbe), nameof(PerfProbe.Mismatch)),
+                prefix: new HarmonyMethod(typeof(AircraftFreeFlightReproTests), nameof(SuppressPerfMismatch)));
+            bool previous = PerfProbe.Enabled;
+            try
+            {
+                PerfProbe.Enabled = true;
+                body();
+            }
+            finally
+            {
+                PerfProbe.Enabled = previous;
+                patch.UnpatchAll(patch.Id);
+            }
+        }
+
+        [Fact]
+        public void AeroModel_MachOutOfDomain_ExitsHeldManualCommand_RecoversWhenValid()
+        {
+            using var f = new Fixture();
+            var cfg = new G4Config { Name = "E_model", GravityMask = true, CollisionExempt = true };
+            var run = Spawn(f, cfg);
+            var v0 = run.Group.CurrentOrbit.velocitySystem.v;
+            long exitsBefore = f.Host.Space.EccLedger.ExitCount;
+
+            WithPerfProbe(() =>
+            {
+                run.Group.CurrentOrbit.velocitySystem = (SystemVec3)(v0.normalized * 4000.0);
+                run.Group.SetFlightControlCommand(new DVector3(0.5, 0.0, 0.0));
+                ProductionStep(f, run, 0.0, CombatDt);
+
+                Assert.Equal(AeroModelFailure.MachOutOfRange, run.Group.aeroModelFailure);
+                Assert.True(run.Group.aeroModelInvalidReported);
+                Assert.Equal(0.0, run.Group.flightControlCommand.magnitude, 12);
+                Assert.Equal(exitsBefore + 1, f.Host.Space.EccLedger.ExitCount);
+                Assert.Contains(errorSink, e => e.Contains("[气动·T2·ECC]") && e.Contains("MachOutOfRange")
+                    && e.Contains("Exit/ModelInvalid"));
+
+                // 恢复合法 Mach：模型有效清 reported 标志，手动命令不再被 Exit 清除。
+                run.Group.CurrentOrbit.velocitySystem = (SystemVec3)v0;
+                run.Group.SetFlightControlCommand(new DVector3(0.5, 0.0, 0.0));
+                ProductionStep(f, run, CombatDt, CombatDt);
+
+                Assert.Equal(AeroModelFailure.None, run.Group.aeroModelFailure);
+                Assert.False(run.Group.aeroModelInvalidReported);
+                Assert.True(run.Group.flightControlCommand.x > 0.4,
+                    $"恢复合法后命令应保留：{run.Group.flightControlCommand.x:F3}");
+                Assert.Equal(exitsBefore + 1, f.Host.Space.EccLedger.ExitCount);
+            });
+        }
+
+        [Fact]
+        public void AeroModel_TableMissing_ExitsHeldManualCommand()
+        {
+            using var f = new Fixture();
+            var cfg = new G4Config { Name = "E_model_table", GravityMask = true, CollisionExempt = true };
+            var run = Spawn(f, cfg);
+            // 空的 AeroPartDef ⇒ BuildSinglePartAeroTable 失败（表缺失，不退回 T1）。
+            run.Part.aeroDef = new AeroPartDef { defName = "PF_Aero_Empty_Test", label = "empty" };
+            run.Part.aeroDefResolved = true;
+            run.Group.SetFlightControlCommand(new DVector3(0.0, 1.0, 0.0));
+
+            ProductionStep(f, run, 0.0, CombatDt);
+
+            Assert.Equal(AeroModelFailure.TableMissing, run.Group.aeroModelFailure);
+            Assert.True(run.Group.aeroModelInvalidReported);
+            Assert.Equal(0.0, run.Group.flightControlCommand.magnitude, 12);
+            Assert.Contains(errorSink, e => e.Contains("[气动·T2·ECC]") && e.Contains("TableMissing"));
+        }
+
+        [Fact]
+        public void AttitudeClosure_SaturatedSasGoal_RecordsDemandDeliveredResidual()
+        {
+            using var f = new Fixture();
+            var cfg = new G4Config { Name = "E_model_sas", GravityMask = true, CollisionExempt = true };
+            var run = Spawn(f, cfg);
+
+            WithPerfProbe(() =>
+            {
+                run.Group.SetControlTargetOmega(new DVector3(1000.0, 0.0, 0.0));   // 远超额定/实际能力 ⇒ 饱和且残差 >0
+                ProductionStep(f, run, 0.0, CombatDt);
+
+                Assert.True(run.Group.attitudeEccEvaluated);
+                Assert.Equal(EccOutcome.Partial, run.Group.attitudeEccOutcome);
+                Assert.True(run.Group.attitudeEccDemand > run.Group.attitudeEccDelivered,
+                    $"demand={run.Group.attitudeEccDemand} delivered={run.Group.attitudeEccDelivered} residual={run.Group.attitudeEccResidual} outcome={run.Group.attitudeEccOutcome} fastPathCheck={run.Group.attitudeEccReason}");
+                Assert.True(run.Group.attitudeEccResidual > 0.0);
+                Assert.True(f.Host.Space.EccLedger.PartialCount >= 1);
+                Assert.True(f.Host.Space.EccLedger.ResidualMax > 0.0);
+                Assert.True(f.Host.Space.EccLedger.DemandTotal > 0.0);
+            });
         }
     }
 }

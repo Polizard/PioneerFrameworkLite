@@ -19,6 +19,9 @@ namespace PioneerFramework
         public DVector3 LocalOffset;
         /// <summary>内容版本：任何一格变化 +1（不跟 `partSetVersion` 混）。</summary>
         public int Version;
+        /// <summary>2026-12-24 Phase2（aero）：暴露面 24 桶派生缓存（瞬态、不落盘；由气动首次建表时惰性建，
+        /// 并挂到 `Grid.CellChanged` 做单格增量）。</summary>
+        internal AeroVoxelBuckets? AeroBuckets;
 
         /// <summary>命中格中心 → **实体局部**（块局部 + 偏移 → 件局部 → 实体局部）。</summary>
         public DVector3 CellCenterEntityLocal(SpacePart part, int x, int y, int z)

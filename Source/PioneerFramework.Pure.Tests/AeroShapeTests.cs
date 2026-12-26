@@ -41,6 +41,7 @@ namespace PioneerFramework.Pure.Tests
             var s = AeroShape.FromBox(new DVector3(30.0, 30.0, 30.0), dragCoefficient: 1.0);
 
             Assert.True(s.IsIsotropic);
+            Assert.False(s.isSphere);   // 等 CdA 盒是盒，不走球标量快路
             Assert.False(s.IsDegenerate);
             Assert.Equal(900.0, s.forwardCdA);
             Assert.Equal(900.0, s.leftCdA);
@@ -66,6 +67,7 @@ namespace PioneerFramework.Pure.Tests
             var s = AeroShape.Isotropic(cdA: 12.5, referenceLength: 3.0);
 
             Assert.True(s.IsIsotropic);
+            Assert.True(s.isSphere);
             Assert.False(s.IsDegenerate);
             Assert.Equal(12.5, s.forwardCdA);
             Assert.Equal(12.5, s.leftCdA);

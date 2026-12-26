@@ -96,6 +96,10 @@ namespace PioneerFramework
         private readonly ExpectationLedger eccLedger = new();
         internal ExpectationLedger EccLedger => eccLedger;
 
+        /// <summary>2026-12-24 E_model：本步并行物理区报出的模型失败组数（主线程 Prepare 复位；失败时原子自增）。
+        /// 正常步（0 失败且未开探针）主线程 ECC 处理直接早退 ⇒ 无逐群扫描开销。</summary>
+        private int aeroModelFailureCountThisStep;
+
         /// <summary>
         /// **带缓存的自身自取**（R5，2026-09-26）：`SpaceEntityGroup`（纯数据类，拿不到 `this`）与其它
         /// 需要"当前 SpaceGameComp"的地方走它 ⇒ 相位里不再做组件表线性扫描（理由同
@@ -2466,7 +2470,7 @@ namespace PioneerFramework
             // 2026-10-27：**燃烧期间不走这条** —— 制导的点火方向（低空是径向）与气流方向（切向）
             // 可差 ~90°，两条指向纪律同时写 angularVelocity ⇒ 主推轴永远对不准点火方向 ⇒ 锥角门关闭
             // ⇒ 有油不烧、原地掉高度（地表演示实测）。有推力时"机头沿推力"优先；滑行/再入才顺气流。
-            if (group.aeroAlignToAirflow && !group.hoverActive && !group.HasActiveBurn)
+            if (group.aeroInMediumThisStep && group.aeroAlignToAirflow && !group.hoverActive && !group.HasActiveBurn)
             {
                 DVector3 alignPos = group.CurrentOrbit.positionSystem.v;
                 DVector3 alignVel = group.CurrentOrbit.velocitySystem.v;
@@ -2598,19 +2602,24 @@ namespace PioneerFramework
                 if (subSteps <= 1)
                 {
                     // [A2-2] 气动（阻尼）：与引力同为"合力"的一部分；域外/真空 ⇒ **精确零**
-                    //   （三道"缺席即零"早退见 ComputeGroupAeroAccel）。jerk 不含气动项（局部带估算，见 AeroDrag.Accel）。
+                    //   （2026-12-25 惰性门：主线程采样 `aeroInMediumThisStep` 为 false ⇒ 整条气动/进气热路径不调）。
                     // ⚠ 零气动时**不加**（`fieldAcc + 零` 会把 −0.0 归一成 +0.0）⇒ 无气动的世界与旧码逐位一致。
-                    DVector3 aeroAcc = ComputeGroupAeroAccel(group, celestialMgr, pos, vel, sampleTick, dtSeconds,
-                        out DVector3 aeroTorque);
-                    aeroTorqueAccum += aeroTorque * dtSeconds;
-                    aeroTorqueWeight += dtSeconds;
+                    DVector3 aeroAcc = DVector3.zero;
+                    if (group.aeroInMediumThisStep)
+                    {
+                        aeroAcc = ComputeGroupAeroAccel(group, celestialMgr, pos, vel, sampleTick, dtSeconds,
+                            out DVector3 aeroTorque);
+                        aeroTorqueAccum += aeroTorque * dtSeconds;
+                        aeroTorqueWeight += dtSeconds;
+                    }
                     DVector3 totalAcc = aeroAcc.sqrMagnitude > 0.0 ? fieldAcc + aeroAcc : fieldAcc;
                     NBodyIntegrator.ThirdOrderTaylorStep(pos, vel, totalAcc, fieldJerk, dtSeconds,
                         out var newPos, out var newVel);
 
-                    // [A3] 进气充填（只算不写）：与气动**同一次上下文**（ρ、v_air 同口径），
-                    //   量记进结果，主线程统一入账（并行区不许改 `propulsion[].mass`）。
-                    result.IntakeFillKg = ComputeGroupIntakeFill(group, celestialMgr, pos, vel, dtSeconds, sampleTick);
+                    // [A3] 进气充填（只算不写）：与气动**同一次上下文**（ρ、v_air 同口径）；
+                    //   2026-12-25 惰性门：不在大气介质内直接 0（不调上下文/不扫内部件）。
+                    result.IntakeFillKg = group.aeroInMediumThisStep
+                        ? ComputeGroupIntakeFill(group, celestialMgr, pos, vel, dtSeconds, sampleTick) : 0.0;
 
                     result.NeedsUpdate = true;
                     result.NewPosition = newPos;
@@ -2627,10 +2636,15 @@ namespace PioneerFramework
                         ComputeGroupFieldAccelJerk(group, celestialMgr, sampleTick + i * subDt, scratch, subSources,
                             out var acc, out var jerk, out _, out _, timeSegment: true, statePosition: pos, stateVelocity: vel);
                         // [A2-2] 子步档：气动按**子步当前** (pos, vel) 重算（ρ 与 v_air 都随步内演化）；零时同上门。
-                        DVector3 subAero = ComputeGroupAeroAccel(group, celestialMgr, pos, vel, sampleTick + i * subDt,
-                            subDt, out DVector3 subTorque);
-                        aeroTorqueAccum += subTorque * subDt;
-                        aeroTorqueWeight += subDt;
+                        // 2026-12-25 惰性门：主线程未在大气介质内 ⇒ 整步不调气动热路径。
+                        DVector3 subAero = DVector3.zero;
+                        if (group.aeroInMediumThisStep)
+                        {
+                            subAero = ComputeGroupAeroAccel(group, celestialMgr, pos, vel, sampleTick + i * subDt,
+                                subDt, out DVector3 subTorque);
+                            aeroTorqueAccum += subTorque * subDt;
+                            aeroTorqueWeight += subDt;
+                        }
                         DVector3 subAcc = subAero.sqrMagnitude > 0.0 ? acc + subAero : acc;
                         NBodyIntegrator.ThirdOrderTaylorStep(pos, vel, subAcc, jerk, subDt, out pos, out vel);
                     }
@@ -2855,7 +2869,13 @@ namespace PioneerFramework
             torqueBody = DVector3.zero;
             if (!TryGetAeroContextWithSound(group, mgr, pos, vel, out double rho, out DVector3 vAir,
                     out double soundSpeed, physicsTick))
+            {
+                // E_model：有介质但缺热力学（v1 密度-only）是模型无效，不是合法真空零。
+                if (group.useAeroTable && group.aeroSampleKeyValid && group.aeroSample.hasMedium
+                    && !group.aeroSample.hasThermodynamics)
+                    MarkAeroModelFailure(group, AeroModelFailure.AtmosphereNoThermo, 0.0, 0.0, 0.0, 0.0);
                 return DVector3.zero;
+            }
 
             double mass = GetGroupMass(group, GetGroupPropulsionSource(group));
             var inertia = group.InertiaResult;
@@ -2875,18 +2895,30 @@ namespace PioneerFramework
                 var table = group.aeroTable;
                 if (table == null || group.aeroTableGeometryVersion != group.GeometryVersion)
                 {
-                    if (System.Threading.Interlocked.CompareExchange(ref aeroTableWarned, 1, 0) == 0)
-                        PhysicsLogError("[气动·T2] 群 G" + group.GroupId + " 置位 useAeroTable 但表无效/几何版本过期 ⇒ 本步无气动（不退回 T1）。");
+                    // E_model：失败显式化（主线程按 ECC Exit/Reject 处理并记原因），不退回 T1。
+                    MarkAeroModelFailure(group,
+                        table == null ? AeroModelFailure.TableMissing : AeroModelFailure.TableStale,
+                        mass, soundSpeed, vAir.magnitude, rho);
                     return DVector3.zero;
                 }
                 if (!table.TryEvaluate(vAir, rotation, rho, soundSpeed, mass, dtSeconds, com,
                         group.flightControlActual, out DVector3 t2Accel, out torqueBody))
                 {
-                    if (System.Threading.Interlocked.CompareExchange(ref aeroTableWarned, 1, 0) == 0)
-                        PhysicsLogError($"[气动·T2] 群 G{group.GroupId} 评估失败（质量/音速/Mach 表外）⇒ 本步无气动（不退回 T1）；mass={mass:F3} sound={soundSpeed:F3} |vAir|={vAir.magnitude:F3} Mach={(soundSpeed > 0.0 ? vAir.magnitude / soundSpeed : double.NaN):F4} rho={rho:F5} control=({group.flightControlActual.x:F3},{group.flightControlActual.y:F3},{group.flightControlActual.z:F3})。");
+                    double airSpeed = vAir.magnitude;
+                    double mach = soundSpeed > 0.0 ? airSpeed / soundSpeed : double.NaN;
+                    AeroModelFailure failure;
+                    if (!(mass > 0.0)) failure = AeroModelFailure.MassInvalid;
+                    else if (!(soundSpeed > 0.0)) failure = AeroModelFailure.SoundInvalid;
+                    else if (!(mach >= GroupAeroTable.MachGrid[0]
+                               && mach <= GroupAeroTable.MachGrid[GroupAeroTable.MachCount - 1]))
+                        failure = AeroModelFailure.MachOutOfRange;
+                    else failure = AeroModelFailure.Unknown;
+                    MarkAeroModelFailure(group, failure, mass, soundSpeed, airSpeed, rho);
                     torqueBody = DVector3.zero;
                     return DVector3.zero;
                 }
+                // 模型评估成功 ⇒ 清"已报告无效"状态（下次失效重新报告；主线程只在失败时读它）。
+                group.aeroModelInvalidReported = false;
                 if (refreshControlColumns)
                 {
                     group.controlTorqueColumnsValid = false;
@@ -2942,6 +2974,73 @@ namespace PioneerFramework
             return AeroDrag.Accel(rho, vAir, shape, axisFwd, axisLeft, axisUp, mass);
         }
 
+        /// <summary>2026-12-24 E_model：并行物理区按组记录本步首次 T2 模型失败（失败快照供主线程 ECC/日志）。</summary>
+        private void MarkAeroModelFailure(SpaceEntityGroup group, AeroModelFailure failure,
+            double massKg, double soundSpeed, double airSpeed, double rho)
+        {
+            if (group.aeroModelFailure != AeroModelFailure.None) return;
+            group.aeroModelFailure = failure;
+            group.aeroModelFailMassKg = massKg;
+            group.aeroModelFailSoundSpeed = soundSpeed;
+            group.aeroModelFailAirSpeed = airSpeed;
+            group.aeroModelFailRho = rho;
+            System.Threading.Interlocked.Increment(ref aeroModelFailureCountThisStep);
+        }
+
+        /// <summary>2026-12-24 E_model + 手动/SAS 目标级 Exit（主线程、物理步之后）：
+        /// · 有模型失败的组 ⇒ `Ecc.Resolve&lt;AeroModelKernel&gt;`（本步持有手动/SAS 目标 ⇒ Exit，否则 Reject）；
+        ///   非 Full 用 `ReleaseAeroControlGoal` 清目标/命令；进入无效状态每群每转换一条错误日志；
+        /// · 姿态 ECC 样本（P0-1 demand/delivered/residual）按 `PerfProbe.Enabled` 入账；
+        /// · 无失败且未开探针 ⇒ 直接早退（零逐群扫描开销）。</summary>
+        private void ProcessAeroExpectations(double dtSeconds, double physicsTick,
+            List<SpaceEntityGroup> movableGroups)
+        {
+            if (aeroModelFailureCountThisStep == 0 && !PerfProbe.Enabled) return;
+            for (int i = 0; i < movableGroups.Count; i++)
+            {
+                var group = movableGroups[i];
+                if (group == null) continue;
+                if (PerfProbe.Enabled && group.attitudeEccEvaluated)
+                {
+                    eccLedger.RecordExpectation(new ExpectationSample(physicsTick,
+                        group.attitudeEccOutcome, group.attitudeEccReason,
+                        group.attitudeEccDemand, group.attitudeEccDelivered, group.attitudeEccResidual));
+                }
+                if (group.aeroModelFailure == AeroModelFailure.None) continue;
+
+                bool hold = group.aeroGoalHeldThisStep
+                    || group.flightControlCommand.sqrMagnitude > 0.0
+                    || group.flightControlCommandFromAllocation;
+                var ctx = new EccContext(physicsTick, dtSeconds, hold);
+                double soundSpeed = group.aeroModelFailSoundSpeed;
+                double airSpeed = group.aeroModelFailAirSpeed;
+                double mach = soundSpeed > 0.0 ? airSpeed / soundSpeed : double.NaN;
+                var failure = group.aeroModelFailure;
+                bool hasTable = failure != AeroModelFailure.TableMissing && group.aeroTable != null;
+                bool versionMatch = failure != AeroModelFailure.TableStale
+                    && group.aeroTableGeometryVersion == group.GeometryVersion;
+                bool hasThermo = failure != AeroModelFailure.AtmosphereNoThermo;
+                if (failure == AeroModelFailure.Unknown) mach = double.NaN;
+                var input = new AeroModelInput(hasTable, versionMatch, hasThermo,
+                    group.aeroModelFailMassKg, soundSpeed, mach,
+                    GroupAeroTable.MachGrid[0], GroupAeroTable.MachGrid[GroupAeroTable.MachCount - 1]);
+                EccCoverage<double, double> coverage =
+                    Ecc.Resolve<AeroModelKernel, AeroModelInput, double, double, double>(in input, in ctx);
+                if (PerfProbe.Enabled)
+                    eccLedger.RecordExpectation(new ExpectationSample(physicsTick,
+                        coverage.Outcome, coverage.Reason, 1.0, 0.0, 1.0));
+                if (coverage.Outcome != EccOutcome.Full)
+                    ReleaseAeroControlGoal(group);
+                if (!group.aeroModelInvalidReported)
+                {
+                    group.aeroModelInvalidReported = true;
+                    PhysicsLogError($"[气动·T2·ECC] G{group.GroupId} 模型无效（{failure}：mass={group.aeroModelFailMassKg:F3} "
+                        + $"sound={soundSpeed:F3} |vAir|={airSpeed:F3} Mach={mach:F4} rho={group.aeroModelFailRho:F5}）"
+                        + $"⇒ {coverage.Outcome}/{coverage.Reason}：清除手动/SAS 控制目标（不退回 T1、不静默零气动）。");
+                }
+            }
+        }
+
         /// <summary>B3b 诊断：用与物理步同口径评估一次 T2（只读；不改状态；验收用）。</summary>
         internal string DebugProbeGroupAero(int groupId)
         {
@@ -2975,9 +3074,37 @@ namespace PioneerFramework
                 + $"{group.flightControlActual.y:F3},{group.flightControlActual.z:F3})";
         }
 
+        /// <summary>2026-12-25（惰性气动）：主线程每步先采样一次大气上下文（写入 `aeroSample` 缓存），
+        /// 写 `aeroInMediumThisStep` / `aeroContextValidThisStep`：
+        /// · `aeroInMediumThisStep` = 在大气介质内（含缺热力学；T1/T2 共用并行门；false ⇒ 主线程不建/不维护 T2 表、
+        ///   并行区不调气动/进气/气流对准热路径）；
+        /// · `aeroContextValidThisStep` = 有介质且热力学有效（T2 精度限制/时间尺度用）。
+        /// 排除与 `ComputeGroupPhysics` 不进气动分支的组一致（不可动/落地/搬运/圆轨/解析悬浮）。</summary>
+        private void PrepareAeroContextPlan(CelestialBodyManager celestialMgr, double sampleTick)
+        {
+            foreach (var group in groups.Values)
+            {
+                if (group == null) continue;
+                group.aeroInMediumThisStep = false;
+                group.aeroContextValidThisStep = false;
+                if (!group.IsMovable) continue;
+                if (group.landed || group.transferActive || group.IsCircularOrbit) continue;
+                if (group.hoverActive && group.hoverAnalytic) continue;
+                DVector3 pos = group.CurrentOrbit.positionSystem.v;
+                DVector3 vel = group.CurrentOrbit.velocitySystem.v;
+                bool valid = TryGetAeroContextWithSound(group, celestialMgr, pos, vel,
+                    out _, out _, out _, sampleTick);
+                group.aeroContextValidThisStep = valid;
+                group.aeroInMediumThisStep = valid || (group.aeroSampleKeyValid &&
+                    group.aeroSampleSeconds == sampleTick && group.aeroSampleBodyId == group.CelestialBodyId &&
+                    group.aeroSample.hasMedium);
+            }
+        }
+
         /// <summary>
         /// B1：单 part、无 Map 的 T2 表烘焙（主线程；`GeometryVersion` 变才重烘）。
         /// 单 part 被摧毁 ⇒ 合法空表（零气动）；多实体/多 part/Map/几何非法 ⇒ null（失败，不退回 T1）。
+        /// 2026-12-25：仅当本步 `aeroInMediumThisStep`（在大气介质内）才维护/建表；真空不烘不维护。
         /// </summary>
         private void PrepareGroupAeroTables()
         {
@@ -2985,43 +3112,53 @@ namespace PioneerFramework
             {
                 if (group == null) continue;
 
-                // B2a：单 part 无 Map 的 aeroDef 自动选择（每群每步 O(1) 版本比较；只解析一次）。
+                // 2026-12-24 Phase1 A 方案：无 Map 单 part / 多 part 的 aeroDef 自动选择
+                // （每群每步 O(1) 版本比较；只在几何版本变化时扫 part/解析一次）。
                 if (!group.useAeroTable && group.aeroDefCheckVersion != group.GeometryVersion)
                 {
                     group.aeroDefCheckVersion = group.GeometryVersion;
-                    if (TryGetSinglePartNoMap(group, out var candidate) && candidate != null)
-                    {
-                        var aeroDef = ResolvePartAeroDef(candidate);
-                        if (aeroDef != null || candidate.aeroDefInvalid)
-                            group.useAeroTable = true;
-                    }
+                    SelectAeroTableMode(group);
                 }
                 if (!group.useAeroTable) continue;
-                if (group.aeroTable != null && group.aeroTableGeometryVersion == group.GeometryVersion)
+                if (!group.aeroInMediumThisStep) continue;   // 2026-12-25 惰性：不在大气内不建/不维护表
+
+                // 2026-12-24 Phase2.5：统一维护管线——单一来源解析 + 单一缓存键 + 单一构建入口
+                // （单 part 旋转盒 / 多 part 或 Map 包络盒 / 单独 Mappart 体素面都在此收口）。
+                AeroTableSource source = ResolveAeroTableSource(group);
+                if (IsAeroTableCurrent(group, in source))
                 {
-                    group.useFlightControl = group.aeroTable.hasControlSurfaces;
+                    group.useFlightControl = group.aeroTable!.hasControlSurfaces;
                     continue;
                 }
 
-                var table = BuildSinglePartAeroTable(group, out string? failure);
+                string? failure;
+                GroupAeroTable? table = BuildGroupAeroTable(group, in source, out failure);
                 group.aeroTable = table;
                 group.aeroTableGeometryVersion = group.GeometryVersion;
+                group.aeroTableSourceKind = source.Kind;
+                group.aeroTableSourceId = source.SourceId;
+                group.aeroTableSourceVersion = source.SourceVersion;
                 group.useFlightControl = table != null && table.hasControlSurfaces;
                 if (table == null &&
                     System.Threading.Interlocked.CompareExchange(ref aeroTableWarned, 1, 0) == 0)
                     PhysicsLogError("[气动·T2] 群 G" + group.GroupId + " 表构建失败：" +
-                        (failure ?? "单 part 无 Map 合法几何/数据缺失") + "（不退回 T1）。");
+                        (failure ?? "无 Map 合法几何/数据缺失") + "（不退回 T1）。");
             }
         }
 
-        /// <summary>2026-12-24：主线程预判本步哪些组是 T2 大气气动组（决定是否需要气动精度限制）。
-        /// 放在 `PrepareGroupAeroTables` 之后、`StepFlightControl` 之前（建表后表已就绪）。</summary>
-        private void PrepareAeroPrecisionPlan(CelestialBodyManager celestialMgr, double sampleTick)
+        /// <summary>2026-12-24/25：主线程预判本步哪些组是 T2 大气气动组（决定是否需要气动精度限制）。
+        /// 放在 `PrepareAeroContextPlan` → `PrepareGroupAeroTables` 之后、`StepFlightControl` 之前；
+        /// 上下文已由 `PrepareAeroContextPlan` 采样（`aeroContextValidThisStep`），此处不再重采。</summary>
+        private void PrepareAeroPrecisionPlan()
         {
+            aeroModelFailureCountThisStep = 0;
             foreach (var group in groups.Values)
             {
                 if (group == null) continue;
-                bool ctx = ShouldUseAeroPrecision(group, celestialMgr, sampleTick);
+                group.aeroModelFailure = AeroModelFailure.None;
+                group.aeroGoalHeldThisStep = false;
+                group.attitudeEccEvaluated = false;
+                bool ctx = ShouldUseAeroPrecision(group);
                 group.aeroPrecisionContextThisStep = ctx;
                 if (!ctx)
                 {
@@ -3031,17 +3168,13 @@ namespace PioneerFramework
             }
         }
 
-        private bool ShouldUseAeroPrecision(SpaceEntityGroup group, CelestialBodyManager celestialMgr,
-            double sampleTick)
+        private static bool ShouldUseAeroPrecision(SpaceEntityGroup group)
         {
             if (!group.useAeroTable || group.aeroTable == null) return false;
             if (group.aeroTableGeometryVersion != group.GeometryVersion) return false;
-            if (group.landed || group.transferActive || group.IsCircularOrbit || group.torqueFreePhysics)
-                return false;
-            if (group.hoverActive && group.hoverAnalytic) return false;
-            DVector3 pos = group.CurrentOrbit.positionSystem.v;
-            DVector3 vel = group.CurrentOrbit.velocitySystem.v;
-            return TryGetAeroContextWithSound(group, celestialMgr, pos, vel, out _, out _, out _, sampleTick);
+            if (group.torqueFreePhysics) return false;
+            // landed/transfer/圆轨/解析悬浮已在 PrepareAeroContextPlan 排除（valid=false）。
+            return group.aeroContextValidThisStep;
         }
 
         /// <summary>B2b1：单个组的操纵面实际偏转按表内归一化速率向命令移动，夹紧 [-1,1]；
@@ -3083,26 +3216,6 @@ namespace PioneerFramework
             return next;
         }
 
-        /// <summary>B2a：单 part 无 Map 的 part；否则 false（不扫描全表，最多看两个实体/两个 part）。</summary>
-        private bool TryGetSinglePartNoMap(SpaceEntityGroup group, out SpacePart? part)
-        {
-            part = null;
-            if (group.GetLinkedMapComp() != null) return false;
-            int entityCount = 0;
-            SpaceEntity? entity = null;
-            foreach (int eid in group.GetEntityIds())
-            {
-                if (++entityCount > 1) return false;
-                var e = GetEntityById(eid);
-                if (e == null) return false;
-                entity = e;
-            }
-            if (entityCount != 1 || entity == null) return false;
-            if (entity.Parts.Count != 1) return false;
-            part = entity.Parts[0];
-            return part != null;
-        }
-
         /// <summary>B2a：主线程解析 aeroDef（直接引用 / ShipPartDef.aeroRef）；无 ShipPartDef ⇒ 无 aeroDef（T1）。
         /// aeroRef 存在但解析不到 ⇒ `aeroDefInvalid`（失败，不当作无翼面）。</summary>
         private static AeroPartDef? ResolvePartAeroDef(SpacePart part)
@@ -3123,14 +3236,430 @@ namespace PioneerFramework
             return aeroDef;
         }
 
-        private GroupAeroTable? BuildSinglePartAeroTable(SpaceEntityGroup group, out string? failure)
+        /// <summary>2026-12-25 Phase 3（D8 A★）：T1 只留 `IsDebris` 碎片；其余非碎片且有部件的组
+        /// 全部自动 T2（单 part/多 part/Map；无 `aeroDef` = D1 包络盒）。无部件保持原 T1 行为。</summary>
+        private void SelectAeroTableMode(SpaceEntityGroup group)
+        {
+            if (group.IsDebris) return;
+            int totalParts = 0;
+            foreach (int eid in group.GetEntityIds())
+            {
+                var e = GetEntityById(eid);
+                if (e?.Parts == null) continue;
+                totalParts += e.Parts.Count;
+            }
+            if (totalParts > 0) group.useAeroTable = true;
+        }
+
+        private readonly struct AeroPartEntry
+        {
+            public readonly int EntityId;
+            public readonly SpaceEntity Entity;
+            public readonly SpacePart Part;
+            public AeroPartEntry(int entityId, SpaceEntity entity, SpacePart part)
+            {
+                EntityId = entityId; Entity = entity; Part = part;
+            }
+        }
+
+        /// <summary>2026-12-24 Phase2/2.5：气动表几何来源描述符（统一维护键 + 单次解析结果）。</summary>
+        private readonly struct AeroTableSource
+        {
+            public readonly AeroTableSourceKind Kind;
+            public readonly SpaceEntity? Entity;
+            public readonly SpacePart? Part;
+            public readonly MappartVoxel? Voxel;
+            public readonly int SourceId;
+            public readonly int SourceVersion;
+
+            private AeroTableSource(AeroTableSourceKind kind, SpaceEntity? entity, SpacePart? part,
+                MappartVoxel? voxel, int sourceId, int sourceVersion)
+            {
+                Kind = kind; Entity = entity; Part = part; Voxel = voxel;
+                SourceId = sourceId; SourceVersion = sourceVersion;
+            }
+
+            public static AeroTableSource SinglePartBox(SpacePart part)
+                => new(AeroTableSourceKind.SinglePartBox, null, part, null, -1, -1);
+            public static AeroTableSource EnvelopeBox()
+                => new(AeroTableSourceKind.EnvelopeBox, null, null, null, -1, -1);
+            public static AeroTableSource VoxelFaces(SpaceEntity entity, SpacePart part, MappartVoxel voxel,
+                int mapId)
+                => new(AeroTableSourceKind.VoxelFaces, entity, part, voxel, mapId, voxel.Version);
+        }
+
+        /// <summary>2026-12-24 Phase2.5：每群每步唯一的来源解析（统一前散在 IsMapAeroTableCurrent / BuildMapAeroTable /
+        /// PrepareGroupAeroTables 多处）。
+        /// Map 组：单独 Mappart 无旋转+未摧毁+有块 ⇒ 体素面；否则 ⇒ 显式包络盒（D1/D5 A）。
+        /// 非 Map 组：单 part ⇒ 旋转盒；其余 ⇒ 多 part 包络盒。
+        /// 2026-12-25 性能打磨：单趟遍历同时完成 Map 链接判定与单 part 判定（不再调 GetLinkedMapComp 二次遍历；
+        /// Map 判定语义与 `SpaceEntityGroup.GetLinkedMapComp` 保持一致）。</summary>
+        private AeroTableSource ResolveAeroTableSource(SpaceEntityGroup group)
+        {
+            int entityCount = 0;
+            SpaceEntity? firstEntity = null;
+            foreach (int eid in group.GetEntityIds())
+            {
+                var e = GetEntityById(eid);
+                entityCount++;
+                if (e == null) continue;
+                if (firstEntity == null) firstEntity = e;
+                if (e.MapId < 0) continue;
+
+                var mc = GetMapComponent<SpaceMapComp>(e.MapId);
+                if (mc == null)
+                {
+                    Map map = SpaceMapGenerator.FindPocketMap(e.MapId);
+                    if (map != null) mc = map.GetComponent<SpaceMapComp>();
+                }
+                if (mc != null)
+                {
+                    if (TryGetMapVoxelContext(group, out var entity, out var part, out var voxel))
+                        return AeroTableSource.VoxelFaces(entity, part, voxel, part.linkedMapId);
+                    return AeroTableSource.EnvelopeBox();
+                }
+            }
+            if (entityCount == 1 && firstEntity != null && firstEntity.Parts != null &&
+                firstEntity.Parts.Count == 1 && firstEntity.Parts[0] != null)
+                return AeroTableSource.SinglePartBox(firstEntity.Parts[0]);
+            return AeroTableSource.EnvelopeBox();
+        }
+
+        /// <summary>2026-12-24 Phase2.5：统一缓存键——GeometryVersion + 来源种类/Id/版本全部匹配才复用。
+        /// （Map 体素内容变化只动 `MappartVoxel.Version`，不 bump GeometryVersion；此处仍然能判过期。）</summary>
+        private static bool IsAeroTableCurrent(SpaceEntityGroup group, in AeroTableSource source)
+        {
+            if (group.aeroTable == null || group.aeroTableGeometryVersion != group.GeometryVersion) return false;
+            if (group.aeroTableSourceKind != source.Kind) return false;
+            if (group.aeroTableSourceId != source.SourceId) return false;
+            return group.aeroTableSourceVersion == source.SourceVersion;
+        }
+
+        /// <summary>2026-12-24 Phase2.5：统一构建入口（按来源种类分派到既有几何原语；公式/参数不变）。</summary>
+        private GroupAeroTable? BuildGroupAeroTable(SpaceEntityGroup group, in AeroTableSource source,
+            out string? failure)
+        {
+            switch (source.Kind)
+            {
+                case AeroTableSourceKind.SinglePartBox:
+                    return BuildSinglePartAeroTable(group, source.Part!, out failure);
+                case AeroTableSourceKind.EnvelopeBox:
+                    return BuildEnvelopeAeroTable(group, in source, out failure);
+                case AeroTableSourceKind.VoxelFaces:
+                    return BuildVoxelFaceAeroTable(group, in source, out failure);
+                default:
+                    failure = "未知气动表来源";
+                    return null;
+            }
+        }
+
+        /// <summary>单独 Mappart 体素激活域：1 实体×1 part、linkedMapId≥0、未摧毁、件无旋转、有体素块。
+        /// 注：与 `VoxelShipSource.TryBuildMapHull` 同域（但这里不要求未摧毁由调用方判断；此处直接排除已摧毁）。</summary>
+        private bool TryGetMapVoxelContext(SpaceEntityGroup group, out SpaceEntity entity, out SpacePart part,
+            out MappartVoxel voxel)
+        {
+            entity = null!; part = null!; voxel = null!;
+            if (!VoxelShipSource.TryGetMapHullPart(group, this, out entity, out part)) return false;
+            if (part.isDestroyed) return false;
+            if (!PartGeometry.IsIdentityOrZero(part.rotationShip)) return false;
+            return MappartVoxelRegistry.TryGetForPart(part, out voxel) && voxel != null && voxel.Grid != null;
+        }
+
+        /// <summary>2026-12-24 Phase2.5：体素桶单一挂接点（首次全量 Rebuild；`CellChanged +=` 链式订阅，
+        /// 不覆盖既有观察者；桶所有权留在 MappartVoxel）。</summary>
+        private static AeroVoxelBuckets EnsureVoxelAeroBuckets(MappartVoxel voxel)
+        {
+            AeroVoxelBuckets? existing = voxel.AeroBuckets;
+            if (existing != null) return existing;
+            var buckets = new AeroVoxelBuckets();
+            buckets.Rebuild(voxel.Grid);
+            voxel.AeroBuckets = buckets;
+            voxel.Grid.CellChanged += (g, x, y, z, oldSolid, oldTag, newSolid, newTag) =>
+                buckets.ApplyCellChange(g, x, y, z, oldSolid, oldTag, newSolid, newTag);
+            return buckets;
+        }
+
+        /// <summary>2026-12-24 Phase2/2.5：单独 Mappart 体素暴露面 24 桶 + 可选 aeroDef 翼面 → T2 表。</summary>
+        private GroupAeroTable? BuildVoxelFaceAeroTable(SpaceEntityGroup group, in AeroTableSource source,
+            out string? failure)
         {
             failure = null;
-            if (!TryGetSinglePartNoMap(group, out var part) || part == null)
+            var entity = source.Entity!;
+            var part = source.Part!;
+            var voxel = source.Voxel!;
+            AeroVoxelBuckets buckets = EnsureVoxelAeroBuckets(voxel);
+            var wings = new List<AeroWingElement>();
+            AeroPartDef? aeroDef = ResolvePartAeroDef(part);
+            if (aeroDef == null && part.aeroDefInvalid)
             {
-                failure = "不是单 part 无 Map";
+                failure = "aeroRef 解析失败";
                 return null;
             }
+            var airfoilCache = new Dictionary<AirfoilDef, AeroAirfoilTable>();
+            if (aeroDef != null && !TryAppendAeroSurfaces(part, aeroDef, entity.Position, wings,
+                    airfoilCache, out failure))
+                return null;
+            DVector3 origin = entity.Position + part.positionShip + voxel.LocalOffset;
+            if (!GroupAeroTable.TryBuildFromFaces(wings, buckets.Area, buckets.Hx, buckets.Hy, buckets.Hz,
+                    1.0, origin, group.GeometryVersion, out var faceTable) || faceTable == null)
+            {
+                failure = "表烘焙失败（面桶/翼面）";
+                return null;
+            }
+            group.aeroMapEnvelopeLogged = false;
+            return faceTable;
+        }
+
+        /// <summary>2026-12-24 Phase1 A（多 part 无 Map）/ Phase2（Map 显式包络盒）共用：
+        /// D1：整船包络盒（所有未摧毁 part 的旋转后 OBB 并集 AABB，含 entity.Position + boundsCenterShip，
+        /// Cd=0.35）；D2：全部未摧毁 part 的 aeroDef 翼面/操纵面（位置含 entity.Position，排序 (entityId,partId)）；
+        /// D3：不建模遮挡；几何非法/aeroDefInvalid ⇒ null（失败，不退回 T1）。</summary>
+        private GroupAeroTable? BuildEnvelopeAeroTable(SpaceEntityGroup group, in AeroTableSource source,
+            out string? failure)
+        {
+            failure = null;
+            if (source.Kind != AeroTableSourceKind.EnvelopeBox)
+            {
+                failure = "来源不是包络盒";
+                return null;
+            }
+            bool mapGroup = group.GetLinkedMapComp() != null;
+            if (mapGroup && !group.aeroMapEnvelopeLogged)
+            {
+                group.aeroMapEnvelopeLogged = true;
+                PhysicsLogWarning($"[气动·T2] G{group.GroupId} Map/Mappart 走显式包络盒（无体素块/旋转件/多 part 不细化；不静默零）。");
+            }
+            var entries = new List<AeroPartEntry>();
+            int totalParts = 0;
+            foreach (int eid in group.GetEntityIds())
+            {
+                var entity = GetEntityById(eid);
+                if (entity == null)
+                {
+                    failure = "group 含缺失实体";
+                    return null;
+                }
+                var parts = entity.Parts;
+                if (parts == null)
+                {
+                    failure = "实体无部件表";
+                    return null;
+                }
+                totalParts += parts.Count;
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    var p = parts[i];
+                    if (p == null)
+                    {
+                        failure = "part null";
+                        return null;
+                    }
+                    if (p.isDestroyed) continue;
+                    entries.Add(new AeroPartEntry(eid, entity, p));
+                }
+            }
+            if (!mapGroup && totalParts < 2)
+            {
+                failure = "不是多 part 无 Map";
+                return null;
+            }
+            int version = group.GeometryVersion;
+            if (entries.Count == 0) return GroupAeroTable.Empty(version);
+            entries.Sort((a, b) =>
+            {
+                int c = a.EntityId.CompareTo(b.EntityId);
+                return c != 0 ? c : a.Part.partId.CompareTo(b.Part.partId);
+            });
+
+            double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
+            double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                var part = entry.Part;
+                var b = part.boundsSizeShip;
+                if (!b.IsFinite() || !(b.x > 0.0) || !(b.y > 0.0) || !(b.z > 0.0))
+                {
+                    failure = "part 物理盒退化";
+                    return null;
+                }
+                double hx = b.x * 0.5, hy = b.y * 0.5, hz = b.z * 0.5;
+                var rot = PartGeometry.EffectiveRotation(part.rotationShip);
+                if (rot != DQuaternion.identity)
+                {
+                    var ax = DVector3.Rotate(new DVector3(hx, 0.0, 0.0), rot);
+                    var ay = DVector3.Rotate(new DVector3(0.0, hy, 0.0), rot);
+                    var az = DVector3.Rotate(new DVector3(0.0, 0.0, hz), rot);
+                    hx = Math.Abs(ax.x) + Math.Abs(ay.x) + Math.Abs(az.x);
+                    hy = Math.Abs(ax.y) + Math.Abs(ay.y) + Math.Abs(az.y);
+                    hz = Math.Abs(ax.z) + Math.Abs(ay.z) + Math.Abs(az.z);
+                }
+                DVector3 center = entry.Entity.Position
+                    + PartGeometry.EnvelopeCenterLocal(part.positionShip, part.boundsCenterShip, rot);
+                minX = Math.Min(minX, center.x - hx); maxX = Math.Max(maxX, center.x + hx);
+                minY = Math.Min(minY, center.y - hy); maxY = Math.Max(maxY, center.y + hy);
+                minZ = Math.Min(minZ, center.z - hz); maxZ = Math.Max(maxZ, center.z + hz);
+            }
+            var size = new DVector3(maxX - minX, maxY - minY, maxZ - minZ);
+            if (!(size.x > 0.0) || !(size.y > 0.0) || !(size.z > 0.0))
+            {
+                failure = "包络盒退化";
+                return null;
+            }
+            var boxCenter = new DVector3((maxX + minX) * 0.5, (maxY + minY) * 0.5, (maxZ + minZ) * 0.5);
+            double cd = AeroShape.DefaultDragCoefficient;
+            var box = new AeroBoxElement(boxCenter, DVector3.right, DVector3.up, DVector3.forward,
+                cd * size.y * size.z, cd * size.x * size.z, cd * size.x * size.y);
+
+            var wings = new List<AeroWingElement>();
+            var airfoilCache = new Dictionary<AirfoilDef, AeroAirfoilTable>();
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                AeroPartDef? aeroDef = ResolvePartAeroDef(entry.Part);
+                if (aeroDef == null && entry.Part.aeroDefInvalid)
+                {
+                    failure = "aeroRef 解析失败";
+                    return null;
+                }
+                if (aeroDef == null) continue;
+                if (!TryAppendAeroSurfaces(entry.Part, aeroDef, entry.Entity.Position, wings,
+                        airfoilCache, out failure))
+                    return null;
+            }
+            if (!GroupAeroTable.TryBuild(new[] { box }, wings, version, out var table))
+            {
+                failure = "表烘焙失败（几何/翼型 α/M 越界）";
+                return null;
+            }
+            return table;
+        }
+
+        /// <summary>把单个 part 的 aeroDef 翼面/操纵面追加到表构建列表；单 part 路径 baseOffset=zero（逐位不变），
+        /// 多 part 路径 baseOffset=entity.Position（D2）。</summary>
+        private static bool TryAppendAeroSurfaces(SpacePart part, AeroPartDef aeroDef, DVector3 baseOffset,
+            List<AeroWingElement> wings, Dictionary<AirfoilDef, AeroAirfoilTable> airfoilCache,
+            out string? failure)
+        {
+            failure = null;
+            if (aeroDef.surfaces == null || aeroDef.surfaces.Count == 0)
+            {
+                failure = "AeroPartDef 无 surfaces";
+                return false;
+            }
+            foreach (string error in aeroDef.ConfigErrors())
+            {
+                failure = "AeroPartDef ConfigErrors: " + error;
+                return false;
+            }
+            for (int s = 0; s < aeroDef.surfaces.Count; s++)
+            {
+                var surface = aeroDef.surfaces[s];
+                if (surface == null)
+                {
+                    failure = "surface null";
+                    return false;
+                }
+                int channel;
+                double maxDeflectionRad;
+                double normalizedRate;
+                if (surface.kind == AeroSurfaceKind.Wing)
+                {
+                    channel = 0;
+                    maxDeflectionRad = 0.0;
+                    normalizedRate = 0.0;
+                }
+                else if (surface.kind == AeroSurfaceKind.ControlSurface)
+                {
+                    channel = surface.channel switch
+                    {
+                        AeroControlChannel.Pitch => AeroWingElement.ChannelPitch,
+                        AeroControlChannel.Roll => AeroWingElement.ChannelRoll,
+                        AeroControlChannel.Yaw => AeroWingElement.ChannelYaw,
+                        _ => 0,
+                    };
+                    if (channel == 0)
+                    {
+                        failure = "ControlSurface 通道非法";
+                        return false;
+                    }
+                    if (!(surface.maxDeflectionDeg > 0f) || !(surface.deflectionRateDegPerSec > 0f))
+                    {
+                        failure = "ControlSurface 偏转/速率非法";
+                        return false;
+                    }
+                    maxDeflectionRad = surface.maxDeflectionDeg * AeroMath.Deg2Rad;
+                    normalizedRate = surface.deflectionRateDegPerSec / surface.maxDeflectionDeg;
+                }
+                else
+                {
+                    failure = "surface kind 非 Wing/ControlSurface";
+                    return false;
+                }
+                AirfoilDef? airfoil = surface.airfoil?.Resolve();
+                if (airfoil == null || airfoil.slices == null || airfoil.slices.Count == 0)
+                {
+                    failure = "翼型无法解析/无 slices";
+                    return false;
+                }
+                AeroAirfoilTable? pureAirfoil;
+                if (!airfoilCache.TryGetValue(airfoil, out pureAirfoil))
+                {
+                    var slices = new List<AeroAirfoilSlice>(airfoil.slices.Count);
+                    for (int si = 0; si < airfoil.slices.Count; si++)
+                    {
+                        var slice = airfoil.slices[si];
+                        if (slice?.points == null || slice.points.Count < 2)
+                        {
+                            failure = "翼型切片无效";
+                            return false;
+                        }
+                        int n = slice.points.Count;
+                        var alphas = new double[n];
+                        var cls = new double[n];
+                        var cds = new double[n];
+                        for (int i = 0; i < n; i++)
+                        {
+                            var point = slice.points[i];
+                            if (point == null)
+                            {
+                                failure = "翼型点 null";
+                                return false;
+                            }
+                            alphas[i] = point.alphaDeg;
+                            cls[i] = point.cl;
+                            cds[i] = point.cd;
+                        }
+                        slices.Add(new AeroAirfoilSlice(slice.mach, slice.clDeflectPerRadian, alphas, cls, cds,
+                            slice.cdDeflectPerRadian));
+                    }
+                    if (!AeroAirfoilTable.TryBuild(slices, out pureAirfoil) || pureAirfoil == null)
+                    {
+                        failure = "翼型表无效";
+                        return false;
+                    }
+                    airfoilCache[airfoil] = pureAirfoil;
+                }
+                DVector3 localPos = new(surface.positionX, surface.positionY, surface.positionZ);
+                DVector3 pos = baseOffset + part.positionShip + DVector3.Rotate(localPos, part.rotationShip);
+                DQuaternion surfaceRot = DQuaternion.AngleAxis(surface.yawDeg * AeroMath.Deg2Rad, DVector3.up)
+                    * DQuaternion.AngleAxis(surface.pitchDeg * AeroMath.Deg2Rad, DVector3.right)
+                    * DQuaternion.AngleAxis(surface.rollDeg * AeroMath.Deg2Rad, DVector3.forward);
+                DQuaternion wingRot = part.rotationShip * surfaceRot;
+                DVector3 spanAxis = DVector3.Rotate(DVector3.right, wingRot);
+                DVector3 chordAxis = DVector3.Rotate(DVector3.forward, wingRot);
+                DVector3 normalAxis = DVector3.Rotate(DVector3.up, wingRot);
+                wings.Add(new AeroWingElement(pos, spanAxis, chordAxis, normalAxis,
+                    surface.areaSquareMeters, surface.spanMeters, pureAirfoil,
+                    channel, maxDeflectionRad, normalizedRate, surface.controlSign));
+            }
+            return true;
+        }
+
+        private GroupAeroTable? BuildSinglePartAeroTable(SpaceEntityGroup group, SpacePart part,
+            out string? failure)
+        {
+            failure = null;
             int version = group.GeometryVersion;
             if (part.isDestroyed) return GroupAeroTable.Empty(version);
             AeroPartDef? aeroDef = ResolvePartAeroDef(part);
@@ -3156,114 +3685,10 @@ namespace PioneerFramework
             var boxes = new List<AeroBoxElement>(1) { box };
             var wings = new List<AeroWingElement>();
 
-            if (aeroDef != null)
-            {
-                if (aeroDef.surfaces == null || aeroDef.surfaces.Count == 0)
-                {
-                    failure = "AeroPartDef 无 surfaces";
-                    return null;
-                }
-                foreach (string error in aeroDef.ConfigErrors())
-                {
-                    failure = "AeroPartDef ConfigErrors: " + error;
-                    return null;
-                }
-                for (int s = 0; s < aeroDef.surfaces.Count; s++)
-                {
-                    var surface = aeroDef.surfaces[s];
-                    if (surface == null)
-                    {
-                        failure = "surface null";
-                        return null;
-                    }
-                    int channel;
-                    double maxDeflectionRad;
-                    double normalizedRate;
-                    if (surface.kind == AeroSurfaceKind.Wing)
-                    {
-                        channel = 0;
-                        maxDeflectionRad = 0.0;
-                        normalizedRate = 0.0;
-                    }
-                    else if (surface.kind == AeroSurfaceKind.ControlSurface)
-                    {
-                        channel = surface.channel switch
-                        {
-                            AeroControlChannel.Pitch => AeroWingElement.ChannelPitch,
-                            AeroControlChannel.Roll => AeroWingElement.ChannelRoll,
-                            AeroControlChannel.Yaw => AeroWingElement.ChannelYaw,
-                            _ => 0,
-                        };
-                        if (channel == 0)
-                        {
-                            failure = "ControlSurface 通道非法";
-                            return null;
-                        }
-                        if (!(surface.maxDeflectionDeg > 0f) || !(surface.deflectionRateDegPerSec > 0f))
-                        {
-                            failure = "ControlSurface 偏转/速率非法";
-                            return null;
-                        }
-                        maxDeflectionRad = surface.maxDeflectionDeg * AeroMath.Deg2Rad;
-                        normalizedRate = surface.deflectionRateDegPerSec / surface.maxDeflectionDeg;
-                    }
-                    else
-                    {
-                        failure = "surface kind 非 Wing/ControlSurface";
-                        return null;
-                    }
-                    AirfoilDef? airfoil = surface.airfoil?.Resolve();
-                    if (airfoil == null || airfoil.slices == null || airfoil.slices.Count == 0)
-                    {
-                        failure = "翼型无法解析/无 slices";
-                        return null;
-                    }
-                    var slices = new List<AeroAirfoilSlice>(airfoil.slices.Count);
-                    for (int si = 0; si < airfoil.slices.Count; si++)
-                    {
-                        var slice = airfoil.slices[si];
-                        if (slice?.points == null || slice.points.Count < 2)
-                        {
-                            failure = "翼型切片无效";
-                            return null;
-                        }
-                        int n = slice.points.Count;
-                        var alphas = new double[n];
-                        var cls = new double[n];
-                        var cds = new double[n];
-                        for (int i = 0; i < n; i++)
-                        {
-                            var point = slice.points[i];
-                            if (point == null)
-                            {
-                                failure = "翼型点 null";
-                                return null;
-                            }
-                            alphas[i] = point.alphaDeg;
-                            cls[i] = point.cl;
-                            cds[i] = point.cd;
-                        }
-                        slices.Add(new AeroAirfoilSlice(slice.mach, slice.clDeflectPerRadian, alphas, cls, cds));
-                    }
-                    if (!AeroAirfoilTable.TryBuild(slices, out var pureAirfoil) || pureAirfoil == null)
-                    {
-                        failure = "翼型表无效";
-                        return null;
-                    }
-                    DVector3 localPos = new(surface.positionX, surface.positionY, surface.positionZ);
-                    DVector3 pos = part.positionShip + DVector3.Rotate(localPos, part.rotationShip);
-                    DQuaternion surfaceRot = DQuaternion.AngleAxis(surface.yawDeg * AeroMath.Deg2Rad, DVector3.up)
-                        * DQuaternion.AngleAxis(surface.pitchDeg * AeroMath.Deg2Rad, DVector3.right)
-                        * DQuaternion.AngleAxis(surface.rollDeg * AeroMath.Deg2Rad, DVector3.forward);
-                    DQuaternion wingRot = part.rotationShip * surfaceRot;
-                    DVector3 spanAxis = DVector3.Rotate(DVector3.right, wingRot);
-                    DVector3 chordAxis = DVector3.Rotate(DVector3.forward, wingRot);
-                    DVector3 normalAxis = DVector3.Rotate(DVector3.up, wingRot);
-                    wings.Add(new AeroWingElement(pos, spanAxis, chordAxis, normalAxis,
-                        surface.areaSquareMeters, surface.spanMeters, pureAirfoil,
-                        channel, maxDeflectionRad, normalizedRate, surface.controlSign));
-                }
-            }
+            var airfoilCache = new Dictionary<AirfoilDef, AeroAirfoilTable>();
+            if (aeroDef != null &&
+                !TryAppendAeroSurfaces(part, aeroDef, DVector3.zero, wings, airfoilCache, out failure))
+                return null;
 
             if (!GroupAeroTable.TryBuild(boxes, wings, version, out var table))
             {
@@ -3550,6 +3975,7 @@ namespace PioneerFramework
         private static void ApplyAttitudeClosure(SpaceEntityGroup group, double dtSeconds, DVector3 aeroTorqueBody)
         {
             bool hasTarget = group.controlTargetValid;
+            group.aeroGoalHeldThisStep = hasTarget;   // E_model Exit 判定用（apply 前捕，之后 P0-1 会清目标）
             DVector3 externalTorque = group.externalTorqueBody + aeroTorqueBody;
             if (!hasTarget && !(externalTorque.sqrMagnitude > 0.0))
             {
@@ -3584,6 +4010,16 @@ namespace PioneerFramework
                 group.actualActuatorImpulseCapacityBody, true, !preciseAllocation,
                 useActualForFull: preciseAllocation,
                 actualIsotropicImpulseCapacityBody: rcsIsotropicCapacity);
+            group.attitudeEccEvaluated = result.Applicable && result.HasTarget;
+            if (group.attitudeEccEvaluated)
+            {
+                group.attitudeEccOutcome = result.FastPath ? EccOutcome.Full : EccOutcome.Partial;
+                group.attitudeEccReason = result.FastPath
+                    ? EccReason.WithinCapability : EccReason.PartialCapability;
+                group.attitudeEccDemand = result.DemandMagnitude;
+                group.attitudeEccDelivered = result.DeliveredMagnitude;
+                group.attitudeEccResidual = result.ResidualMagnitude;
+            }
             if (result.Applicable)
                 omega = result.NewOmegaWorld;
             else if (hasTarget)
@@ -3724,14 +4160,19 @@ namespace PioneerFramework
         private static double PreAlignDiagNextTick = double.NegativeInfinity;
         private static double BurnDiagNextTick = double.NegativeInfinity;
 
-        /// <summary>B6b：无 Map 飞行控制的前向手动油门（前进键按住 = 引擎全开；扣工质；不经过地图推进网络）。</summary>
-        private void ApplyNoMapManualThrust(SpaceEntityGroup group, double dtSeconds)
+        /// <summary>B6b：无 Map 飞行控制的前向手动油门（前进键按住 = 引擎全开；扣工质；不经过地图推进网络）。
+        /// 2026-12-24：包线依赖/吸气式引擎接统一大气采样（与燃烧/Map/悬浮/进气同口径）——按当地
+        /// ρ/ρ0/Mach 缩放推力、按 gasIntakes 限流并扣空气；纯火箭不采样、逐位保持旧行为。</summary>
+        private void ApplyNoMapManualThrust(SpaceEntityGroup group, double dtSeconds,
+            CelestialBodyManager celestialMgr, double sampleTick)
         {
             DVector3 thrustDir = GetMainThrustAxisSystem(group);
             if (thrustDir.sqrMagnitude <= 1e-9) return;
             double mass = GetGroupMass(group, GetGroupPropulsionSource(group));
             if (!(mass > 0.0)) return;
             double totalThrust = 0.0;
+            bool aeroCtxReady = false;
+            double rho = 0.0, rho0 = 0.0, mach = 0.0;
             foreach (int eid in group.GetEntityIds())
             {
                 var entity = GetEntityById(eid);
@@ -3741,16 +4182,100 @@ namespace PioneerFramework
                     var d = entity.propulsion[i];
                     if (d == null || d.isVectoredRcs || d.propellant == null ||
                         d.massFlow <= 0f || d.ve <= 0f) continue;
-                    double want = d.massFlow * dtSeconds;
+
+                    // [A5] 进气限流：同工质合并 perUnitRatio（与 RegisterGasDraws 同口径）；
+                    // 空气不足 ⇒ cap<1 按比例降流；cap<=0 ⇒ 熄火（不推动、不扣主工质）。
+                    double cap = 1.0;
+                    if (d.gasIntakes != null && d.gasIntakes.Count > 0)
+                    {
+                        bool hasValidDraw = false;
+                        for (int g = 0; g < d.gasIntakes.Count; g++)
+                        {
+                            var gd = d.gasIntakes[g];
+                            if (gd?.propellant == null || !(gd.perUnitRatio > 0f)) continue;
+                            if (HasEarlierGasIntake(d.gasIntakes, g, gd.propellant)) continue;
+                            hasValidDraw = true;
+                            double ratioSum = SumGasIntakeRatio(d.gasIntakes, gd.propellant);
+                            double oneCap = AirBreathingCore.IntakeThrottleCap(
+                                entity.GetPropellantMass(gd.propellant), dtSeconds,
+                                ratioSum * d.massFlow, d.massFlow);
+                            if (oneCap < cap) cap = oneCap;
+                            if (cap <= 0.0) break;
+                        }
+                        if (hasValidDraw && !(cap > 0.0)) continue;   // 熄火：不扣主工质
+                    }
+
+                    // [A4] 包线：只有依赖包线的引擎才触发一次统一大气采样（纯火箭零采样）。
+                    double phi = 1.0;
+                    bool envelopeDependent = d.densityExponent != 0f ||
+                        (d.machCurve != null && d.machCurve.Count > 0);
+                    if (envelopeDependent)
+                    {
+                        if (!aeroCtxReady)
+                        {
+                            aeroCtxReady = true;
+                            if (TryGetAeroContextWithSound(group, celestialMgr,
+                                group.CurrentOrbit.positionSystem.v, group.CurrentOrbit.velocitySystem.v,
+                                out rho, out DVector3 vAir, out double soundSpeed, sampleTick))
+                            {
+                                mach = AirBreathingCore.MachFromAirSpeed(vAir.magnitude, soundSpeed);
+                                var envBody = celestialMgr.GetBodyById(group.CelestialBodyId);
+                                rho0 = envBody?.Atmosphere.rho0 ?? 0.0;
+                            }
+                        }
+                        phi = AirBreathingCore.ThrustFactor(rho, rho0, d.densityExponent, d.machCurve, mach);
+                        if (!(phi > 0.0)) continue;   // 真空/无包线数据：不出推、不扣料
+                    }
+
+                    double want = d.massFlow * cap * dtSeconds;
                     double used = entity.TryConsumePropellant(d.propellant, want);
-                    if (used > 0.0) totalThrust += d.ve * (used / dtSeconds);
+                    if (used > 0.0)
+                    {
+                        totalThrust += d.ve * (used / dtSeconds) * phi;
+                        // [A5] 附带进气同步扣除（空气按实际主工质消耗 × 同工质合并后的 perUnitRatio）
+                        if (d.gasIntakes != null && d.gasIntakes.Count > 0)
+                        {
+                            for (int g = 0; g < d.gasIntakes.Count; g++)
+                            {
+                                var gd = d.gasIntakes[g];
+                                if (gd?.propellant == null || !(gd.perUnitRatio > 0f)) continue;
+                                if (HasEarlierGasIntake(d.gasIntakes, g, gd.propellant)) continue;
+                                double ratioSum = SumGasIntakeRatio(d.gasIntakes, gd.propellant);
+                                double airNeed = AirBreathingCore.AirRequired(used, ratioSum);
+                                if (airNeed > 0.0) entity.TryConsumePropellant(gd.propellant, airNeed);
+                            }
+                        }
+                    }
                 }
             }
             if (totalThrust > 0.0)
                 group.pendingImpulse += thrustDir.normalized * (totalThrust * dtSeconds / mass);
         }
 
-        private void ApplySteering(double dtSeconds)
+        private static bool HasEarlierGasIntake(List<GasIntake>? intakes, int index, PropellantDef propellant)
+        {
+            for (int i = 0; i < index; i++)
+            {
+                var gi = intakes![i];
+                if (gi?.propellant != null && gi.propellant == propellant && gi.perUnitRatio > 0f)
+                    return true;
+            }
+            return false;
+        }
+
+        private static double SumGasIntakeRatio(List<GasIntake> intakes, PropellantDef propellant)
+        {
+            double sum = 0.0;
+            for (int i = 0; i < intakes.Count; i++)
+            {
+                var gi = intakes[i];
+                if (gi?.propellant != null && gi.propellant == propellant && gi.perUnitRatio > 0f)
+                    sum += gi.perUnitRatio;
+            }
+            return sum;
+        }
+
+        private void ApplySteering(double dtSeconds, CelestialBodyManager celestialMgr, double sampleTick)
         {
             if (SteeringController.IsOpen)
             {
@@ -3767,7 +4292,7 @@ namespace PioneerFramework
                 lastSteeredGroupId = -1;
             }
             var steering = SteeringController.CaptureStepInput();
-            ApplySteeringCore(dtSeconds, steering);
+            ApplySteeringCore(dtSeconds, steering, celestialMgr, sampleTick);
             steering.Publish();
             steering.Complete();
         }
@@ -3783,7 +4308,8 @@ namespace PioneerFramework
             group.flightControlCommandFromAllocation = false;
         }
 
-        private void ApplySteeringCore(double dtSeconds, SteeringController.StepInput steering)
+        private void ApplySteeringCore(double dtSeconds, SteeringController.StepInput steering,
+            CelestialBodyManager celestialMgr, double sampleTick)
         {
             if (!steering.IsOpen) return;
 
@@ -3858,7 +4384,7 @@ namespace PioneerFramework
                         group.controlTargetOmega = DVector3.zero;
                         group.controlTargetValid = true;
                     }
-                    if (steering.KeyForward) ApplyNoMapManualThrust(group, dtSeconds);
+                    if (steering.KeyForward) ApplyNoMapManualThrust(group, dtSeconds, celestialMgr, sampleTick);
                 }
                 return;
             }
@@ -4489,7 +5015,7 @@ namespace PioneerFramework
 
             // ── 手动操舵（每物理步）：平移/旋转/SAS 输入应用 + 输入打断清队列（D10）──
             // ★ 2026-10-01：五个阶段各自圈时（`PerfProbe.PhaseClock*`）⇒ 步尖峰那行能直接指认"是哪一段贵"
-            ApplySteering(dtSeconds);
+            ApplySteering(dtSeconds, celestialMgr, physicsStartTick);
             PerfProbe.PhaseClockEnd(PerfProbe.PhaseSteer, phSteer);
 
             // ── [A8] 解析搬运：每步记账（`m·dv/ve`，与悬浮解析档同一个消耗口）+ 到达清单 ──
@@ -4520,10 +5046,12 @@ namespace PioneerFramework
             PrepareActualActuatorCapacities(dtSeconds);
             // 自动抛级（2026-10-27 地表发射演示）：主线程、按时间阈值抛级并给下一级点火。
             StepAutoStagePlans(dtSeconds);
-            // B1：单 part T2 气动表的按几何版本重烘（主线程；只对 useAeroTable 组；空闲零成本）。
+            // 2026-12-25 惰性气动：先采样本步大气上下文（无介质 ⇒ 不建/不维护表、并行区不进气动热路径）。
+            PrepareAeroContextPlan(celestialMgr, physicsStartTick);
+            // B1：单 part T2 气动表的按几何版本重烘（主线程；只对 useAeroTable 且本步在大气介质内的组）。
             PrepareGroupAeroTables();
-            // 2026-12-24：主线程预判本步哪些组属于 T2 大气气动组（供时间尺度精度限制 / P0-1 fast-path 判定）。
-            PrepareAeroPrecisionPlan(celestialMgr, physicsStartTick);
+            // 2026-12-24/25：主线程预判本步哪些组属于 T2 大气气动组（供时间尺度精度限制 / P0-1 fast-path 判定）。
+            PrepareAeroPrecisionPlan();
             // B2b1：操纵面实际偏转按通道速率限速（主线程；命令由 ApplySteering 写入）。
             // B6b-2：子步组在 ComputeGroupPhysics 的子步循环内按 subDt 推进，这里跳过。
             StepFlightControl(dtSeconds);
@@ -4661,6 +5189,8 @@ namespace PioneerFramework
                 }
             }
             PerfProbe.PhaseClockEnd(PerfProbe.PhaseGroupPhysics, phPhysics);
+            // 2026-12-24 E_model + 手动/SAS 目标级 Exit / 姿态 ECC 残差入账（主线程；正常步早退）。
+            ProcessAeroExpectations(dtSeconds, physicsTick, movableGroups);
             // B7c：主线程落账（轮动量/RCS 工质）；并行区只产生 pending 与环境读取。
             ApplyActualControlAllocations();
 

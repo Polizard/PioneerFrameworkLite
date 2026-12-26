@@ -27,7 +27,7 @@ namespace PioneerFramework.Pure.Tests
         private static double Q(double rho, double speed) => 0.5 * rho * speed * speed;
 
         /// <summary>线性翼型 CL=0.1·α（α 度），CD=0.02；Mach 0..5；α 覆盖 ±180（B2a 表烘焙用）。</summary>
-        private static AeroAirfoilTable Airfoil(double clDeflect = 0.0)
+        private static AeroAirfoilTable Airfoil(double clDeflect = 0.0, double cdDeflect = 0.0)
         {
             var slices = new List<AeroAirfoilSlice>();
             foreach (double mach in new[] { 0.0, 0.5, 1.0, 2.0, 5.0 })
@@ -41,7 +41,7 @@ namespace PioneerFramework.Pure.Tests
                     cls[i] = 0.1 * alphas[i];
                     cds[i] = 0.02;
                 }
-                slices.Add(new AeroAirfoilSlice(mach, clDeflect, alphas, cls, cds));
+                slices.Add(new AeroAirfoilSlice(mach, clDeflect, alphas, cls, cds, cdDeflect));
             }
             Assert.True(AeroAirfoilTable.TryBuild(slices, out var table));
             return table!;
@@ -149,7 +149,7 @@ namespace PioneerFramework.Pure.Tests
         }
 
         [Fact]
-        public void Evaluate_AngleOfAttack_UsesLongitudinalGrid()
+        public void Evaluate_AngleOfAttack_UsesExactBoxProjection()
         {
             var table = Table(Box(2, 2, 2));
             double a = 30.0 * Math.PI / 180.0;
@@ -158,14 +158,10 @@ namespace PioneerFramework.Pure.Tests
             Assert.True(table.TryEvaluate(v, DQuaternion.identity, rho, 340, mass, 0, DVector3.zero,
                 out var accel, out _));
             double q = Q(rho, speed);
-            // 实现用快 atan2 求 α ≈ 30°；按其实际角度在 30° 相邻网格间插值，再验证力方向 = −u。
-            double alphaDeg = AeroMath.Atan2Approx(Math.Sin(a), Math.Cos(a)) * AeroMath.Rad2Deg;
-            int lower = alphaDeg >= 30.0 ? 9 : 8;
-            double frac = alphaDeg >= 30.0 ? (alphaDeg - 30.0) / 10.0 : (alphaDeg - 20.0) / 10.0;
-            double d = table.DragAlphaValue(lower, 0)
-                + (table.DragAlphaValue(lower + 1, 0) - table.DragAlphaValue(lower, 0)) * frac;
-            Assert.Equal(-d * q * Math.Sin(a) / mass, accel.y, 9);
-            Assert.Equal(-d * q * Math.Cos(a) / mass, accel.z, 9);
+            // 2026-12-24：纯盒表走解析盒投影（不再经 α 网格插值/解耦混合）。
+            double aEff = 0.35 * 4.0 * (Math.Sin(a) + Math.Cos(a));
+            Assert.Equal(-aEff * q * Math.Sin(a) / mass, accel.y, 9);
+            Assert.Equal(-aEff * q * Math.Cos(a) / mass, accel.z, 9);
         }
 
         [Fact]
@@ -197,20 +193,40 @@ namespace PioneerFramework.Pure.Tests
         }
 
         [Fact]
-        public void Interpolation_BetweenAlphaGridPoints_IsLinear()
+        public void Evaluate_BetweenAlphaGridPoints_UsesExactBoxProjection()
         {
             var table = Table(Box(2, 2, 2));
             double a = 5.0 * Math.PI / 180.0;
             const double speed = 50, rho = 1.2, mass = 1000;
             Assert.True(table.TryEvaluate(new DVector3(0, speed * Math.Sin(a), speed * Math.Cos(a)),
                 DQuaternion.identity, rho, 340, mass, 0, DVector3.zero, out var accel, out _));
-            // 用与实现同一快 atan2 求实际 α，再按表线性插值（5° 位于 0–10° 网格间）。
-            double alphaRad = AeroMath.Atan2Approx(Math.Sin(a), Math.Cos(a));
-            double f = alphaRad * AeroMath.Rad2Deg / 10.0;
-            double expectedD = table.DragAlphaValue(6, 0) + (table.DragAlphaValue(7, 0) - table.DragAlphaValue(6, 0)) * f;
+            // 2026-12-24：纯盒表解析求值——α=5°（非网格点）仍等于盒解析投影（不再线性插值旧表）。
+            double aEff = 0.35 * 4.0 * (Math.Sin(a) + Math.Cos(a));
             double q = Q(rho, speed);
             double dragAccel = Math.Sqrt(accel.y * accel.y + accel.z * accel.z);
-            Assert.Equal(expectedD * q / mass, dragAccel, 9);
+            Assert.Equal(aEff * q / mass, dragAccel, 9);
+        }
+
+        [Fact]
+        public void Evaluate_CombinedAlphaBeta_UsesExactBoxProjection_AndExactMoment()
+        {
+            // 非立方盒：4×2×10；+X/−X 面 = 0.35·2·10 = 7，+Z/−Z 面 = 0.35·4·2 = 2.8。
+            // 质心在原点、盒心在 (0,1,0)：α=0,β=45° 时旧 wLong 混合同长约 4.87，盒解析为 6.93。
+            var table = Table(Box(4, 2, 10, new DVector3(0, 1, 0)));
+            const double speed = 50.0, rho = 1.2, mass = 1000.0;
+            double s = 1.0 / Math.Sqrt(2.0);
+            var v = new DVector3(speed * s, 0.0, speed * s);
+            Assert.True(table.TryEvaluate(v, DQuaternion.identity, rho, 340.0, mass, 0.0,
+                DVector3.zero, out var accel, out var torque));
+            double q = Q(rho, speed);
+            double aEff = (0.35 * 2.0 * 10.0 + 0.35 * 4.0 * 2.0) * s;
+            Assert.Equal(-aEff * q * s / mass, accel.x, 9);
+            Assert.Equal(0.0, accel.y, 12);
+            Assert.Equal(-aEff * q * s / mass, accel.z, 9);
+            // F = −u·aEff·q = (−F·s, 0, −F·s)；r=(0,1,0) ⇒ r×F = (−F·s, 0, +F·s)
+            Assert.Equal(-aEff * q * s, torque.x, 9);
+            Assert.Equal(0.0, torque.y, 12);
+            Assert.Equal(aEff * q * s, torque.z, 9);
         }
 
         [Fact]
@@ -371,6 +387,223 @@ namespace PioneerFramework.Pure.Tests
             Assert.True(table!.TryControlTorqueCapacity(u, DQuaternion.identity, 1.2, 340.0, 1000.0,
                 DVector3.zero, out var capacity));
             Assert.True(capacity.z > 1.0);
+        }
+
+        [Fact]
+        public void ControlSurface_CdDeflect_SymmetricDragIncrement_AndDragTorque()
+        {
+            double maxDeflectionRad = 25.0 * Math.PI / 180.0;
+            const double cdDeflect = 0.5;
+            var airfoil = Airfoil(4.0, cdDeflect);
+            Assert.True(airfoil.TryCdDeflect(0.5, out double cdLookup));
+            Assert.Equal(cdDeflect, cdLookup, 12);
+
+            var control = new AeroWingElement(new DVector3(0, 1, -2), DVector3.right, DVector3.forward,
+                DVector3.up, 2.0, 2.0, airfoil, AeroWingElement.ChannelPitch, maxDeflectionRad, 60.0 / 25.0);
+            Assert.True(GroupAeroTable.TryBuild(Array.Empty<AeroBoxElement>(), new[] { control }, 1, out var table));
+
+            const double rho = 1.2, speed = 50.0, mass = 1000.0;
+            double q = Q(rho, speed);
+            var v = new DVector3(0, 0, speed);
+            Assert.True(table!.TryEvaluate(v, DQuaternion.identity, rho, 340.0, mass, 0.0, DVector3.zero,
+                DVector3.zero, out var accel0, out var torque0));
+            Assert.True(table.TryEvaluate(v, DQuaternion.identity, rho, 340.0, mass, 0.0, DVector3.zero,
+                new DVector3(1, 0, 0), out var accelPos, out var torquePos));
+            Assert.True(table.TryEvaluate(v, DQuaternion.identity, rho, 340.0, mass, 0.0, DVector3.zero,
+                new DVector3(-1, 0, 0), out var accelNeg, out var torqueNeg));
+
+            double expectedDragIncrement = cdDeflect * maxDeflectionRad * 2.0 * q;   // area·vcn2=2·1
+            // 正负偏转的阻力增量对称且同向（|s|），不随 controlSign/偏转符号变号。
+            Assert.Equal(accelPos.z, accelNeg.z, 12);
+            Assert.True(accel0.z > accelPos.z);        // 阻力增大 ⇒ 前向加速度更负
+            Assert.Equal(expectedDragIncrement / mass, accel0.z - accelPos.z, 9);
+
+            // 阻力力矩（position × F_drag）在两个偏转下同号；升力力矩反对称。
+            // r=(0,1,-2) × F_drag=(0,0,-D) = (-D, 0, 0)
+            double expectedDragTorque = expectedDragIncrement;
+            Assert.Equal(-expectedDragTorque, (torquePos.x + torqueNeg.x) * 0.5 - torque0.x, 6);
+            Assert.Equal(0.0, torquePos.y + torqueNeg.y - 2.0 * torque0.y, 9);
+            Assert.True(Math.Abs(torquePos.x - torqueNeg.x) > 1.0, "升力力矩仍应反对称");
+        }
+
+        [Fact]
+        public void ControlSurface_TorqueColumns_IncludeDragTerm()
+        {
+            double maxDeflectionRad = 25.0 * Math.PI / 180.0;
+            var noDrag = new AeroWingElement(new DVector3(0, 1, -2), DVector3.right, DVector3.forward,
+                DVector3.up, 2.0, 2.0, Airfoil(4.0, 0.0), AeroWingElement.ChannelPitch, maxDeflectionRad,
+                60.0 / 25.0);
+            var withDrag = new AeroWingElement(new DVector3(0, 1, -2), DVector3.right, DVector3.forward,
+                DVector3.up, 2.0, 2.0, Airfoil(4.0, 0.5), AeroWingElement.ChannelPitch, maxDeflectionRad,
+                60.0 / 25.0);
+            Assert.True(GroupAeroTable.TryBuild(Array.Empty<AeroBoxElement>(), new[] { noDrag }, 1,
+                out var table0));
+            Assert.True(GroupAeroTable.TryBuild(Array.Empty<AeroBoxElement>(), new[] { withDrag }, 1,
+                out var table1));
+            var v = new DVector3(0, 0, 50.0);
+            Assert.True(table0!.TryControlTorqueColumns(v, DQuaternion.identity, 1.2, 340.0, 1000.0,
+                DVector3.zero, out var pitch0, out _, out _));
+            Assert.True(table1!.TryControlTorqueColumns(v, DQuaternion.identity, 1.2, 340.0, 1000.0,
+                DVector3.zero, out var pitch1, out _, out _));
+
+            double q = Q(1.2, 50.0);
+            double expectedDragTorque = 0.5 * maxDeflectionRad * 2.0 * q;   // -x 方向矩
+            Assert.Equal(-expectedDragTorque, pitch1.x - pitch0.x, 6);
+            Assert.Equal(pitch0.y, pitch1.y, 12);
+            Assert.Equal(pitch0.z, pitch1.z, 12);
+        }
+
+        [Fact]
+        public void ControlSurface_NoCdData_LeavesDragDerivativeZero()
+        {
+            var airfoil = Airfoil(4.0, 0.0);
+            Assert.True(airfoil.TryCdDeflect(0.5, out double cdDeflect));
+            Assert.Equal(0.0, cdDeflect, 12);
+            var control = new AeroWingElement(new DVector3(0, 1, -2), DVector3.right, DVector3.forward,
+                DVector3.up, 2.0, 2.0, airfoil, AeroWingElement.ChannelPitch, 25.0 * Math.PI / 180.0,
+                60.0 / 25.0);
+            Assert.True(GroupAeroTable.TryBuild(Array.Empty<AeroBoxElement>(), new[] { control }, 1, out var table));
+            var v = new DVector3(0, 0, 50.0);
+            Assert.True(table!.TryEvaluate(v, DQuaternion.identity, 1.2, 340.0, 1000.0, 0.0, DVector3.zero,
+                DVector3.zero, out var accel0, out _));
+            Assert.True(table.TryEvaluate(v, DQuaternion.identity, 1.2, 340.0, 1000.0, 0.0, DVector3.zero,
+                new DVector3(1, 0, 0), out var accel1, out _));
+            Assert.Equal(accel0.z, accel1.z, 12);
+            Assert.True(accel1.y > accel0.y);
+        }
+
+        private static (int[] area, long[] hx, long[] hy, long[] hz) BoxFaceBuckets(int nx, int ny, int nz)
+        {
+            var area = new int[24];
+            var hx = new long[24];
+            var hy = new long[24];
+            var hz = new long[24];
+            void Add(int normal, long x, long y, long z)
+            {
+                int b = normal;   // tagIndex 0
+                area[b]++; hx[b] += x; hy[b] += y; hz[b] += z;
+            }
+            for (int z = 0; z < nz; z++)
+            for (int y = 0; y < ny; y++)
+            for (int x = 0; x < nx; x++)
+            {
+                if (x == nx - 1) Add(0, 2L * x + 2, 2L * y + 1, 2L * z + 1);
+                if (x == 0) Add(1, 2L * x, 2L * y + 1, 2L * z + 1);
+                if (y == ny - 1) Add(2, 2L * x + 1, 2L * y + 2, 2L * z + 1);
+                if (y == 0) Add(3, 2L * x + 1, 2L * y, 2L * z + 1);
+                if (z == nz - 1) Add(4, 2L * x + 1, 2L * y + 1, 2L * z + 2);
+                if (z == 0) Add(5, 2L * x + 1, 2L * y + 1, 2L * z);
+            }
+            return (area, hx, hy, hz);
+        }
+
+        [Fact]
+        public void TryBuildFromFaces_SolidBox_MatchesBoxProjectedDrag_AndNoLift()
+        {
+            var (area, hx, hy, hz) = BoxFaceBuckets(4, 2, 6);
+            Assert.True(GroupAeroTable.TryBuildFromFaces(null, area, hx, hy, hz, 1.0,
+                new DVector3(-2, -1, -3), 1, out var faces));
+            var boxTable = Table(Box(4, 2, 6));
+            Assert.True(faces!.hasGeometry);
+            // 投影面积式阻力：前向（α0/β0）= 0.35·x·y；顶向（α90）= 0.35·x·z；侧向（β90）= 0.35·y·z。
+            Assert.Equal(boxTable.DragAlphaValue(6, 0), faces.DragAlphaValue(6, 0), 9);
+            Assert.Equal(boxTable.DragAlphaValue(12, 0), faces.DragAlphaValue(12, 0), 9);
+            Assert.Equal(boxTable.DragBetaValue(5, 0), faces.DragBetaValue(5, 0), 9);
+            Assert.Equal(boxTable.DragAlphaValue(7, 0), faces.DragAlphaValue(7, 0), 9);
+            Assert.Equal(0.0, faces.LiftAlphaValue(6, 0), 12);
+            Assert.Equal(0.0, faces.SideBetaValue(5, 0), 12);
+        }
+
+        [Fact]
+        public void TryBuildFromFaces_CombinedAngle_MatchesBoxTable_Exact()
+        {
+            var (area, hx, hy, hz) = BoxFaceBuckets(4, 2, 6);
+            Assert.True(GroupAeroTable.TryBuildFromFaces(null, area, hx, hy, hz, 1.0,
+                new DVector3(-2, -1, -3), 1, out var faces));
+            var boxTable = Table(Box(4, 2, 6));
+            double s = 1.0 / Math.Sqrt(2.0);
+            const double speed = 50.0, rho = 1.2, mass = 1000.0;
+            var v = new DVector3(speed * s, 0.0, speed * s);
+            Assert.True(faces!.TryEvaluate(v, DQuaternion.identity, rho, 340.0, mass, 0.0, DVector3.zero,
+                out var faceAccel, out var faceTorque));
+            Assert.True(boxTable.TryEvaluate(v, DQuaternion.identity, rho, 340.0, mass, 0.0, DVector3.zero,
+                out var boxAccel, out var boxTorque));
+            Assert.Equal(boxAccel.x, faceAccel.x, 9);
+            Assert.Equal(boxAccel.y, faceAccel.y, 9);
+            Assert.Equal(boxAccel.z, faceAccel.z, 9);
+            Assert.Equal(boxTorque.x, faceTorque.x, 9);
+            Assert.Equal(boxTorque.y, faceTorque.y, 9);
+            Assert.Equal(boxTorque.z, faceTorque.z, 9);
+        }
+
+        [Fact]
+        public void TryBuildFromFaces_EmptyFacesAndNoWings_IsLegalEmptyTable()
+        {
+            int[] area = new int[24];
+            long[] zero = new long[24];
+            Assert.True(GroupAeroTable.TryBuildFromFaces(null, area, zero, zero, zero, 1.0,
+                DVector3.zero, 7, out var table));
+            Assert.NotNull(table);
+            Assert.False(table!.hasGeometry);
+        }
+
+        [Fact]
+        public void Airfoil_NonUniformAlphaGrid_InterpolatesLinearly()
+        {
+            double[] alphas = { -180, -170, -60, -20, 0, 25, 80, 180 };
+            int n = alphas.Length;
+            double[] cls = new double[n];
+            double[] cds = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                cls[i] = 0.1 * alphas[i];
+                cds[i] = 0.02 + 0.0001 * Math.Abs(alphas[i]);
+            }
+            var slices = new List<AeroAirfoilSlice>
+            {
+                new AeroAirfoilSlice(0.0, 1.0, alphas, cls, cds, 0.5)
+            };
+            Assert.True(AeroAirfoilTable.TryBuild(slices, out var table));
+            double[] queries = { -180, -175, -115, -60, -40, -5, 0, 12.5, 25, 52.5, 80, 130, 180 };
+            foreach (double a in queries)
+            {
+                int seg = 0;
+                while (seg < n - 2 && a > alphas[seg + 1]) seg++;
+                double f = (a - alphas[seg]) / (alphas[seg + 1] - alphas[seg]);
+                double expCl = cls[seg] + (cls[seg + 1] - cls[seg]) * f;
+                double expCd = cds[seg] + (cds[seg + 1] - cds[seg]) * f;
+                Assert.True(table!.TryClCd(0.0, a, out double cl, out double cd), $"query α={a}");
+                Assert.Equal(expCl, cl, 12);
+                Assert.Equal(expCd, cd, 12);
+            }
+        }
+
+        [Fact]
+        public void Airfoil_DeflectDerivatives_MatchSeparateLookups()
+        {
+            var slices = new List<AeroAirfoilSlice>();
+            double[] machs = { 0.0, 0.5, 1.0, 2.0, 5.0 };
+            for (int m = 0; m < machs.Length; m++)
+            {
+                double[] alphas = { -180.0, 0.0, 180.0 };
+                double[] cls = { 0.0, 0.0, 0.0 };
+                double[] cds = { 0.02, 0.02, 0.02 };
+                slices.Add(new AeroAirfoilSlice(machs[m], 1.0 + 0.5 * m, alphas, cls, cds, 0.1 + 0.05 * m));
+            }
+            Assert.True(AeroAirfoilTable.TryBuild(slices, out var table));
+            foreach (double mach in new[] { 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.5, 5.0 })
+            {
+                Assert.True(table!.TryDeflectDerivatives(mach, out double cl, out double cd));
+                Assert.True(table.TryClDeflect(mach, out double clRef));
+                Assert.True(table.TryCdDeflect(mach, out double cdRef));
+                Assert.Equal(clRef, cl);
+                Assert.Equal(cdRef, cd);
+            }
+            // Mach 越界：合并入口与分开入口同样失败。
+            Assert.False(table!.TryDeflectDerivatives(-0.1, out double badCl, out double badCd));
+            Assert.Equal(0.0, badCl);
+            Assert.Equal(0.0, badCd);
+            Assert.False(table.TryClDeflect(5.1, out _));
         }
 
         [Fact]
