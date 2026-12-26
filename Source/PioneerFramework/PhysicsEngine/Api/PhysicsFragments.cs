@@ -23,8 +23,17 @@ namespace PioneerFramework
     }
 
     /// <summary>PFL 对 RMS 公开的最小碎片生命接口（2026-12-26，用户授权为 RMS 开孔，尽量少而必要）。仅创建/销毁刚体组，不参与断裂判决。</summary>
+    public struct FragmentImpactInfo
+    {
+        public int GroupId; public int CelestialBodyId; public double ImpactSpeed; public double SurfaceRadius;
+        public DVector3 PositionBody; public DVector3 VelocityBody; public DVector3 PositionSystem; public DVector3 VelocitySystem;
+    }
+
     public static class PhysicsFragments
     {
+        private static readonly HashSet<int> tracked = new HashSet<int>();
+        /// <summary>RMS 撞击拦截：返回 true 表示 RMS 已接管镶嵌，本次不销毁；PFL 将豁免该组继续撞地。</summary>
+        public static Func<FragmentImpactInfo, bool> CrashHandler;
         private static bool Finite(double v) { return !double.IsNaN(v) && !double.IsInfinity(v); }
         private static bool Finite(DVector3 v) { return Finite(v.x) && Finite(v.y) && Finite(v.z); }
 
@@ -95,8 +104,23 @@ namespace PioneerFramework
             entity.SetParts(new List<SpacePart> { part });
             spaceGame.RegisterEntity(entity);
             group.AddEntity(eid);
+            tracked.Add(gid);
             groupId = gid;
             return true;
+        }
+
+        internal static bool TryInterceptCrash(SpaceEntityGroup group, double impactSpeed, double surfaceRadius, DVector3 posBody, DVector3 velBody)
+        {
+            if (group == null || !tracked.Contains(group.GroupId) || CrashHandler == null) return false;
+            FragmentImpactInfo info = new FragmentImpactInfo
+            {
+                GroupId = group.GroupId, CelestialBodyId = group.CelestialBodyId, ImpactSpeed = impactSpeed, SurfaceRadius = surfaceRadius,
+                PositionBody = posBody, VelocityBody = velBody,
+                PositionSystem = group.CurrentOrbit.positionSystem.v, VelocitySystem = group.CurrentOrbit.velocitySystem.v
+            };
+            bool handled = CrashHandler(info);
+            if (handled) group.exemptPlanetCollision = true;
+            return handled;
         }
 
         /// <summary>销毁由 TryCreateFragment 创建的碎片组；不存在或已销毁返回 false。</summary>
@@ -104,6 +128,7 @@ namespace PioneerFramework
         {
             SpaceGameComp? spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
             if (spaceGame == null || groupId < 0 || spaceGame.GetGroupById(groupId) == null) return false;
+            tracked.Remove(groupId);
             spaceGame.DestroyGroup(groupId, "rms-fragment-removed");
             return true;
         }
