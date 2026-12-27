@@ -48,19 +48,18 @@ dotnet run -c Release --project refs/PioneerFrameworkLite/tools/galaxy_offline/G
   `zAmp=min(180, 40+80u)`（实际上限 120）；`κ=sqrt(2)*ω`，`ν=2.4*ω`。
   `PositionAt(t)`：`r=rg+amp*cos(κt+phase)`；`φ=φ0+ωt+(amp/rg)*(sin(κt+phase)-sin(phase))`；`z=z0+zAmp*(sin(νt+zPhase)-sin(zPhase))`；
   返回 `(r cosφ, r sinφ, z)`。**t=0 时位置恰为块内基础位置**（这是空间索引 t=0 精确路径的依据）。
-- 时间相关位移上界（用于 t≠0 剪枝）：`DisplacementBoundAt(block, side, t)` = 转动弦长 `2*rMaxPos*sin(min(pi, omegaMax*t)/2)`
-  + 本轮 `2*sqrt(2)*ampMax*min(1, kappaMax*t/2)` + 垂直 `2*120*min(1, nuMax*t/2)`；t 很小时很紧，t 大时饱和；
-  全局 `GlobalDisplacementBoundAt(t)` 用 `v0*t` 弦长 + 保守本轮项（`min(5096.8, 0.30*v0*t)`）+ 垂直项；`t==0` 精确为 0。
+- 位移上界（用于 t≠0 剪枝）：任意 t 有 `|r(t)-r0|≤2amp`、切向位移 `≤2amp`、`|z(t)-z0|≤2*zAmp≤240`；
+  块内 `ampMax=min(0.04*max(r0Max,500),1800)`，`D_block=sqrt(8*ampMax²+240²)`；全局 `Dmax=sqrt(8*1800²+240²)≈5096.8 ly`。
 
 ## 查询与 LOD
 
 - **BlockStarIndex**：只缓存 `BlockKey→int` 星数（含空块），不实体化任何星。
 - **QueryRange(gen, index, center, radius, t=0)**：枚举与球相交的块（外接块范围 + `AABB距离 ≤ R(+D_block)` 剪枝），跳过空块，
   对候选块逐星 `GenerateStar` + `PositionAt(t)` 过滤，返回按 Id 升序的命中；不扫描全银河、不保留块。
-  t=0 只用几何精确剪枝；t≠0 用**时间相关**块位移上界外扩（短时间几乎与 t=0 一样紧），无漏星。
+  t=0 只用几何精确剪枝；t≠0 用块位移上界保守外扩，无漏星但更慢。
 - **Nearest(gen, index, point, maxRadius, t=0)**：按块下界（t=0：点到块 AABB 距离；t≠0：`max(0, AABB距离-D_block)`）
   做 best-first 邻域块扩张（每次弹块把 26 个邻块入队）；弹出下界 > 当前最优（或 > maxRadius）即停；同距取 Id 小者。
-  `maxRadius` 必须有限且 >0。t=0 通常只生成点所在 1 块；t≠0 使用时间相关下界（短时间也常只生成 1 块），长时间/远距离仍可能展开较多块。
+  `maxRadius` 必须有限且 >0。t=0 实测通常只生成点所在 1 块（中心区）；t≠0 精确但位移上界保守，可能展开较多块。
 - **块实体化 / 内存旋钮**：
   - `GalaxyConfig.MaterializeCapPerBlock`（默认 0=不限制）：`GenerateBlock` 只实体化块内 local index `0..min(N,cap)-1`；
     局部编号→种子是独立均匀哈希，任意前缀是空间无偏子样本。**不改变** `BlockStarCount`、StarId、`GenerateStar`、
@@ -102,6 +101,6 @@ dotnet run -c Release --project refs/PioneerFrameworkLite/tools/galaxy_offline/G
    也未做统计检验（IMF 分布、泊松正态近似 λ≥30 的误差、长期轨道形状）。
 4. 轨道是本轮（epicyclic）解析近似，不是精确引力势积分；1 Myr 仅验证有限与连续，未与 N-body/真实势场对照。
 5. 暴力对照只在小配置（30 万星）上做；1e8/1e9 只验证了自洽（金标准、重放、顺序无关），未做全量暴力核对。
-6. t≠0 查询已改为时间相关位移上界（暴力对照覆盖 t=0/1000/2500/1e6），但极大 t 或大半径查询仍可能展开很多块；未做全量天文统计检验。
+6. t≠0 的范围/最近查询精确但依赖保守位移上界，最坏情况可能展开很多块（本次只测了中心区 t=0 性能与 30 万星配置 t=1000 正确性）。
 7. 内存数字为单次 `GC.GetTotalMemory(true)` 前后差值（Workstation GC），受 JIT/GC 噪声影响；未测峰值、LOH、不同 GC 模式或并发场景。
 8. 预览只做了目检（240x240 螺旋可见）与字节级确定性验证，未做与真实观测图像的定量比较。

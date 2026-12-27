@@ -38,7 +38,6 @@ public static class BlockGeometry
     // sqrt(8*ampMax^2 + 240^2)。全局最大 = sqrt(8*1800^2 + 240^2) ≈ 5096.8 ly。
     public const double MaxZAmplitudeLy = 120.0;
     public const double MaxAmpLy = 1800.0;
-    public const double V0LyPerYear = 220.0 / 299792.458;
     public static readonly double GlobalDisplacementBoundLy = Math.Sqrt(8.0 * MaxAmpLy * MaxAmpLy + 4.0 * MaxZAmplitudeLy * MaxZAmplitudeLy);
 
     public static BlockKey BlockContaining(double x, double y, double z, double side)
@@ -56,42 +55,14 @@ public static class BlockGeometry
         return Math.Sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    // 该块内任意星在给定 t 偏离基础位置的上界：转动弦长 + 本轮变化 + z 简谐变化（无漏星，t 小时很紧）。
-    public static double DisplacementBoundAt(BlockKey key, double side, double years)
+    // 该块内任意星在任意 t 偏离基础位置的上界（只依赖块几何，保守但零成本）。
+    public static double DisplacementBound(BlockKey key, double side)
     {
-        double t = Math.Abs(years);
-        if (t == 0.0) return 0.0;
-        double h = side * 0.5;
         double maxX = (Math.Abs((double)key.X) + 0.5) * side;
         double maxY = (Math.Abs((double)key.Y) + 0.5) * side;
         double r0Max = Math.Sqrt(maxX * maxX + maxY * maxY);
-        double minX = Math.Max(0.0, Math.Abs((double)key.X * side) - h);
-        double minY = Math.Max(0.0, Math.Abs((double)key.Y * side) - h);
-        double r0Min = Math.Sqrt(minX * minX + minY * minY);
         double ampMax = Math.Min(0.04 * Math.Max(r0Max, 500.0), MaxAmpLy);
-        double rgMin = Math.Max(50.0, r0Min - ampMax);
-        double omegaMax = V0LyPerYear / rgMin;
-        double kappaMax = Math.Sqrt(2.0) * omegaMax;
-        double nuMax = 2.4 * omegaMax;
-        double rMaxPos = r0Max + 2.0 * ampMax;
-        double angle = Math.Min(Math.PI, omegaMax * t);
-        double rotChord = 2.0 * rMaxPos * Math.Sin(angle * 0.5);
-        double epi = 2.0 * Math.Sqrt(2.0) * ampMax * Math.Min(1.0, kappaMax * t * 0.5);
-        double zBound = 2.0 * MaxZAmplitudeLy * Math.Min(1.0, nuMax * t * 0.5);
-        return rotChord + epi + zBound;
-    }
-
-    // 全局上界：平转弦长 <= v0*t；本轮/垂直用保守系数覆盖所有半径。
-    public static double GlobalDisplacementBoundAt(double years, double diskRadiusLy)
-    {
-        double t = Math.Abs(years);
-        if (t == 0.0) return 0.0;
-        double vt = V0LyPerYear * t;
-        double rMax = diskRadiusLy * 2.2;
-        double rot = Math.Min(vt, 2.0 * (rMax + 2.0 * MaxAmpLy));
-        double epi = Math.Min(GlobalDisplacementBoundLy, 0.30 * vt);
-        double z = Math.Min(2.0 * MaxZAmplitudeLy, 2.0 * MaxZAmplitudeLy * Math.Min(1.0, 0.024 * vt));
-        return rot + epi + z;
+        return Math.Sqrt(8.0 * ampMax * ampMax + 4.0 * MaxZAmplitudeLy * MaxZAmplitudeLy);
     }
 }
 
@@ -113,7 +84,7 @@ public static class SpatialQueries
         if (!double.IsFinite(years)) throw new ArgumentOutOfRangeException(nameof(years));
         double side = gen.Config.BlockSideLy;
         double half = side * 0.5;
-        double reach = radiusLy + (years == 0.0 ? 0.0 : BlockGeometry.GlobalDisplacementBoundAt(years, gen.Config.DiskRadiusLy));
+        double reach = radiusLy + (years == 0.0 ? 0.0 : BlockGeometry.GlobalDisplacementBoundLy);
         QueryStats stats = new();
         List<StarHit> hits = new();
         long x0 = (long)Math.Floor((center.X - reach) / side - 0.5);
@@ -136,7 +107,7 @@ public static class SpatialQueries
                     BlockKey key = new((int)bx, (int)by, (int)bz);
                     int n = index.Count(key);
                     if (n <= 0) continue;
-                    double blockBound = years == 0.0 ? 0.0 : BlockGeometry.DisplacementBoundAt(key, side, years);
+                    double blockBound = years == 0.0 ? 0.0 : BlockGeometry.DisplacementBound(key, side);
                     if (BlockGeometry.AabbDistance(key, center, side) > radiusLy + blockBound) continue;
                     stats.BlocksGenerated++;
                     stats.StarsScanned += n;
@@ -172,7 +143,7 @@ public static class SpatialQueries
         {
             double d = BlockGeometry.AabbDistance(key, point, side);
             if (years == 0.0) return d;
-            return Math.Max(0.0, d - BlockGeometry.DisplacementBoundAt(key, side, years));
+            return Math.Max(0.0, d - BlockGeometry.DisplacementBound(key, side));
         }
         void Push(BlockKey key)
         {

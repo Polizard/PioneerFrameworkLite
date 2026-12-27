@@ -10,62 +10,58 @@ Runtime: .NET 10.0.15, GC server=False, CPU=32 logical cores
 [PASS] seed sensitivity — offline-test vs offline-test-alt
 [PASS] t=0 position is in-block base position — err < 1e-9 ly & inside block cube
 [PASS] pager LRU order-independent — different request orders -> identical blocks
-[PASS] range query == brute force — 30 cases (30), hits=51420, pruned-scan stars=77346
-[PASS] nearest query == brute force — 7 cases (t=0 & t=1000), brute-scanned stars=12757
+[PASS] range query == brute force — 25 cases (25), hits=48451, pruned-scan stars=82244
+[PASS] nearest query == brute force — 7 cases (t=0 & t=1000), brute-scanned stars=46733
 [PASS] nearest empty within tiny radius — starsScanned=10
 [PASS] queries deterministic/order-independent — fresh index repeat
 [PASS] query argument validation throws — NaN center / infinite maxRadius / negative radius
 ALL SELF-TESTS PASSED
 
 === TargetStars=100,000,000 ===
-init: 9.76 ms; normalization=1.409E+012
+init: 8.55 ms; normalization=1.409E+012
 central block lambda=14740.7; blockSide=500 ly
 determinism=True finite=True mass=0.867 class=G planets=2 moved@1ky=0.75ly moved@1My=492.3ly
 pack/unpack=True id=34368129024
-direct resolve: 98640/100000 ok in 140.7 ms (701099/s), checksum=74063.9
-nearest[origin]: 11.12 ms; found=True dist=32.507 ly; blocksProbed=1 blocksGenerated=1 starsScanned=14614
-nearest[r=8kly]: 1.62 ms; found=True dist=20.275 ly; blocksProbed=1 blocksGenerated=1 starsScanned=6417
-nearest[r=20.6kly]: 5.48 ms; found=True dist=31.562 ly; blocksProbed=1 blocksGenerated=1 starsScanned=1437
-range[origin, R=500ly]: 73.2 ms; hits=53069; blocksGenerated=27 starsScanned=234821
-range[r=8kly, R=500ly]: 53.3 ms; hits=24253; blocksGenerated=27 starsScanned=113302
-range[r=20.6kly, R=500ly]: 5.6 ms; hits=5328; blocksGenerated=27 starsScanned=25328
-nearest[origin, t=1000yr]: 4.29 ms; found=True; blocksProbed=1 blocksGenerated=1 starsScanned=14614
-range[origin, R=500ly, t=1000yr]: 73.6 ms; hits=53064; blocksGenerated=27 starsScanned=234821
-block streaming[default side=500 cap=unlimited]: residentBlocks=32/32 generatedStars=224875 (full=224875) in 37.9 ms (5928372 stars/s), cacheMem=27.46 MB
-eviction stress: 200 random blocks in 44.4 ms; cacheCount=32/32; materializedDelta=155327; retainedCacheMem=2.63 MB
+direct resolve: 98640/100000 ok in 84.2 ms (1172076/s), checksum=74063.9
+nearest[origin]: 8.90 ms; found=True dist=32.507 ly; blocksProbed=1 blocksGenerated=1 starsScanned=14614
+nearest[r=8kly]: 0.95 ms; found=True dist=20.275 ly; blocksProbed=1 blocksGenerated=1 starsScanned=6417
+nearest[r=20.6kly]: 0.29 ms; found=True dist=31.562 ly; blocksProbed=1 blocksGenerated=1 starsScanned=1437
+range[origin, R=500ly]: 74.6 ms; hits=53069; blocksGenerated=27 starsScanned=234821
+range[r=8kly, R=500ly]: 42.2 ms; hits=24253; blocksGenerated=27 starsScanned=113302
+range[r=20.6kly, R=500ly]: 6.2 ms; hits=5328; blocksGenerated=27 starsScanned=25328
+block streaming[default side=500 cap=unlimited]: residentBlocks=32/32 generatedStars=224875 (full=224875) in 37.4 ms (6016272 stars/s), cacheMem=27.46 MB
+eviction stress: 200 random blocks in 54.4 ms; cacheCount=32/32; materializedDelta=155327; retainedCacheMem=2.63 MB
 memory-control variants (same seed/target, same 32-block physical window, LRU capacity 32):
-  [side=500ly cap=unlimited (baseline)] materialized=224875 full=224875 in 44.6 ms (5037387 stars/s); cacheMem=27.46 MB; bytes/materializedStar=128.0
-  [side=500ly cap=256/block] materialized=8192 full=224875 in 1.1 ms (7261124 stars/s); cacheMem=0.99 MB; bytes/materializedStar=126.6
-  [side=500ly cap=64/block] materialized=2048 full=224875 in 0.4 ms (4822227 stars/s); cacheMem=0.25 MB; bytes/materializedStar=130.4
-  [side=125ly cap=unlimited] materialized=3617 full=3617 in 0.6 ms (5795546 stars/s); cacheMem=0.44 MB; bytes/materializedStar=128.2
-  [side=125ly cap=64/block] materialized=1985 full=3617 in 0.4 ms (5481911 stars/s); cacheMem=0.25 MB; bytes/materializedStar=130.6
+  [side=500ly cap=unlimited (baseline)] materialized=224875 full=224875 in 43.1 ms (5212426 stars/s); cacheMem=27.46 MB; bytes/materializedStar=128.0
+  [side=500ly cap=256/block] materialized=8192 full=224875 in 1.7 ms (4687572 stars/s); cacheMem=0.99 MB; bytes/materializedStar=126.6
+  [side=500ly cap=64/block] materialized=2048 full=224875 in 0.3 ms (7596439 stars/s); cacheMem=0.25 MB; bytes/materializedStar=130.4
+  [side=125ly cap=unlimited] materialized=3617 full=3617 in 0.4 ms (8192525 stars/s); cacheMem=0.44 MB; bytes/materializedStar=128.2
+  [side=125ly cap=64/block] materialized=1985 full=3617 in 0.3 ms (6918787 stars/s); cacheMem=0.25 MB; bytes/materializedStar=130.6
   LOD cap=256: materializedInBlock=256/14614; directResolve(local=1000) equals full=True
-preview PPM: 240x240, 1475488 samples from 413526/471969 blocks in 699 ms (x2 exports); bytes=172815; header/format=True; sha256=03794B55053C04FD...; repeatEqual=True; path=out/galaxy_preview_100000000.ppm
+preview PPM: 240x240, 1475488 samples from 413526/471969 blocks in 577 ms (x2 exports); bytes=172815; header/format=True; sha256=03794B55053C04FD...; repeatEqual=True; path=out/galaxy_preview_100000000.ppm
 preview seed sensitivity: sha256(offline-test) != sha256(offline-test-alt) = True
 
 === TargetStars=1,000,000,000 ===
-init: 8.43 ms; normalization=1.409E+012
+init: 8.40 ms; normalization=1.409E+012
 central block lambda=147407.4; blockSide=500 ly
 determinism=True finite=True mass=0.867 class=G planets=2 moved@1ky=0.75ly moved@1My=492.3ly
 pack/unpack=True id=34368129024
-direct resolve: 100000/100000 ok in 76.2 ms (1312796/s), checksum=75218.2
-nearest[origin]: 29.11 ms; found=True dist=32.507 ly; blocksProbed=1 blocksGenerated=1 starsScanned=147007
-nearest[r=8kly]: 29.96 ms; found=True dist=8.994 ly; blocksProbed=1 blocksGenerated=1 starsScanned=65407
-nearest[r=20.6kly]: 3.59 ms; found=True dist=16.265 ly; blocksProbed=1 blocksGenerated=1 starsScanned=14622
-range[origin, R=500ly]: 887.1 ms; hits=532754; blocksGenerated=27 starsScanned=2351228
-range[r=8kly, R=500ly]: 390.6 ms; hits=243719; blocksGenerated=27 starsScanned=1136771
-range[r=20.6kly, R=500ly]: 64.7 ms; hits=54652; blocksGenerated=27 starsScanned=255685
-nearest[origin, t=1000yr]: 61.33 ms; found=True; blocksProbed=1 blocksGenerated=1 starsScanned=147007
-range[origin, R=500ly, t=1000yr]: 870.0 ms; hits=532728; blocksGenerated=27 starsScanned=2351228
-block streaming[default side=500 cap=unlimited]: residentBlocks=32/32 generatedStars=2249381 (full=2249381) in 945.5 ms (2379092 stars/s), cacheMem=274.52 MB
-eviction stress: 200 random blocks in 600.7 ms; cacheCount=32/32; materializedDelta=1556651; retainedCacheMem=26.15 MB
+direct resolve: 100000/100000 ok in 80.6 ms (1240569/s), checksum=75218.2
+nearest[origin]: 29.77 ms; found=True dist=32.507 ly; blocksProbed=1 blocksGenerated=1 starsScanned=147007
+nearest[r=8kly]: 30.06 ms; found=True dist=8.994 ly; blocksProbed=1 blocksGenerated=1 starsScanned=65407
+nearest[r=20.6kly]: 2.05 ms; found=True dist=16.265 ly; blocksProbed=1 blocksGenerated=1 starsScanned=14622
+range[origin, R=500ly]: 871.2 ms; hits=532754; blocksGenerated=27 starsScanned=2351228
+range[r=8kly, R=500ly]: 423.7 ms; hits=243719; blocksGenerated=27 starsScanned=1136771
+range[r=20.6kly, R=500ly]: 72.3 ms; hits=54652; blocksGenerated=27 starsScanned=255685
+block streaming[default side=500 cap=unlimited]: residentBlocks=32/32 generatedStars=2249381 (full=2249381) in 986.2 ms (2280879 stars/s), cacheMem=274.52 MB
+eviction stress: 200 random blocks in 687.7 ms; cacheCount=32/32; materializedDelta=1556651; retainedCacheMem=26.15 MB
 memory-control variants (same seed/target, same 32-block physical window, LRU capacity 32):
-  [side=500ly cap=unlimited (baseline)] materialized=2249381 full=2249381 in 1028.2 ms (2187689 stars/s); cacheMem=274.52 MB; bytes/materializedStar=128.0
-  [side=500ly cap=256/block] materialized=8192 full=2249381 in 1.4 ms (5947869 stars/s); cacheMem=0.99 MB; bytes/materializedStar=126.6
-  [side=500ly cap=64/block] materialized=2048 full=2249381 in 0.3 ms (6183575 stars/s); cacheMem=0.25 MB; bytes/materializedStar=130.4
-  [side=125ly cap=unlimited] materialized=36309 full=36309 in 4.7 ms (7699109 stars/s); cacheMem=4.44 MB; bytes/materializedStar=128.3
-  [side=125ly cap=64/block] materialized=2048 full=36309 in 0.2 ms (8865801 stars/s); cacheMem=0.25 MB; bytes/materializedStar=130.4
+  [side=500ly cap=unlimited (baseline)] materialized=2249381 full=2249381 in 1097.8 ms (2048950 stars/s); cacheMem=274.52 MB; bytes/materializedStar=128.0
+  [side=500ly cap=256/block] materialized=8192 full=2249381 in 1.2 ms (6959477 stars/s); cacheMem=0.99 MB; bytes/materializedStar=126.6
+  [side=500ly cap=64/block] materialized=2048 full=2249381 in 0.4 ms (5359853 stars/s); cacheMem=0.25 MB; bytes/materializedStar=130.4
+  [side=125ly cap=unlimited] materialized=36309 full=36309 in 5.0 ms (7264851 stars/s); cacheMem=4.44 MB; bytes/materializedStar=128.3
+  [side=125ly cap=64/block] materialized=2048 full=36309 in 0.2 ms (8685327 stars/s); cacheMem=0.25 MB; bytes/materializedStar=130.4
   LOD cap=256: materializedInBlock=256/147007; directResolve(local=1000) equals full=True
-preview PPM: 240x240, 1811635 samples from 466936/471969 blocks in 683 ms (x2 exports); bytes=172815; header/format=True; sha256=61518F4690CDB37F...; repeatEqual=True; path=out/galaxy_preview_1000000000.ppm
+preview PPM: 240x240, 1811635 samples from 466936/471969 blocks in 654 ms (x2 exports); bytes=172815; header/format=True; sha256=61518F4690CDB37F...; repeatEqual=True; path=out/galaxy_preview_1000000000.ppm
 
 VERDICT: PASS (all self-tests passed)
