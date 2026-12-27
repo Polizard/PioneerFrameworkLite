@@ -232,7 +232,7 @@ public static class SelfTest
             {
                 new(0, 0, 0), new(2500, 1800, 300), new(7000, -2000, 100), new(30000, 5000, 0), new(-12000, 9000, -400),
             };
-            (double R, double T)[] rangeSpecs = { (1600, 0), (2500, 0), (1200, 1000), (2200, 2500), (3000, 0) };
+            (double R, double T)[] rangeSpecs = { (1600, 0), (2500, 0), (1200, 1000), (2200, 2500), (3000, 0), (1200, 1_000_000) };
             int rangeCases = 0, rangeMismatch = 0; long rangeStarsChecked = 0, rangeHits = 0;
             foreach (StarPosition center in centers)
             {
@@ -272,7 +272,7 @@ public static class SelfTest
                     StarHit? localBest = BruteNearest(gen, index, p, T, W, out long scanned);
                     if (localBest == null) continue;
                     // 包围盒边界到 p 的最短距离（保守，扣全局位移上界）
-                    double margin = BoxMargin(p, BlockGeometry.BlockContaining(p.X, p.Y, p.Z, side), W, side) - (T == 0.0 ? 0.0 : BlockGeometry.GlobalDisplacementBoundLy);
+                    double margin = BoxMargin(p, BlockGeometry.BlockContaining(p.X, p.Y, p.Z, side), W, side) - (T == 0.0 ? 0.0 : BlockGeometry.GlobalDisplacementBoundAt(T, cfg.DiskRadiusLy));
                     if (margin > localBest.DistanceLy)
                     {
                         certified = true;
@@ -327,7 +327,7 @@ public static class SelfTest
     private static List<StarHit> BruteRange(GalaxyGenerator gen, StarPosition center, double radius, double years)
     {
         double side = gen.Config.BlockSideLy;
-        double reach = radius + (years == 0.0 ? 0.0 : BlockGeometry.GlobalDisplacementBoundLy);
+        double reach = radius + (years == 0.0 ? 0.0 : BlockGeometry.GlobalDisplacementBoundAt(years, gen.Config.DiskRadiusLy));
         int x0 = (int)Math.Floor((center.X - reach) / side - 0.5), x1 = (int)Math.Ceiling((center.X + reach) / side + 0.5);
         int y0 = (int)Math.Floor((center.Y - reach) / side - 0.5), y1 = (int)Math.Ceiling((center.Y + reach) / side + 0.5);
         int z0 = (int)Math.Floor((center.Z - reach) / side - 0.5), z1 = (int)Math.Ceiling((center.Z + reach) / side + 0.5);

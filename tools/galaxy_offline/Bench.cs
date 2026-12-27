@@ -176,6 +176,19 @@ public static class Program
             tee.Line("range[" + name + ", R=500ly]: " + Ms(sw).ToString("F1", Inv) + " ms; hits=" + rr.Hits.Count
                 + "; blocksGenerated=" + rr.Stats.BlocksGenerated + " starsScanned=" + rr.Stats.StarsScanned);
         }
+        {
+            StarPosition pt = points[0].Item1;
+            sw.Restart();
+            NearestResult nrT = SpatialQueries.Nearest(gen, index, pt, 2000.0, 1000.0);
+            sw.Stop();
+            tee.Line("nearest[origin, t=1000yr]: " + Ms(sw).ToString("F2", Inv) + " ms; found=" + nrT.Found
+                + "; blocksProbed=" + nrT.Stats.BlocksProbed + " blocksGenerated=" + nrT.Stats.BlocksGenerated + " starsScanned=" + nrT.Stats.StarsScanned);
+            sw.Restart();
+            RangeResult rrT = SpatialQueries.QueryRange(gen, index, pt, 500.0, 1000.0);
+            sw.Stop();
+            tee.Line("range[origin, R=500ly, t=1000yr]: " + Ms(sw).ToString("F1", Inv) + " ms; hits=" + rrT.Hits.Count
+                + "; blocksGenerated=" + rrT.Stats.BlocksGenerated + " starsScanned=" + rrT.Stats.StarsScanned);
+        }
 
         // 4) 块流式生成：默认配置（全量实体化，LRU 容量 32）
         BlockKey[] baseBlocks = StreamBlocks(1);
