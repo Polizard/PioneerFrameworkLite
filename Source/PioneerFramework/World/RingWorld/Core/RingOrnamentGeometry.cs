@@ -1,3 +1,4 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：8eed918
 using System;
 using System.Collections.Generic;
 
@@ -42,7 +43,7 @@ namespace PioneerFramework.RingWorld
     /// · **预算**：任意 <see cref="RingGeometry"/> 的四边形总数 ≤ <see cref="MaxQuads"/>（在 Build 末尾 clamp）。
     ///   最大布局实测 5860 面，包含实体发光灯头、支撑和信标外壳；所有实体面闭合。
     /// · **不侵入可拾取面**：所有几何的径向半径 > Radius（居住面 hex 所在圆柱之外）；
-    ///   本层不生成 collider、不参与 tile 映射（见 WorldDrawLayer_RingOrnaments）。
+    ///   本层不生成 collider、不参与 tile 映射（旧环装饰绘制层已归档）。
     /// · **坐标**：环本地坐标系（Radius 圆柱、y=轴向、原点=环心），由现有 RingWorldMotion 的 Rotation 补丁统一旋转。
     /// · **视觉纪律（用户反馈 2026-10-17）**：禁止 X 形交叉斜撑——每根桅杆只允许 1 根斜撑、梯级平行；
     ///   新增结构强调径向外凸/轴向上下层次，不做细长交叉线框。

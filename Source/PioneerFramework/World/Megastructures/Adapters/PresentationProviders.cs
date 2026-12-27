@@ -1,3 +1,4 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：15a801c
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -16,6 +17,8 @@ namespace PioneerFramework.Megastructures
         private double presentationTick=double.NaN;private long presentationRevision=-1;
         private IReadOnlyList<StructurePresentation> presentationCache=Array.Empty<StructurePresentation>();
         public void RegisterPresentationProvider(IMegastructurePresentationProvider provider){presentationProviders.Add(provider);presentationTick=double.NaN;}
+        /// <summary>provider 内容变了（注册/注销组）时调用：让缓存失效，暂停中也能立刻看到变化。</summary>
+        public void InvalidatePresentations(){presentationTick=double.NaN;}
         public IReadOnlyList<StructurePresentation> Presentations(double physicsTick)
         {
             EnsureInitialized();long revision=runtime.LiveInstances.Sum(i=>i.Revision)+runtime.LiveInstances.Count();

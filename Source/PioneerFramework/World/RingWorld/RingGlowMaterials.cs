@@ -1,3 +1,4 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：8eed918
 using UnityEngine;
 using Verse;
 
@@ -70,7 +71,7 @@ namespace PioneerFramework.RingWorld
                 if (glowShader == null && !shaderWarned)
                 {
                     shaderWarned = true;
-                    Log.Warning("[PFL RingWorld] Shader 'PF_RingGlow' not found; WorldDrawLayer_RingGlow is skipped.");
+                    Log.Warning("[PFL RingWorld] Shader 'PF_RingGlow' not found; ring glow material is skipped.");
                 }
                 return glowShader;
             }
