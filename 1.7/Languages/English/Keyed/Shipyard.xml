@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Shipyard_Cancel>Cancel Order</PF_Shipyard_Cancel>
+  <PF_Shipyard_CancelNothing>There is no active order to cancel.</PF_Shipyard_CancelNothing>
+  <PF_Shipyard_CancelOk>Order cancelled (no automatic refund by default; the material ledger is kept).</PF_Shipyard_CancelOk>
+  <PF_Shipyard_CancelReason_CoreRemoved>Shipyard core removed</PF_Shipyard_CancelReason_CoreRemoved>
+  <PF_Shipyard_CancelReason_Player>Cancelled by player</PF_Shipyard_CancelReason_Player>
+  <PF_Shipyard_Cap_Automation>Automation</PF_Shipyard_Cap_Automation>
+  <PF_Shipyard_Cap_Dock>Docking</PF_Shipyard_Cap_Dock>
+  <PF_Shipyard_Cap_HeavyLift>Heavy Lift</PF_Shipyard_Cap_HeavyLift>
+  <PF_Shipyard_Cap_HullBuild>Hull Build</PF_Shipyard_Cap_HullBuild>
+  <PF_Shipyard_Cap_InstallPart>Part Installation</PF_Shipyard_Cap_InstallPart>
+  <PF_Shipyard_Cap_MaterialDelivery>Material Delivery</PF_Shipyard_Cap_MaterialDelivery>
+  <PF_Shipyard_Cap_None>No capabilities</PF_Shipyard_Cap_None>
+  <PF_Shipyard_Close>Close</PF_Shipyard_Close>
+  <PF_Shipyard_Continue>Continue (new parts)</PF_Shipyard_Continue>
+  <PF_Shipyard_ContinueOk>Continued construction on the same target craft (only parts not yet installed).</PF_Shipyard_ContinueOk>
+  <PF_Shipyard_CraftRow>Target craft: {0} #{1} ({2})</PF_Shipyard_CraftRow>
+  <PF_Shipyard_CraftState_Designing>Designing</PF_Shipyard_CraftState_Designing>
+  <PF_Shipyard_CraftState_Destroyed>Destroyed</PF_Shipyard_CraftState_Destroyed>
+  <PF_Shipyard_CraftState_Docked>Docked</PF_Shipyard_CraftState_Docked>
+  <PF_Shipyard_CraftState_InTransit>In Transit</PF_Shipyard_CraftState_InTransit>
+  <PF_Shipyard_CraftState_Landed>Landed</PF_Shipyard_CraftState_Landed>
+  <PF_Shipyard_CraftState_Ready>Ready</PF_Shipyard_CraftState_Ready>
+  <PF_Shipyard_CraftState_UnderConstruction>Under Construction</PF_Shipyard_CraftState_UnderConstruction>
+  <PF_Shipyard_DefaultCraftName>Ship Under Construction</PF_Shipyard_DefaultCraftName>
+  <PF_Shipyard_Deliver>Deliver Materials</PF_Shipyard_Deliver>
+  <PF_Shipyard_DeliverOk>All required materials have been delivered.</PF_Shipyard_DeliverOk>
+  <PF_Shipyard_DesignNew>New Design</PF_Shipyard_DesignNew>
+  <PF_Shipyard_DesignOpen>Open Designer</PF_Shipyard_DesignOpen>
+  <PF_Shipyard_DesignOption>{0} [{1}] r{2} · {3} parts</PF_Shipyard_DesignOption>
+  <PF_Shipyard_DesignPicked>Design selected: {0}</PF_Shipyard_DesignPicked>
+  <PF_Shipyard_DesignSaved>Design saved: {0} (r{1}, {2} parts)</PF_Shipyard_DesignSaved>
+  <PF_Shipyard_DesignSelect>Select Design</PF_Shipyard_DesignSelect>
+  <PF_Shipyard_Facilities>Facilities &amp; Capabilities</PF_Shipyard_Facilities>
+  <PF_Shipyard_FacilityDisabledMsg>Facility disabled: {0}</PF_Shipyard_FacilityDisabledMsg>
+  <PF_Shipyard_FacilityEnabledMsg>Facility enabled: {0}</PF_Shipyard_FacilityEnabledMsg>
+  <PF_Shipyard_FacilityInoperable>Unavailable</PF_Shipyard_FacilityInoperable>
+  <PF_Shipyard_FacilityKind_Access>Access</PF_Shipyard_FacilityKind_Access>
+  <PF_Shipyard_FacilityKind_Core>Core</PF_Shipyard_FacilityKind_Core>
+  <PF_Shipyard_FacilityKind_Module>Module</PF_Shipyard_FacilityKind_Module>
+  <PF_Shipyard_FacilityKind_Prefab>Prefab</PF_Shipyard_FacilityKind_Prefab>
+  <PF_Shipyard_FacilityOffAction>Disable</PF_Shipyard_FacilityOffAction>
+  <PF_Shipyard_FacilityOnAction>Enable</PF_Shipyard_FacilityOnAction>
+  <PF_Shipyard_FacilityRow>{0} · {1} · {2} · Range {3} m · Work {4}/s · Automation {5}</PF_Shipyard_FacilityRow>
+  <PF_Shipyard_Facility_Disable>Disable Facility</PF_Shipyard_Facility_Disable>
+  <PF_Shipyard_Facility_DisabledReason>Manually disabled</PF_Shipyard_Facility_DisabledReason>
+  <PF_Shipyard_Facility_Enable>Enable Facility</PF_Shipyard_Facility_Enable>
+  <PF_Shipyard_Facility_Inspect>Capabilities: {0} · Work range {1} m · Work rate {2}/s</PF_Shipyard_Facility_Inspect>
+  <PF_Shipyard_Facility_OffInspect>(disabled)</PF_Shipyard_Facility_OffInspect>
+  <PF_Shipyard_Facility_ToggleDesc>Toggle this facility's capability contribution ({0}). Order failure reasons refresh immediately when toggled.</PF_Shipyard_Facility_ToggleDesc>
+  <PF_Shipyard_Facility_Unavailable>Building unavailable</PF_Shipyard_Facility_Unavailable>
+  <PF_Shipyard_FailureMsg_EquipmentDisabled>Equipment disabled or unavailable: {0}. Enable it before work can continue.</PF_Shipyard_FailureMsg_EquipmentDisabled>
+  <PF_Shipyard_FailureMsg_CellOutsideRegion>Deck cell ({0},{1}) is outside the hull build region.</PF_Shipyard_FailureMsg_CellOutsideRegion>
+  <PF_Shipyard_FailureMsg_NoHullBuild>The shipyard has no operational HullBuild capability.</PF_Shipyard_FailureMsg_NoHullBuild>
+  <PF_Shipyard_Failure_Cancelled>Cancelled</PF_Shipyard_Failure_Cancelled>
+  <PF_Shipyard_Failure_CellOutsideRegion>Deck cell outside region</PF_Shipyard_Failure_CellOutsideRegion>
+  <PF_Shipyard_Failure_Collision>Install collision</PF_Shipyard_Failure_Collision>
+  <PF_Shipyard_Failure_CollisionWithHull>Collision with hull</PF_Shipyard_Failure_CollisionWithHull>
+  <PF_Shipyard_Failure_Completed>Completed</PF_Shipyard_Failure_Completed>
+  <PF_Shipyard_Failure_DeployedBlocked>Deployed clearance blocked</PF_Shipyard_Failure_DeployedBlocked>
+  <PF_Shipyard_Failure_EquipmentDisabled>Equipment disabled</PF_Shipyard_Failure_EquipmentDisabled>
+  <PF_Shipyard_Failure_EquipmentOutOfRange>Target beyond equipment work range</PF_Shipyard_Failure_EquipmentOutOfRange>
+  <PF_Shipyard_Failure_FacilityChanged>Facility changed</PF_Shipyard_Failure_FacilityChanged>
+  <PF_Shipyard_Failure_FoldedBlocked>Folded state blocked</PF_Shipyard_Failure_FoldedBlocked>
+  <PF_Shipyard_Failure_InvalidDesign>Invalid design</PF_Shipyard_Failure_InvalidDesign>
+  <PF_Shipyard_Failure_MissingInstallCapability>Missing install capability</PF_Shipyard_Failure_MissingInstallCapability>
+  <PF_Shipyard_Failure_MissingMaterial>Missing material</PF_Shipyard_Failure_MissingMaterial>
+  <PF_Shipyard_Failure_MissingMaterialDelivery>Missing material delivery capability</PF_Shipyard_Failure_MissingMaterialDelivery>
+  <PF_Shipyard_Failure_MissingPartDef>Missing part definition</PF_Shipyard_Failure_MissingPartDef>
+  <PF_Shipyard_Failure_MissingPrerequisite>Prerequisite not completed</PF_Shipyard_Failure_MissingPrerequisite>
+  <PF_Shipyard_Failure_NoHullBuildCapability>Missing hull build capability</PF_Shipyard_Failure_NoHullBuildCapability>
+  <PF_Shipyard_Failure_NoOrder>No order</PF_Shipyard_Failure_NoOrder>
+  <PF_Shipyard_Failure_None>None</PF_Shipyard_Failure_None>
+  <PF_Shipyard_Failure_NotStarted>Not started</PF_Shipyard_Failure_NotStarted>
+  <PF_Shipyard_Failure_Paused>Paused</PF_Shipyard_Failure_Paused>
+  <PF_Shipyard_Failure_RegionEmpty>Build region empty</PF_Shipyard_Failure_RegionEmpty>
+  <PF_Shipyard_Failure_UnknownPart>Part not found in design</PF_Shipyard_Failure_UnknownPart>
+  <PF_Shipyard_Gizmo_Open>Open Shipyard</PF_Shipyard_Gizmo_Open>
+  <PF_Shipyard_Gizmo_OpenDesc>Open the shipyard window: build region, facility capabilities, target craft and design, order status and per-item reasons; start, pause, resume, cancel and edit the region.</PF_Shipyard_Gizmo_OpenDesc>
+  <PF_Shipyard_Gizmo_PauseDesc>Pause or resume the current construction order. Pausing only stops work progress and material consumption; existing deck ownership is not rewritten.</PF_Shipyard_Gizmo_PauseDesc>
+  <PF_Shipyard_Header>Shipyard: {0} ({1} #{2})</PF_Shipyard_Header>
+  <PF_Shipyard_Inspect_Building>{0}: {1} ({2}) · Building {3} #{4}</PF_Shipyard_Inspect_Building>
+  <PF_Shipyard_Inspect_Cancelled>{0}: order cancelled</PF_Shipyard_Inspect_Cancelled>
+  <PF_Shipyard_Inspect_Done>{0}: completed {1} #{2}</PF_Shipyard_Inspect_Done>
+  <PF_Shipyard_Inspect_Idle>{0}: idle</PF_Shipyard_Inspect_Idle>
+  <PF_Shipyard_ItemNoPosition>—</PF_Shipyard_ItemNoPosition>
+  <PF_Shipyard_ItemPrereq>Waiting for prerequisite: {0}</PF_Shipyard_ItemPrereq>
+  <PF_Shipyard_ItemReason>Reason: {0}</PF_Shipyard_ItemReason>
+  <PF_Shipyard_ItemRow>{0} {1} [{2}] · Target {3} · Work {4}/{5}</PF_Shipyard_ItemRow>
+  <PF_Shipyard_ItemRow2>Materials: {0} · Operator {1} · Delivery {2}</PF_Shipyard_ItemRow2>
+  <PF_Shipyard_ItemStatus_Blocked>Blocked</PF_Shipyard_ItemStatus_Blocked>
+  <PF_Shipyard_ItemStatus_Cancelled>Cancelled</PF_Shipyard_ItemStatus_Cancelled>
+  <PF_Shipyard_ItemStatus_Completed>Completed</PF_Shipyard_ItemStatus_Completed>
+  <PF_Shipyard_ItemStatus_InProgress>In Progress</PF_Shipyard_ItemStatus_InProgress>
+  <PF_Shipyard_ItemStatus_Pending>Pending</PF_Shipyard_ItemStatus_Pending>
+  <PF_Shipyard_ItemStatus_Ready>Ready</PF_Shipyard_ItemStatus_Ready>
+  <PF_Shipyard_Items>Work Items ({0})</PF_Shipyard_Items>
+  <PF_Shipyard_Locate>Locate</PF_Shipyard_Locate>
+  <PF_Shipyard_Located>Located: {0}</PF_Shipyard_Located>
+  <PF_Shipyard_LocateFailed>Cannot locate this work item (target craft or design part is missing).</PF_Shipyard_LocateFailed>
+  <PF_Shipyard_MetaRow>Region {0} | Design {1} | {2}</PF_Shipyard_MetaRow>
+  <PF_Shipyard_Msg_Blocked>The order has blocking issues.</PF_Shipyard_Msg_Blocked>
+  <PF_Shipyard_Msg_Cancelled>The order is cancelled.</PF_Shipyard_Msg_Cancelled>
+  <PF_Shipyard_Msg_DesignLocked>A construction order is in progress, so the design cannot be swapped. Edit the current design in the designer instead (added or removed parts sync into the order automatically).</PF_Shipyard_Msg_DesignLocked>
+  <PF_Shipyard_Msg_DesignNotFound>Design not found: {0}.</PF_Shipyard_Msg_DesignNotFound>
+  <PF_Shipyard_Msg_MaterialsMissing>Not enough usable material stacks on the map (forbidden stacks or stacks outside delivery range are skipped).</PF_Shipyard_Msg_MaterialsMissing>
+  <PF_Shipyard_Msg_MaterialsReady>All materials are already delivered.</PF_Shipyard_Msg_MaterialsReady>
+  <PF_Shipyard_Msg_NoCore>The shipyard core building is missing or destroyed.</PF_Shipyard_Msg_NoCore>
+  <PF_Shipyard_Msg_NoDesign>No design selected yet.</PF_Shipyard_Msg_NoDesign>
+  <PF_Shipyard_Msg_NoDesignStore>The design store is unavailable.</PF_Shipyard_Msg_NoDesignStore>
+  <PF_Shipyard_Msg_NoOrder>There is no construction order.</PF_Shipyard_Msg_NoOrder>
+  <PF_Shipyard_Msg_NoShipyard>The shipyard does not exist or has been removed.</PF_Shipyard_Msg_NoShipyard>
+  <PF_Shipyard_Msg_NotPaused>The order is not paused.</PF_Shipyard_Msg_NotPaused>
+  <PF_Shipyard_Msg_NotSpaceMap>Construction can only start on a space station or spacecraft map (deck ownership only tracks such maps).</PF_Shipyard_Msg_NotSpaceMap>
+  <PF_Shipyard_Msg_NotStarted>The order has not been started.</PF_Shipyard_Msg_NotStarted>
+  <PF_Shipyard_Msg_OrderEnded>The order has ended.</PF_Shipyard_Msg_OrderEnded>
+  <PF_Shipyard_Msg_Paused>The order is paused; resume it before advancing work or delivering materials.</PF_Shipyard_Msg_Paused>
+  <PF_Shipyard_Msg_RegionNegative>Build region width and height cannot be negative.</PF_Shipyard_Msg_RegionNegative>
+  <PF_Shipyard_Msg_RegionNull>Build region is null.</PF_Shipyard_Msg_RegionNull>
+  <PF_Shipyard_Msg_RegionTooLarge>Explicit cell list exceeds the limit of {0} cells.</PF_Shipyard_Msg_RegionTooLarge>
+  <PF_Shipyard_Msg_ResumeBlocked>Resume failed: the order is still blocked or paused.</PF_Shipyard_Msg_ResumeBlocked>
+  <PF_Shipyard_NewDesignName>Ship Under Construction</PF_Shipyard_NewDesignName>
+  <PF_Shipyard_NoCraft>(not started)</PF_Shipyard_NoCraft>
+  <PF_Shipyard_NoDesign>(no design selected)</PF_Shipyard_NoDesign>
+  <PF_Shipyard_NoDesigns>(no designs yet; click "New Design")</PF_Shipyard_NoDesigns>
+  <PF_Shipyard_NoFacilities>(no available facilities)</PF_Shipyard_NoFacilities>
+  <PF_Shipyard_NoItems>(no work items; lay decks with vanilla blueprints)</PF_Shipyard_NoItems>
+  <PF_Shipyard_NoItemsNoOrder>(not started; select a design and click "Start / Submit")</PF_Shipyard_NoItemsNoOrder>
+  <PF_Shipyard_NoManager>The shipyard manager is unavailable.</PF_Shipyard_NoManager>
+  <PF_Shipyard_NoOrderRow>Order: (not started)</PF_Shipyard_NoOrderRow>
+  <PF_Shipyard_NoShipyard>The shipyard does not exist or has been removed.</PF_Shipyard_NoShipyard>
+  <PF_Shipyard_OrderFailure>Order blocked: {0}</PF_Shipyard_OrderFailure>
+  <PF_Shipyard_OrderPausedHint>Order paused: work progress and material consumption are stopped; existing ownership is unchanged.</PF_Shipyard_OrderPausedHint>
+  <PF_Shipyard_OrderRow>{0} · {1} · Work {2} · {3}</PF_Shipyard_OrderRow>
+  <PF_Shipyard_OrderStatus_Blocked>Blocked</PF_Shipyard_OrderStatus_Blocked>
+  <PF_Shipyard_OrderStatus_Cancelled>Cancelled</PF_Shipyard_OrderStatus_Cancelled>
+  <PF_Shipyard_OrderStatus_Completed>Completed</PF_Shipyard_OrderStatus_Completed>
+  <PF_Shipyard_OrderStatus_Draft>Draft</PF_Shipyard_OrderStatus_Draft>
+  <PF_Shipyard_OrderStatus_InProgress>In Progress</PF_Shipyard_OrderStatus_InProgress>
+  <PF_Shipyard_OrderStatus_Paused>Paused</PF_Shipyard_OrderStatus_Paused>
+  <PF_Shipyard_OrderStatus_WaitingForMaterials>Waiting for Materials</PF_Shipyard_OrderStatus_WaitingForMaterials>
+  <PF_Shipyard_Pause>Pause</PF_Shipyard_Pause>
+  <PF_Shipyard_PauseNothing>There is no order that can be paused (or it is already paused).</PF_Shipyard_PauseNothing>
+  <PF_Shipyard_PauseOk>Construction paused.</PF_Shipyard_PauseOk>
+  <PF_Shipyard_Refresh>Refresh</PF_Shipyard_Refresh>
+  <PF_Shipyard_Refreshed>Refreshed.</PF_Shipyard_Refreshed>
+  <PF_Shipyard_RegionApplied>Build region updated.</PF_Shipyard_RegionApplied>
+  <PF_Shipyard_RegionApply>Apply Region</PF_Shipyard_RegionApply>
+  <PF_Shipyard_RegionCells>Explicit cell list ({0} cells)</PF_Shipyard_RegionCells>
+  <PF_Shipyard_RegionDefault>Default Region</PF_Shipyard_RegionDefault>
+  <PF_Shipyard_RegionEmpty>unset</PF_Shipyard_RegionEmpty>
+  <PF_Shipyard_RegionHeight>H</PF_Shipyard_RegionHeight>
+  <PF_Shipyard_RegionInvalid>Invalid region input: integers required, width and height must be at least 0.</PF_Shipyard_RegionInvalid>
+  <PF_Shipyard_RegionLabel>Build Region</PF_Shipyard_RegionLabel>
+  <PF_Shipyard_RegionMinX>X</PF_Shipyard_RegionMinX>
+  <PF_Shipyard_RegionMinZ>Z</PF_Shipyard_RegionMinZ>
+  <PF_Shipyard_RegionRect>({0},{1}) {2}×{3}</PF_Shipyard_RegionRect>
+  <PF_Shipyard_RegionWidth>W</PF_Shipyard_RegionWidth>
+  <PF_Shipyard_Resubmit>Submit Order</PF_Shipyard_Resubmit>
+  <PF_Shipyard_Resume>Resume</PF_Shipyard_Resume>
+  <PF_Shipyard_ResumeOk>Construction resumed.</PF_Shipyard_ResumeOk>
+  <PF_Shipyard_Start>Start / Submit</PF_Shipyard_Start>
+  <PF_Shipyard_StartFailed>Action not completed: {0}</PF_Shipyard_StartFailed>
+  <PF_Shipyard_StartOk>Construction started and the order was submitted.</PF_Shipyard_StartOk>
+  <PF_Shipyard_SubmitOk>Order submitted (waiting for materials or work progress).</PF_Shipyard_SubmitOk>
+</LanguageData>

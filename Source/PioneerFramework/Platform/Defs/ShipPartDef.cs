@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using PioneerFramework.Ships;
 using Verse;
 
 namespace PioneerFramework
@@ -22,6 +23,70 @@ namespace PioneerFramework
     {
         /// <summary>零件类别（词表，不是类型）：thruster / tank / stage / hull / cabin / sensor / weapon / reactor / radiator / cargo / misc…</summary>
         public string category = "misc";
+
+        /// <summary>总装/建造一件所需的实物材料。省略时采用框架兼容报价（钢 60 + 工业部件 2）。</summary>
+        public List<ThingDefCountClass>? assemblyCost;
+
+        // ── 装配设计器/船体部件接口（2026-12-27，飞船设计与装配交接）──
+        /// <summary>显式挂接接口表。为空时，可由表面动态生成安装面（见 <see cref="requiresSocket"/>）。</summary>
+        public List<CraftPartInterfaceDef> interfaces = new();
+
+        /// <summary>true = 只能装在实体安装座/接口上（不能吸附到动态表面）；false = 普通表面即可吸附。</summary>
+        public bool requiresSocket;
+
+        /// <summary>是否可折叠（折叠/展开占用与净空分别检查）。</summary>
+        public bool folds;
+
+        /// <summary>折叠状态外包尺寸（m）；任一轴 ≤ 0 时沿用 <see cref="boundsX/Y/Z"/>。</summary>
+        public float foldedBoundsX;
+        public float foldedBoundsY;
+        public float foldedBoundsZ;
+
+        /// <summary>展开工作状态额外净空（每侧，m）；0 = 无额外净空。</summary>
+        public float deployedClearanceX;
+        public float deployedClearanceY;
+        public float deployedClearanceZ;
+
+        /// <summary>是否可作为普通表面宿主（默认 true）。</summary>
+        public bool surfaceMountable = true;
+
+        /// <summary>全库默认微调范围（m）；≤0 用装配器常量。</summary>
+        public float fineOffsetRangeMeters;
+
+        /// <summary>绕接口法线允许的连续/离散旋转范围（度）；≤0 用装配器常量。</summary>
+        public float fineRotationRangeDegrees;
+
+        /// <summary>乘员容量（人）。0 = 不提供。</summary>
+        public float crewCapacity;
+
+        /// <summary>供电功率（W，正数）；耗电走 <see cref="powerDrawWatts"/>。</summary>
+        public float powerSupplyWatts;
+
+        /// <summary>标称推力（N）；≤0 时由 exhaustVelocity × massFlowRate 推导。</summary>
+        public float nominalThrustNewtons;
+
+        /// <summary>该 Part 在地图上对应的建筑/物件 DefName（可选；船内在原版地图施工时使用）。</summary>
+        public string mapBuildingDefName = "";
+
+        /// <summary>该 Part 实际提供的航天器能力标签（阶段二 §1）：如 Mobility / Construction / DockHost / Crew。
+        /// 能力判定只看实际已装件；缺失 Def 或被取消的计划件不会授予能力。</summary>
+        public List<string> capabilityTags = new();
+
+        public override IEnumerable<string> ConfigErrors()
+        {
+            foreach (string error in base.ConfigErrors()) yield return error;
+            if (assemblyCost == null) yield break;
+            if (assemblyCost.Count == 0) yield return "assemblyCost must contain at least one material.";
+            foreach (var cost in assemblyCost)
+            {
+                if (!IsValidAssemblyMaterial(cost))
+                    yield return "assemblyCost requires a droppable item, a positive count and no stuff override.";
+            }
+        }
+
+        internal static bool IsValidAssemblyMaterial(ThingDefCountClass? cost)
+            => cost?.thingDef is { category: ThingCategory.Item, stackLimit: > 0, destroyOnDrop: false }
+                && !string.IsNullOrEmpty(cost.thingDef.defName) && cost.count > 0 && cost.stuff == null;
 
         /// <summary>结构质量（kg）。≤0 ⇒ 装配器按类别用兜底值。</summary>
         public float massKg = 100f;

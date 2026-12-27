@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+
+  <!-- 地表装配窗口（工作项 G / T13）。与 English/Keyed/GroundCraft.xml 键集一一对应。 -->
+  <PF_GroundCraft_Title>地表装配 · {0}（{1}）</PF_GroundCraft_Title>
+  <PF_GroundCraft_FacilityMeta>设施 #{0} · 转运锚点 ({1},{2}) · 制造 {3}/秒 · 转运 {4} tick/格</PF_GroundCraft_FacilityMeta>
+  <PF_GroundCraft_Close>关闭</PF_GroundCraft_Close>
+  <PF_GroundCraft_FacilityGone>设施已不存在或被拆除，无法操作。</PF_GroundCraft_FacilityGone>
+
+  <PF_GroundCraft_Orders>本设施订单</PF_GroundCraft_Orders>
+  <PF_GroundCraft_NoOrders>暂无订单。先在右侧设计库选择设计并下单制造。</PF_GroundCraft_NoOrders>
+  <PF_GroundCraft_OrderHead>#{0} {1}「{2}」— {3}</PF_GroundCraft_OrderHead>
+  <PF_GroundCraft_MergedInto>已并入整箭订单 #{0}（总装完成）。</PF_GroundCraft_MergedInto>
+  <PF_GroundCraft_PausedLine>订单已暂停：制造、转运与总装停在此刻。</PF_GroundCraft_PausedLine>
+  <PF_GroundCraft_Work>工时 {0:0.#} / {1:0.#}（{2}）</PF_GroundCraft_Work>
+  <PF_GroundCraft_WaitingLine>等待：{0}</PF_GroundCraft_WaitingLine>
+  <PF_GroundCraft_FailureLine>失败：{0}（定位：{1}）</PF_GroundCraft_FailureLine>
+  <PF_GroundCraft_TransportLine>转运 #{0}：({1},{2}) → ({3},{4})，进度 {5}，目标：{6}</PF_GroundCraft_TransportLine>
+  <PF_GroundCraft_TransportParked>整箭已停靠发射台，等待触发发射。</PF_GroundCraft_TransportParked>
+  <PF_GroundCraft_DestinationAssembly>总装工位</PF_GroundCraft_DestinationAssembly>
+  <PF_GroundCraft_DestinationLaunchPad>发射台</PF_GroundCraft_DestinationLaunchPad>
+
+  <PF_GroundCraft_LaunchTrigger>触发：{0}（entity {1}, group {2}）</PF_GroundCraft_LaunchTrigger>
+  <PF_GroundCraft_LaunchTriggerRejected>触发：被拒 — {0}</PF_GroundCraft_LaunchTriggerRejected>
+  <PF_GroundCraft_LaunchOrbit>入轨：{0} — {1}</PF_GroundCraft_LaunchOrbit>
+  <PF_GroundCraft_LaunchPayload>载荷：{0} — {1}</PF_GroundCraft_LaunchPayload>
+  <PF_GroundCraft_LaunchMap>地图：{0}</PF_GroundCraft_LaunchMap>
+
+  <PF_GroundCraft_Pause>暂停</PF_GroundCraft_Pause>
+  <PF_GroundCraft_Resume>继续</PF_GroundCraft_Resume>
+  <PF_GroundCraft_Cancel>取消</PF_GroundCraft_Cancel>
+  <PF_GroundCraft_Retry>重试</PF_GroundCraft_Retry>
+  <PF_GroundCraft_Assemble>总装</PF_GroundCraft_Assemble>
+  <PF_GroundCraft_Launch>发射</PF_GroundCraft_Launch>
+  <PF_GroundCraft_OpenDesigner>设计器</PF_GroundCraft_OpenDesigner>
+  <PF_GroundCraft_ActionDone>已执行。</PF_GroundCraft_ActionDone>
+  <PF_GroundCraft_TriggerOk>订单 #{0} 已触发发射；入轨状态等待实际实体/群验证（不凭点火日志推断）。</PF_GroundCraft_TriggerOk>
+
+  <PF_GroundCraft_Designs>设计库（CraftDesignStore）</PF_GroundCraft_Designs>
+  <PF_GroundCraft_NoDesigns>暂无已保存设计；点上方按钮新建。</PF_GroundCraft_NoDesigns>
+  <PF_GroundCraft_NewShipWithMap>新建带图飞船</PF_GroundCraft_NewShipWithMap>
+  <PF_GroundCraft_NewShipPure>新建纯 Part 飞船</PF_GroundCraft_NewShipPure>
+  <PF_GroundCraft_NewLauncher>新建运载器</PF_GroundCraft_NewLauncher>
+  <PF_GroundCraft_NewPayload>新建载荷</PF_GroundCraft_NewPayload>
+  <PF_GroundCraft_NewShipName>新飞船</PF_GroundCraft_NewShipName>
+  <PF_GroundCraft_NewShipPureName>新飞船（纯 Part）</PF_GroundCraft_NewShipPureName>
+  <PF_GroundCraft_NewLauncherName>新运载器</PF_GroundCraft_NewLauncherName>
+  <PF_GroundCraft_NewPayloadName>新载荷</PF_GroundCraft_NewPayloadName>
+  <PF_GroundCraft_DesignLine>{0} · {1} · rev {2} · {3} 件 · {4}</PF_GroundCraft_DesignLine>
+  <PF_GroundCraft_HasMap>带图 {0}×{1}</PF_GroundCraft_HasMap>
+  <PF_GroundCraft_NoMap>无图（纯 Part）</PF_GroundCraft_NoMap>
+  <PF_GroundCraft_Order>下单制造</PF_GroundCraft_Order>
+  <PF_GroundCraft_Standalone>单件总装</PF_GroundCraft_Standalone>
+  <PF_GroundCraft_OrderOk>订单 #{0} 已下单：{1}「{2}」</PF_GroundCraft_OrderOk>
+  <PF_GroundCraft_DesignSaved>设计已保存：{0}（rev {1}，{2} 件）</PF_GroundCraft_DesignSaved>
+  <PF_GroundCraft_OtherFacilities>同地图设施</PF_GroundCraft_OtherFacilities>
+  <PF_GroundCraft_NoOtherFacilities>（同地图暂无其他地表装配设施）</PF_GroundCraft_NoOtherFacilities>
+  <PF_GroundCraft_OpenFacility>打开{0}：{1} #{2}</PF_GroundCraft_OpenFacility>
+  <PF_GroundCraft_DirectRocketHint>整箭直接设计仍使用既有火箭组装器（CompRocketAssembler）；本窗口负责分别制造飞船/运载器再总装与转运。</PF_GroundCraft_DirectRocketHint>
+  <PF_GroundCraft_FacilityCaps>设施能力：{0}</PF_GroundCraft_FacilityCaps>
+  <PF_GroundCraft_Caps_None>无（不能建造独立 Map 载人飞船 / 带图船；需具备船坞能力 Shipyard 的设施）</PF_GroundCraft_Caps_None>
+  <PF_GroundCraft_RequiresShipyard>需要船坞能力（Shipyard）：本设施满足</PF_GroundCraft_RequiresShipyard>
+  <PF_GroundCraft_MissingShipyard>需要船坞能力（Shipyard）：本设施缺少该能力，下单会被拒绝</PF_GroundCraft_MissingShipyard>
+  <PF_GroundCraft_ReuseOrder>复用回收一级</PF_GroundCraft_ReuseOrder>
+  <PF_GroundCraft_ReuseLine>整级复用：回收一级 #{0}，复用 {1} 件 / 缺 {2} 件（免工时 {3:0.#}，需工时 {4:0.#}）</PF_GroundCraft_ReuseLine>
+  <PF_GroundCraft_ReuseOk>订单 #{0} 已整级复用回收一级 #{1}：复用 {2} 件、仅制造缺失 {3} 件（工时 {4:0.#}）；不重复收费。</PF_GroundCraft_ReuseOk>
+  <PF_GroundCraft_ReuseIncompatible>回收一级不兼容，未下单：{0}</PF_GroundCraft_ReuseIncompatible>
+  <PF_GroundCraft_RecoveredStages>回收一级（可整级复用）</PF_GroundCraft_RecoveredStages>
+  <PF_GroundCraft_NoRecoveredStages>暂无已登记的回收一级。回收一级落地后自动登记为可复用成品。</PF_GroundCraft_NoRecoveredStages>
+  <PF_GroundCraft_ReuseHint>对运载器设计点「复用回收一级」：按接口/尺寸/结构分级/Part 定义检查兼容，兼容则整级复用、只制造缺失件；不兼容会说明原因，可改回普通下单新造。</PF_GroundCraft_ReuseHint>
+
+  <PF_GroundCraft_Role_Ship>飞船</PF_GroundCraft_Role_Ship>
+  <PF_GroundCraft_Role_LaunchVehicle>运载器</PF_GroundCraft_Role_LaunchVehicle>
+  <PF_GroundCraft_Role_Payload>载荷</PF_GroundCraft_Role_Payload>
+  <PF_GroundCraft_Role_RocketStack>整箭</PF_GroundCraft_Role_RocketStack>
+  <PF_GroundCraft_Role_Unknown>未知</PF_GroundCraft_Role_Unknown>
+  <PF_GroundCraft_FacilityRole_Foundry>制造车间</PF_GroundCraft_FacilityRole_Foundry>
+  <PF_GroundCraft_FacilityRole_FinalAssembly>总装工位</PF_GroundCraft_FacilityRole_FinalAssembly>
+  <PF_GroundCraft_FacilityRole_LaunchPad>发射台</PF_GroundCraft_FacilityRole_LaunchPad>
+
+  <PF_GroundCraft_Stage_Design>设计</PF_GroundCraft_Stage_Design>
+  <PF_GroundCraft_Stage_Manufacturing>制造中</PF_GroundCraft_Stage_Manufacturing>
+  <PF_GroundCraft_Stage_AwaitingTransport>待转运</PF_GroundCraft_Stage_AwaitingTransport>
+  <PF_GroundCraft_Stage_TransportingToAssembly>转运到总装</PF_GroundCraft_Stage_TransportingToAssembly>
+  <PF_GroundCraft_Stage_AtAssembly>总装等待双方</PF_GroundCraft_Stage_AtAssembly>
+  <PF_GroundCraft_Stage_AssemblyComplete>总装完成</PF_GroundCraft_Stage_AssemblyComplete>
+  <PF_GroundCraft_Stage_TransportingToLaunchPad>转运到发射台</PF_GroundCraft_Stage_TransportingToLaunchPad>
+  <PF_GroundCraft_Stage_AtLaunchPad>待发射</PF_GroundCraft_Stage_AtLaunchPad>
+  <PF_GroundCraft_Stage_LaunchTriggered>已触发发射（入轨未验证）</PF_GroundCraft_Stage_LaunchTriggered>
+  <PF_GroundCraft_Stage_OrbitAchieved>已入轨</PF_GroundCraft_Stage_OrbitAchieved>
+  <PF_GroundCraft_Stage_Failed>失败</PF_GroundCraft_Stage_Failed>
+  <PF_GroundCraft_Stage_Cancelled>已取消</PF_GroundCraft_Stage_Cancelled>
+
+  <PF_GroundCraft_Trigger_NotTriggered>未触发</PF_GroundCraft_Trigger_NotTriggered>
+  <PF_GroundCraft_Trigger_Triggered>已触发</PF_GroundCraft_Trigger_Triggered>
+  <PF_GroundCraft_Trigger_Rejected>被拒</PF_GroundCraft_Trigger_Rejected>
+  <PF_GroundCraft_Orbit_Unknown>未知</PF_GroundCraft_Orbit_Unknown>
+  <PF_GroundCraft_Orbit_Pending>未验证（等待实际圆轨）</PF_GroundCraft_Orbit_Pending>
+  <PF_GroundCraft_Orbit_Achieved>已入轨（实际圆轨）</PF_GroundCraft_Orbit_Achieved>
+  <PF_GroundCraft_Orbit_Failed>失败/失联</PF_GroundCraft_Orbit_Failed>
+  <PF_GroundCraft_Payload_Unknown>未知/未验证</PF_GroundCraft_Payload_Unknown>
+  <PF_GroundCraft_Payload_Reported>载荷报告已工作（未核实）</PF_GroundCraft_Payload_Reported>
+  <PF_GroundCraft_Payload_Verified>已核实工作</PF_GroundCraft_Payload_Verified>
+  <PF_GroundCraft_Payload_NotOperating>确认未工作</PF_GroundCraft_Payload_NotOperating>
+
+</LanguageData>

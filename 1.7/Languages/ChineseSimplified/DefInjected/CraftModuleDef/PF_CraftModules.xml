@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_CraftModule_Core_Habitat.label>预制核心舱（居住型）</PF_CraftModule_Core_Habitat.label>
+  <PF_CraftModule_Core_Habitat.description>由普通组装器制造的无 Map 核心舱载荷；入轨后部署为独立地图首站。居住/扩展能力来自舱内真实设备（控制台/扩建对接架），拆除设备即失去对应能力，不硬编码永久核心。</PF_CraftModule_Core_Habitat.description>
+  <PF_CraftModule_Expansion_Bunk.label>扩建舱段（居住舱）</PF_CraftModule_Expansion_Bunk.label>
+  <PF_CraftModule_Expansion_Bunk.description>部署前是无 Map 载荷；需宿主已部署核心且实际具备 Expansion 能力（扩建对接架在位）才能在其图上组装。带 2 人容量与真实生命维持设备。</PF_CraftModule_Expansion_Bunk.description>
+  <PF_CraftModule_Expansion_Shipyard.label>扩建舱段（船坞托架）</PF_CraftModule_Expansion_Shipyard.label>
+  <PF_CraftModule_Expansion_Shipyard.description>部署前是无 Map 载荷；在宿主图上组装后，由真实船坞托架设备提供 Shipyard 能力（用于独立 Map 载人飞船制造门槛）。</PF_CraftModule_Expansion_Shipyard.description>
+</LanguageData>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_ShipPart_Debug_Radiator.label>调试散热器</PF_ShipPart_Debug_Radiator.label>
+  <PF_ShipPart_Debug_Radiator.description>普通表面吸附件样例：薄板散热器，可直接吸附在船体或其它零件的表面接口上，不需要实体安装座。</PF_ShipPart_Debug_Radiator.description>
+  <PF_ShipPart_Debug_ReactorUnit.label>调试反应堆机组</PF_ShipPart_Debug_ReactorUnit.label>
+  <PF_ShipPart_Debug_ReactorUnit.description>重件样例：只能安装在提供 Socket 接口的实体安装座上，不能直接吸附到动态表面。需要先在船体上装好安装座。</PF_ShipPart_Debug_ReactorUnit.description>
+  <PF_ShipPart_Debug_ReactorMount.label>调试反应堆安装座</PF_ShipPart_Debug_ReactorMount.label>
+  <PF_ShipPart_Debug_ReactorMount.description>实体安装座样例：先吸附到船体表面，再把反应堆机组装到它的 reactor_socket 接口上；接口带 2.6m x 2.6m 的承托面。</PF_ShipPart_Debug_ReactorMount.description>
+  <PF_ShipPart_Debug_FoldRadiator.label>调试折叠散热板</PF_ShipPart_Debug_FoldRadiator.label>
+  <PF_ShipPart_Debug_FoldRadiator.description>折叠件样例：收拢后是窄条，可贴着船体安装；展开后向四周伸出散热净空。收拢可装不代表展开可行，展开受阻时要另行避让。</PF_ShipPart_Debug_FoldRadiator.description>
+  <PF_ShipPart_Debug_DockingPort.label>调试对接端口</PF_ShipPart_Debug_DockingPort.label>
+  <PF_ShipPart_Debug_DockingPort.description>对接接口样例：前端面提供标准对接端口，供物理对接核心搜索可用姿态；不能作为外部零件的挂接座。</PF_ShipPart_Debug_DockingPort.description>
+  <PF_ShipPart_Debug_HullFrame.label>调试船体框架</PF_ShipPart_Debug_HullFrame.label>
+  <PF_ShipPart_Debug_HullFrame.description>调试船体接口布局：12 x 4 x 10m 的盒式船体，顶面 3 个安装面（中部/船首/船尾）与四周 5 个表面接口，用来演示多件同船装配与船首扩建。仅作为根船体接口来源，不作为外部零件挂载。</PF_ShipPart_Debug_HullFrame.description>
+</LanguageData>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <ThingDef ParentName="BuildingBase">
+    <defName>PF_FinishedAssemblyRocket</defName>
+    <label>组装火箭</label>
+    <description>在火箭组装台上按当前设计建造的火箭。</description>
+    <thingClass>PioneerFramework.GroundAssembly.Building_AssemblyRocket</thingClass>
+    <designationCategory>Misc</designationCategory>
+    <graphicData>
+      <texPath>Things/Building/SpaceLaunchTechnology/R7_Rocket</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawSize>(6.5,6.5)</drawSize>
+    </graphicData>
+    <drawerType>RealtimeOnly</drawerType>
+    <altitudeLayer>BuildingOnTop</altitudeLayer>
+    <passability>Standable</passability>
+    <rotatable>false</rotatable>
+    <terrainAffordanceNeeded>Heavy</terrainAffordanceNeeded>
+    <building>
+      <blueprintClass>PioneerFramework.GroundAssembly.Blueprint_AssemblyRocket</blueprintClass>
+      <isEdifice>false</isEdifice>
+      <deconstructible>false</deconstructible>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <statBases>
+      <MaxHitPoints>600</MaxHitPoints>
+      <WorkToBuild>3600</WorkToBuild>
+    </statBases>
+    <placeWorkers>
+      <li>PioneerFramework.GroundAssembly.PlaceWorker_AssemblyRocket</li>
+    </placeWorkers>
+  </ThingDef>
+</Defs>

@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+
+  <!-- ════════════════════════════════════════════════════════════════════
+       飞船船坞（工作项 D，2026-12-27）：空间站用逐格造船设施。
+       · PF_Shipyard_Prefab     一体式预制船坞：单建筑同时提供 HullBuild + InstallPart + MaterialDelivery（+HeavyLift/Automation）。
+       · PF_Shipyard_Core       模块化船坞核心：提供 HullBuild + MaterialDelivery，安装能力由机械臂/自动化模块补。
+       · PF_Shipyard_Arm        机械臂：InstallPart + HeavyLift，带独立操作位/交付位（T07）。
+       · PF_Shipyard_Automation 自动化施工模块：InstallPart + Automation（automation=1 → 默认策略 ×2 产率）。
+       · PF_Shipyard_Access     施工通道/附属平台：可走，占格强制归空间站。
+       region*/workRange/workPerSecond 等都可在 XML 调；玩家在「船坞」窗口里可改施工范围。
+       施工范围默认放在建筑右侧（regionGap 格之后），不覆盖建筑自身占格。
+       贴图沿用现有路径（LaunchPadS / CommsConsole / ShipSensorCluster / R7ReturnCarbin），本批不加新美术。
+       ════════════════════════════════════════════════════════════════════ -->
+
+  <ThingDef>
+    <defName>PF_Shipyard_Prefab</defName>
+    <label>预制船坞</label>
+    <description>一体式船坞平台：自成套提供船体建造、外部件安装与物资交付能力。放下后在其右侧规划施工范围即可开工；建筑本身与附属占格永远归空间站。</description>
+    <category>Building</category>
+    <thingClass>Building</thingClass>
+    <selectable>true</selectable>
+    <graphicData>
+      <texPath>Things/Building/SpaceLaunchTechnology/LaunchPadS</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawSize>(7,7)</drawSize>
+    </graphicData>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <size>(7,7)</size>
+    <passability>Standable</passability>
+    <canOverlapZones>true</canOverlapZones>
+    <rotatable>false</rotatable>
+    <statBases>
+      <MaxHitPoints>1400</MaxHitPoints>
+      <Flammability>0.3</Flammability>
+      <WorkToBuild>4200</WorkToBuild>
+    </statBases>
+    <costList>
+      <Steel>450</Steel>
+      <ComponentIndustrial>20</ComponentIndustrial>
+      <Plasteel>80</Plasteel>
+    </costList>
+    <building>
+      <isEdifice>false</isEdifice>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <designationCategory>Misc</designationCategory>
+    <uiOrder>2220</uiOrder>
+    <terrainAffordanceNeeded>Heavy</terrainAffordanceNeeded>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_ShipyardCore">
+        <isPrefab>true</isPrefab>
+        <capHullBuild>true</capHullBuild>
+        <capInstallPart>true</capInstallPart>
+        <capMaterialDelivery>true</capMaterialDelivery>
+        <capHeavyLift>true</capHeavyLift>
+        <capAutomation>true</capAutomation>
+        <capDock>false</capDock>
+        <workRange>24</workRange>
+        <workPerSecond>1.2</workPerSecond>
+        <automation>0.2</automation>
+        <deliveryRange>24</deliveryRange>
+        <regionWidth>10</regionWidth>
+        <regionHeight>10</regionHeight>
+        <regionGap>1</regionGap>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <ThingDef>
+    <defName>PF_Shipyard_Core</defName>
+    <label>船坞核心模块</label>
+    <description>模块化船坞的控制核心：划定施工范围、提供船体建造与物资交付能力，并管理开工与施工订单。需搭配机械臂等安装设施才能施工外部件。</description>
+    <category>Building</category>
+    <thingClass>Building</thingClass>
+    <selectable>true</selectable>
+    <graphicData>
+      <texPath>Things/Building/Misc/CommsConsole</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawSize>(3,3)</drawSize>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <size>(3,3)</size>
+    <passability>Impassable</passability>
+    <rotatable>false</rotatable>
+    <statBases>
+      <MaxHitPoints>600</MaxHitPoints>
+      <Flammability>0.3</Flammability>
+      <WorkToBuild>1800</WorkToBuild>
+    </statBases>
+    <costList>
+      <Steel>180</Steel>
+      <ComponentIndustrial>8</ComponentIndustrial>
+    </costList>
+    <designationCategory>Misc</designationCategory>
+    <uiOrder>2222</uiOrder>
+    <terrainAffordanceNeeded>Heavy</terrainAffordanceNeeded>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_ShipyardCore">
+        <isPrefab>false</isPrefab>
+        <capHullBuild>true</capHullBuild>
+        <capInstallPart>false</capInstallPart>
+        <capMaterialDelivery>true</capMaterialDelivery>
+        <capHeavyLift>false</capHeavyLift>
+        <capAutomation>false</capAutomation>
+        <capDock>false</capDock>
+        <workRange>0</workRange>
+        <workPerSecond>0.5</workPerSecond>
+        <automation>0</automation>
+        <deliveryRange>16</deliveryRange>
+        <regionWidth>10</regionWidth>
+        <regionHeight>10</regionHeight>
+        <regionGap>1</regionGap>
+        <useDeliveryPosition>true</useDeliveryPosition>
+        <deliveryOffsetX>1.5</deliveryOffsetX>
+        <deliveryOffsetY>0</deliveryOffsetY>
+        <deliveryOffsetZ>0</deliveryOffsetZ>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <ThingDef>
+    <defName>PF_Shipyard_Arm</defName>
+    <label>船坞机械臂</label>
+    <description>模块化船坞的安装设施：以自身 workRange 覆盖三维安装目标（可越出地图边界），操作位与交付位固定在机械臂旁，不要求角色走到安装点。停用后立即失去安装能力，订单会指出缺设备或超范围。</description>
+    <category>Building</category>
+    <thingClass>Building</thingClass>
+    <selectable>true</selectable>
+    <graphicData>
+      <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawSize>(2,2)</drawSize>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <size>(2,2)</size>
+    <passability>Impassable</passability>
+    <rotatable>false</rotatable>
+    <statBases>
+      <MaxHitPoints>450</MaxHitPoints>
+      <Flammability>0.2</Flammability>
+      <WorkToBuild>1600</WorkToBuild>
+    </statBases>
+    <costList>
+      <Steel>140</Steel>
+      <ComponentIndustrial>6</ComponentIndustrial>
+    </costList>
+    <designationCategory>Misc</designationCategory>
+    <uiOrder>2224</uiOrder>
+    <terrainAffordanceNeeded>Medium</terrainAffordanceNeeded>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_ShipyardFacility">
+        <capInstallPart>true</capInstallPart>
+        <capHeavyLift>true</capHeavyLift>
+        <workRange>14</workRange>
+        <workPerSecond>1</workPerSecond>
+        <automation>0</automation>
+        <deliveryRange>14</deliveryRange>
+        <useOperatorPosition>true</useOperatorPosition>
+        <operatorOffsetX>-1.5</operatorOffsetX>
+        <operatorOffsetY>0</operatorOffsetY>
+        <operatorOffsetZ>0</operatorOffsetZ>
+        <useDeliveryPosition>true</useDeliveryPosition>
+        <deliveryOffsetX>0</deliveryOffsetX>
+        <deliveryOffsetY>0</deliveryOffsetY>
+        <deliveryOffsetZ>1.5</deliveryOffsetZ>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <ThingDef>
+    <defName>PF_Shipyard_Automation</defName>
+    <label>船坞自动化施工模块</label>
+    <description>无人化施工模块：提供安装与自动化能力，施工范围更大；带 Automation 能力时默认策略按 automation 数值提高工时推进速度。可与机械臂互换/并存，启停后订单失败原因立即刷新。</description>
+    <category>Building</category>
+    <thingClass>Building</thingClass>
+    <selectable>true</selectable>
+    <graphicData>
+      <texPath>Things/Building/SpaceLaunchTechnology/R7ReturnCarbin</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawSize>(2,2)</drawSize>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <size>(2,2)</size>
+    <passability>Impassable</passability>
+    <rotatable>false</rotatable>
+    <statBases>
+      <MaxHitPoints>400</MaxHitPoints>
+      <Flammability>0.2</Flammability>
+      <WorkToBuild>1900</WorkToBuild>
+    </statBases>
+    <costList>
+      <Steel>120</Steel>
+      <ComponentIndustrial>10</ComponentIndustrial>
+    </costList>
+    <designationCategory>Misc</designationCategory>
+    <uiOrder>2226</uiOrder>
+    <terrainAffordanceNeeded>Medium</terrainAffordanceNeeded>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_ShipyardFacility">
+        <capInstallPart>true</capInstallPart>
+        <capHeavyLift>false</capHeavyLift>
+        <capAutomation>true</capAutomation>
+        <workRange>16</workRange>
+        <workPerSecond>0.8</workPerSecond>
+        <automation>1</automation>
+        <deliveryRange>16</deliveryRange>
+        <useDeliveryPosition>true</useDeliveryPosition>
+        <deliveryOffsetX>0</deliveryOffsetX>
+        <deliveryOffsetY>0</deliveryOffsetY>
+        <deliveryOffsetZ>1.5</deliveryOffsetZ>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <ThingDef>
+    <defName>PF_Shipyard_Access</defName>
+    <label>船坞施工通道</label>
+    <description>可步行的施工通道/附属平台。其占格强制归空间站，方便殖民者走到船坞各工位；不提供船坞能力，也不参与订单。</description>
+    <category>Building</category>
+    <thingClass>Building</thingClass>
+    <selectable>true</selectable>
+    <graphicData>
+      <texPath>Things/Building/SpaceLaunchTechnology/LaunchPadS</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawSize>(3,3)</drawSize>
+    </graphicData>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <size>(3,3)</size>
+    <passability>Standable</passability>
+    <canOverlapZones>true</canOverlapZones>
+    <rotatable>false</rotatable>
+    <statBases>
+      <MaxHitPoints>350</MaxHitPoints>
+      <Flammability>0.2</Flammability>
+      <WorkToBuild>600</WorkToBuild>
+    </statBases>
+    <costList>
+      <Steel>40</Steel>
+    </costList>
+    <building>
+      <isEdifice>false</isEdifice>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <designationCategory>Misc</designationCategory>
+    <uiOrder>2228</uiOrder>
+    <terrainAffordanceNeeded>Medium</terrainAffordanceNeeded>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_ShipyardAccess">
+        <claimStationCells>true</claimStationCells>
+      </li>
+    </comps>
+  </ThingDef>
+
+</Defs>

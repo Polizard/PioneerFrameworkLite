@@ -353,7 +353,10 @@ namespace PioneerFramework.Launch
 
             Building? launchpad = map.thingGrid.ThingsListAt(center)
                 .OfType<Building>()
-                .FirstOrDefault(b => LaunchPadUtility.IsAssemblyPad(b.def));
+                // 2026-12-27 移植：新火箭组装器（CompRocketAssembler）发射时也要触发尾焰/冲击 FX；
+                // 保留旧发射台判定以兼容当前分支仍存在的旧链。
+                .FirstOrDefault(b => b.TryGetComp<CompRocketAssembler>() != null
+                    || LaunchPadUtility.IsAssemblyPad(b.def));
             if (launchpad == null)
                 return;
 

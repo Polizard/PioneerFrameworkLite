@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_CraftModule_CommandConsole.label>Module Command Console</PF_CraftModule_CommandConsole.label>
+  <PF_CraftModule_CommandConsole.description>Command / life-support console of a core module. It actually provides IndependentMapHabitat and Crew capabilities; removing or destroying it removes those capabilities.</PF_CraftModule_CommandConsole.description>
+  <PF_CraftModule_ExpansionDock.label>Expansion Docking Frame</PF_CraftModule_ExpansionDock.label>
+  <PF_CraftModule_ExpansionDock.description>Provides the Expansion capability for assembling later modules in orbit. Removing it makes expansion module deployment be rejected.</PF_CraftModule_ExpansionDock.description>
+  <PF_CraftModule_LifeSupport.label>Module Life Support Unit</PF_CraftModule_LifeSupport.label>
+  <PF_CraftModule_LifeSupport.description>Real life-support equipment inside an expansion module; provides IndependentMapHabitat and Crew capabilities.</PF_CraftModule_LifeSupport.description>
+  <PF_CraftModule_ShipyardCradle.label>Module Shipyard Cradle</PF_CraftModule_ShipyardCradle.label>
+  <PF_CraftModule_ShipyardCradle.description>Example shipyard equipment that actually provides the Shipyard capability (the manufacturing gate for independent-map crewed craft). Removing it removes the shipyard capability.</PF_CraftModule_ShipyardCradle.description>
+</LanguageData>

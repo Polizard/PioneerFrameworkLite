@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+
+  <PF_GroundCraft_Foundry.label>Ground Manufacturing Workshop</PF_GroundCraft_Foundry.label>
+  <PF_GroundCraft_Foundry.description>Manufactures kits from saved ship / launch vehicle / payload designs, then automatically dispatches a visible transport unit. Whole-rocket direct design still uses the rocket assembler.</PF_GroundCraft_Foundry.description>
+  <PF_GroundCraft_FinalAssembly.label>Ground Final Assembly Bay</PF_GroundCraft_FinalAssembly.label>
+  <PF_GroundCraft_FinalAssembly.description>Receives separately manufactured ship/payload kits and launch vehicle kits. Once both arrive, assembles them into a rocket stack and dispatches a visible transport unit to the launch pad.</PF_GroundCraft_FinalAssembly.description>
+  <PF_GroundCraft_LaunchPad.label>Ground Launch Pad</PF_GroundCraft_LaunchPad.label>
+  <PF_GroundCraft_LaunchPad.description>Receives the assembled rocket stack and triggers launch from the facility window through the existing LaunchService. Orbit and payload operation are verified separately, never inferred from ignition logs.</PF_GroundCraft_LaunchPad.description>
+  <PF_GroundCraft_Shipyard.label>Ground Shipyard</PF_GroundCraft_Shipyard.label>
+  <PF_GroundCraft_Shipyard.description>Ground manufacturing facility with the Shipyard capability: can build independent-map crewed ships and map-carrying ships/stations. Mapless core modules, mapless crewed pods and payloads can also be built here. The plain workshop has no shipyard capability.</PF_GroundCraft_Shipyard.description>
+  <PF_GroundTransportUnit.label>Ground Transport Unit</PF_GroundTransportUnit.label>
+  <PF_GroundTransportUnit.description>Visible ground transport carrying kits or rocket stacks between the manufacturing workshop, final assembly bay and launch pad. Facilities execute transport automatically per order; no per-trip hauling is required.</PF_GroundTransportUnit.description>
+
+</LanguageData>

@@ -105,6 +105,9 @@
     <Compile Include="..\PioneerFramework\PhysicsEngine\Guidance\LaunchTargeting.cs" Link="Pure\LaunchTargeting.cs" />
     <Compile Include="..\PioneerFramework\PhysicsEngine\Guidance\MissileGuidanceCore.cs" Link="Pure\MissileGuidanceCore.cs" />
     <Compile Include="..\PioneerFramework\Gameplay\Fleet\ConstellationCore.cs" Link="Pure\ConstellationCore.cs" />
+    <!-- 2026-12-27：飞船设计与装配纯核（船籍规则/部件几何/船坞订单/性能预测/对接与共享地图布局）。
+         这些文件只用 System/System.Numerics，不依赖 Verse/Unity；主工程另经通配编译同一份源码。 -->
+    <Compile Include="..\PioneerFramework\Gameplay\Ships\Core\*.cs" Link="Ships\Core\%(Filename)%(Extension)" />
     <!-- 视野/电子战（实施计划 P1）：探测判据与认知对象形状——P2 的 SensorManager 与 P3/P4 的共同输入，
          先行在纯测试里钉住形状（秒级回路），避免形状定错导致两边返工。 -->
     <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\SensorCore.cs" Link="Pure\SensorCore.cs" />
