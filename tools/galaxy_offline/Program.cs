@@ -147,34 +147,11 @@ public sealed class GalaxyGenerator
         return sum;
     }
 
-    private readonly Dictionary<BlockKey, double[]> _subcellWeights = new();
-    private const int SubDiv = 2; // 每轴 2 个子块，共 8 个；子块内密度加权抽样
-
-    private double[] SubcellWeights(BlockKey key)
-    {
-        if (_subcellWeights.TryGetValue(key, out double[]? cached) && cached != null) return cached;
-        double[] weights = new double[SubDiv * SubDiv * SubDiv];
-        double side = Config.BlockSideLy;
-        double bx = key.X * side, by = key.Y * side, bz = key.Z * side;
-        int idx = 0;
-        for (int iz = 0; iz < SubDiv; iz++)
-        for (int iy = 0; iy < SubDiv; iy++)
-        for (int ix = 0; ix < SubDiv; ix++)
-        {
-            double px = bx + (ix == 0 ? -side * 0.25 : side * 0.25);
-            double py = by + (iy == 0 ? -side * 0.25 : side * 0.25);
-            double pz = bz + (iz == 0 ? -side * 0.25 : side * 0.25);
-            weights[idx++] = DensityRaw(px, py, pz);
-        }
-        _subcellWeights[key] = weights;
-        return weights;
-    }
-
     public double BlockDensity(BlockKey key)
     {
-        double[] w = SubcellWeights(key);
-        double sum = 0.0; for (int i = 0; i < w.Length; i++) sum += w[i];
-        return sum / w.Length;
+        double h = Config.BlockSideLy * 0.5;
+        double cx = key.X * Config.BlockSideLy, cy = key.Y * Config.BlockSideLy, cz = key.Z * Config.BlockSideLy;
+        return DensityRaw(cx, cy, cz);
     }
 
     public double BlockExpectedStars(BlockKey key)
@@ -211,26 +188,12 @@ public sealed class GalaxyGenerator
         string spectral = SpectralOf(mass);
         double temp = TemperatureOf(mass);
         int planets = PlanetCount(mass, rng);
-        // 基础位置：块内 2×2×2 子块按局部密度加权，再在子块内均匀抽样（消除块内旋臂/核球被抹平）
+        // 基础位置：块内均匀分布（块级密度已给出旋臂/盘轮廓）
         double side = Config.BlockSideLy;
         double bx = id.Block.X * side, by = id.Block.Y * side, bz = id.Block.Z * side;
-        double[] weights = SubcellWeights(id.Block);
-        double total = 0.0; for (int wi = 0; wi < weights.Length; wi++) total += weights[wi];
-        int chosen = 0;
-        if (total > 0.0)
-        {
-            double pick = rng.NextDouble() * total;
-            double acc = 0.0;
-            for (int wi = 0; wi < weights.Length; wi++) { acc += weights[wi]; if (pick <= acc) { chosen = wi; break; } chosen = wi; }
-        }
-        double cell = side / SubDiv;
-        int cix = chosen % SubDiv, ciy = (chosen / SubDiv) % SubDiv, ciz = chosen / (SubDiv * SubDiv);
-        double ox = (cix == 0 ? -side * 0.25 : side * 0.25);
-        double oy = (ciy == 0 ? -side * 0.25 : side * 0.25);
-        double oz = (ciz == 0 ? -side * 0.25 : side * 0.25);
-        double x0 = bx + ox + (rng.NextDouble() - 0.5) * cell;
-        double y0 = by + oy + (rng.NextDouble() - 0.5) * cell;
-        double z0 = bz + oz + (rng.NextDouble() - 0.5) * cell;
+        double x0 = bx + (rng.NextDouble() - 0.5) * side;
+        double y0 = by + (rng.NextDouble() - 0.5) * side;
+        double z0 = bz + (rng.NextDouble() - 0.5) * side;
         double r0 = Math.Sqrt(x0 * x0 + y0 * y0);
         double phi0 = Math.Atan2(y0, x0);
         double phase = rng.NextDouble() * TwoPi;

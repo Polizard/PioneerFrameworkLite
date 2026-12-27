@@ -37,13 +37,13 @@ dotnet run -c Release --project refs/PioneerFrameworkLite/tools/galaxy_offline/G
   `radial=exp(-r/DiskScaleLy)`，`r<1500` 时再乘 `1+0.8*exp(-r²/1500²)`；`sech=1/cosh(z/DiskScaleHeightLy)`（clamp ±20）；
   密度 = `radial*sech²*max(0.05,arm)`。归一化 `DensityNormalization` 用 160(r)×48(z)×24(θ) 中点求积。
 - 块：边长 `BlockSideLy`（默认 500 ly），块 k 覆盖 `[(k-0.5)s, (k+0.5)s]`，坐标 k∈[-2048,2047] 以适配 ID 位宽。
-  块内分 2×2×2 子块，`BlockDensity` 取 8 个子块中心 `DensityRaw` 的平均值（`λ = TargetStars * BlockDensity * s³ / DensityNormalization`）；`BlockStarCount`：λ<30 用 Knuth 泊松，λ≥30 用
+  `λ = TargetStars * DensityRaw(块中心) * s³ / DensityNormalization`；`BlockStarCount`：λ<30 用 Knuth 泊松，λ≥30 用
   `max(0, round(λ + sqrt(λ)*gauss))`（正态近似）。空块（λ≤1e-9）计数 0。
 - StarId：`((x+2048)&0xFFF) | (((y+2048)&0xFFF)<<12) | (((z+2048)&0xFFF)<<24) | (local<<36)`（56 位有效）；local 上限 20 位。
 - 星：`seed = Hash64.Combine(SeedHash, Pack(id))`（SplitMix64 型 Rng64）。质量用分段幂律（Kroupa 形式）反变换：
   0.08–0.5 段 α=1.3（幂 -0.3），0.5–50 段 α=2.3（幂 -1.3），分段概率按积分占比。光谱阈值 O≥16 / B≥2.1 / A≥1.4 / F≥1.04 / G≥0.8 / K≥0.45 / M，其余；
   温度在阈值间线性插值（O 30000–54000K，M 2300–2400K 内按质量线性）。行星数 `min(12, floor(-ln(1-0.9u)*baseP))`，baseP 按质量 0.6/1.6/1.1。
-- 位置：先按 8 个子块中心的 `DensityRaw` 权重抽一个子块，再在子块内均匀抽样得到基础位置 `(x0,y0,z0)`（块内仍严格落在原块 AABB 内）；`r0=sqrt(x0²+y0²)`，`φ0=atan2(y0,x0)`；
+- 位置：基础位置 `(x0,y0,z0)` = 块中心 + 块内均匀偏移（三轴独立 Uniform[-s/2,s/2]），`r0=sqrt(x0²+y0²)`，`φ0=atan2(y0,x0)`；
   `phase=2πu`；`amp=min(0.04*max(r0,500),1800)*u`；`rg=max(50, r0-amp*cos(phase))`；`ω=V0/rg`，`V0=220/299792.458 ly/yr`；
   `zAmp=min(180, 40+80u)`（实际上限 120）；`κ=sqrt(2)*ω`，`ν=2.4*ω`。
   `PositionAt(t)`：`r=rg+amp*cos(κt+phase)`；`φ=φ0+ωt+(amp/rg)*(sin(κt+phase)-sin(phase))`；`z=z0+zAmp*(sin(νt+zPhase)-sin(zPhase))`；
