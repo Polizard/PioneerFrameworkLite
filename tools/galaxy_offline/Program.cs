@@ -3,7 +3,10 @@ using System.Globalization;
 
 namespace GalaxyOffline;
 
-public sealed record GalaxyConfig(string Seed, long TargetStars, double DiskRadiusLy = 50000.0, double DiskScaleLy = 15000.0, double DiskScaleHeightLy = 500.0, double BlockSideLy = 500.0, int CacheCapacity = 64);
+// MaterializeCapPerBlock：块实体化上限（0 = 不限制，全量生成）。只影响 BlockPager/GenerateBlock 的
+// 内存常驻材料（LOD 采样：取块内 local index 0..M-1，局部编号→随机种子是独立均匀哈希，任意前缀
+// 都是空间无偏子样本）；不改变 BlockStarCount / StarIdentity / TryResolveStar 的星域与单星解析结果。
+public sealed record GalaxyConfig(string Seed, long TargetStars, double DiskRadiusLy = 50000.0, double DiskScaleLy = 15000.0, double DiskScaleHeightLy = 500.0, double BlockSideLy = 500.0, int CacheCapacity = 64, int MaterializeCapPerBlock = 0);
 
 public readonly record struct BlockKey(int X, int Y, int Z);
 
@@ -247,10 +250,11 @@ public sealed class GalaxyGenerator
 
     public StarBlock GenerateBlock(BlockKey key)
     {
-        int count = BlockStarCount(key);
-        StarRecord[] stars = new StarRecord[count];
-        for (int i = 0; i < count; i++) stars[i] = GenerateStar(new StarIdentity(key, i));
-        return new StarBlock { Key = key, Stars = stars, ExpectedCount = count };
+        int fullCount = BlockStarCount(key);
+        int materialized = Config.MaterializeCapPerBlock > 0 ? Math.Min(fullCount, Config.MaterializeCapPerBlock) : fullCount;
+        StarRecord[] stars = new StarRecord[materialized];
+        for (int i = 0; i < materialized; i++) stars[i] = GenerateStar(new StarIdentity(key, i));
+        return new StarBlock { Key = key, Stars = stars, ExpectedCount = fullCount };
     }
 
     public bool TryResolveStar(ulong id, out StarRecord star)
@@ -309,100 +313,4 @@ public sealed class BlockPager
         return block;
     }
     private readonly Dictionary<BlockKey, StarBlock> _cacheRef = new();
-}
-
-public static class Program
-{
-    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-
-    public static int Main(string[] args)
-    {
-        foreach (long target in new[] { 100_000_000L, 1_000_000_000L }) RunBench(target);
-        return 0;
-    }
-
-    private static void RunBench(long target)
-    {
-        Console.WriteLine($"=== TargetStars={target:N0} ===");
-        Stopwatch sw = Stopwatch.StartNew();
-        GalaxyConfig cfg = new GalaxyConfig("offline-test", target);
-        GalaxyGenerator gen = new GalaxyGenerator(cfg);
-        sw.Stop();
-        Console.WriteLine($"init: {sw.Elapsed.TotalMilliseconds:F2} ms; normalization={gen.DensityNormalization:E3}");
-        Console.WriteLine($"central block lambda={gen.BlockExpectedStars(new BlockKey(0,0,0)):F1}; blockSide={cfg.BlockSideLy} ly");
-
-        // 1) determinism + analytic orbit checks
-        BlockKey bk = new BlockKey(0, 0, 0);
-        StarIdentity sid = new StarIdentity(bk, 0);
-        ulong starId = sid.Pack();
-        StarRecord s1 = gen.GenerateStar(sid); StarRecord s2 = gen.GenerateStar(sid);
-        StarPosition p0 = gen.PositionAt(s1, 0.0); StarPosition p0b = gen.PositionAt(s2, 0.0);
-        StarPosition p1 = gen.PositionAt(s1, 1000.0); StarPosition p2 = gen.PositionAt(s1, 1_000_000.0);
-        bool det = s1.MassSolar == s2.MassSolar && s1.Spectral == s2.Spectral && p0.X == p0b.X && p0.Y == p0b.Y && p0.Z == p0b.Z;
-        bool finite = double.IsFinite(p0.X) && double.IsFinite(p1.X) && double.IsFinite(p2.X);
-        double moved = Math.Sqrt(Math.Pow(p1.X - p0.X, 2) + Math.Pow(p1.Y - p0.Y, 2) + Math.Pow(p1.Z - p0.Z, 2));
-        double movedLong = Math.Sqrt(Math.Pow(p2.X - p0.X, 2) + Math.Pow(p2.Y - p0.Y, 2) + Math.Pow(p2.Z - p0.Z, 2));
-        Console.WriteLine($"determinism={det} finite={finite} mass={s1.MassSolar:F3} class={s1.Spectral} planets={s1.Planets} moved@1ky={moved:F2}ly moved@1My={movedLong:F1}ly");
-        // ID pack/unpack roundtrip
-        bool packOk = StarIdentity.TryUnpack(starId, out StarIdentity un) && un.Block == bk && un.LocalIndex == 0;
-        Console.WriteLine($"pack/unpack={packOk} id={starId}");
-
-        // 2) direct single-star resolution (random IDs across galaxy ID space; no full galaxy objects)
-        const int directN = 100_000;
-        sw.Restart();
-        int okCount = 0;
-        double checksum = 0.0;
-        for (int i = 0; i < directN; i++)
-        {
-            // 以原点附近已占用块的 ID 空间随机采样，避免大部分落到空块；同时随机散布到不同块
-            Rng64 qr = new Rng64((ulong)i * 0x9E3779B97F4A7C15UL + 12345);
-            int bx = (int)(qr.NextDouble() * 101) - 50;
-            int by = (int)(qr.NextDouble() * 101) - 50;
-            int bz = (int)(qr.NextDouble() * 9) - 4;
-            BlockKey key = new BlockKey(bx, by, bz);
-            int n = gen.BlockStarCount(key);
-            if (n <= 0) continue;
-            int local = qr.NextInt(n);
-            ulong id = new StarIdentity(key, local).Pack();
-            if (gen.TryResolveStar(id, out StarRecord st)) { okCount++; checksum += st.MassSolar; }
-        }
-        sw.Stop();
-        Console.WriteLine($"direct resolve: {okCount}/{directN} ok in {sw.Elapsed.TotalMilliseconds:F1} ms ({okCount / Math.Max(sw.Elapsed.TotalSeconds, 1e-9):F0}/s), checksum={checksum:F1}");
-
-        // 3) block streaming: generate 40 nearby blocks, measure throughput and cache memory
-        const int blocksN = 40;
-        BlockPager pager = new BlockPager(gen, 32);
-        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-        long memBefore = GC.GetTotalMemory(true);
-        sw.Restart();
-        long stars = 0;
-        for (int bx = -5; bx <= 5 && bx < -5 + blocksN; bx++)
-        {
-            BlockKey k = new BlockKey(bx, 0, 0);
-            StarBlock b = pager.GetBlock(k); stars += b.Stars.Length;
-        }
-        while (pager.Count < Math.Min(blocksN, 32))
-        {
-            for (int by = -1; by <= 1 && pager.Count < Math.Min(blocksN, 32); by++)
-            {
-                for (int bx = -4; bx <= 4 && pager.Count < Math.Min(blocksN, 32); bx++) pager.GetBlock(new BlockKey(bx, by, 1));
-            }
-            break;
-        }
-        sw.Stop();
-        long memAfter = GC.GetTotalMemory(true);
-        Console.WriteLine($"block streaming: residentBlocks={pager.Count}/{pager.Capacity} generatedStars={stars} in {sw.Elapsed.TotalMilliseconds:F1} ms ({stars / Math.Max(sw.Elapsed.TotalSeconds, 1e-9):F0} stars/s), cacheMem={(memAfter - memBefore) / (1024.0 * 1024.0):F2} MB");
-
-        // 4) cache eviction stress: request 200 random blocks with capacity 32; ensure no unbounded retained stars
-        sw.Restart(); ulong generatedBefore = (ulong)pager.GeneratedStars;
-        Rng64 qr2 = new Rng64(777);
-        for (int i = 0; i < 200; i++)
-        {
-            int bx = (int)(qr2.NextDouble() * 81) - 40, by = (int)(qr2.NextDouble() * 81) - 40, bz = (int)(qr2.NextDouble() * 9) - 4;
-            pager.GetBlock(new BlockKey(bx, by, bz));
-        }
-        sw.Stop();
-        Console.WriteLine($"eviction stress: 200 random blocks in {sw.Elapsed.TotalMilliseconds:F1} ms; cacheCount={pager.Count}; generatedDelta={pager.GeneratedStars - (long)generatedBefore}");
-        Console.WriteLine();
-    }
 }

@@ -1,18 +1,67 @@
+GalaxyOffline lazy-galaxy offline prototype (pure C#, deterministic; no game/PFL backend code touched)
+Runtime: .NET 10.0.15, GC server=False, CPU=32 logical cores
+
+=== Self-tests ===
+[PASS] golden parse — 135 keys
+[PASS] golden bit-exact values — 135/135 keys compared
+[PASS] determinism repeat-call — 5 stars x 4 epochs
+[PASS] determinism fresh-instance — same seed/id/t
+[PASS] determinism order-independent — reverse order == forward order (bit-exact)
+[PASS] seed sensitivity — offline-test vs offline-test-alt
+[PASS] t=0 position is in-block base position — err < 1e-9 ly & inside block cube
+[PASS] pager LRU order-independent — different request orders -> identical blocks
+[PASS] range query == brute force — 25 cases (25), hits=48150, pruned-scan stars=82025
+[PASS] nearest query == brute force — 7 cases (t=0 & t=1000), brute-scanned stars=46646
+[PASS] nearest empty within tiny radius — starsScanned=10
+[PASS] queries deterministic/order-independent — fresh index repeat
+[PASS] query argument validation throws — NaN center / infinite maxRadius / negative radius
+ALL SELF-TESTS PASSED
+
 === TargetStars=100,000,000 ===
-init: 10.34 ms; normalization=1.409E+012
+init: 9.96 ms; normalization=1.409E+012
 central block lambda=14454.5; blockSide=500 ly
 determinism=True finite=True mass=0.867 class=G planets=2 moved@1ky=0.77ly moved@1My=460.6ly
 pack/unpack=True id=34368129024
-direct resolve: 98266/100000 ok in 79.4 ms (1237838/s), checksum=74479.9
-block streaming: residentBlocks=32/32 generatedStars=126666 in 58.1 ms (2181230 stars/s), cacheMem=27.76 MB
-eviction stress: 200 random blocks in 40.1 ms; cacheCount=32; generatedDelta=156955
+direct resolve: 98266/100000 ok in 75.9 ms (1294440/s), checksum=74479.9
+nearest[origin]: 12.40 ms; found=True dist=38.379 ly; blocksProbed=1 blocksGenerated=1 starsScanned=14329
+nearest[r=8kly]: 2.33 ms; found=True dist=22.647 ly; blocksProbed=1 blocksGenerated=1 starsScanned=6838
+nearest[r=20.6kly]: 0.49 ms; found=True dist=22.954 ly; blocksProbed=1 blocksGenerated=1 starsScanned=1529
+range[origin, R=500ly]: 104.5 ms; hits=49716; blocksGenerated=27 starsScanned=236664
+range[r=8kly, R=500ly]: 45.7 ms; hits=23852; blocksGenerated=27 starsScanned=114838
+range[r=20.6kly, R=500ly]: 6.7 ms; hits=5412; blocksGenerated=27 starsScanned=25644
+block streaming[default side=500 cap=unlimited]: residentBlocks=32/32 generatedStars=227324 (full=227324) in 47.8 ms (4754797 stars/s), cacheMem=27.76 MB
+eviction stress: 200 random blocks in 56.2 ms; cacheCount=32/32; materializedDelta=156955; retainedCacheMem=2.66 MB
+memory-control variants (same seed/target, same 32-block physical window, LRU capacity 32):
+  [side=500ly cap=unlimited (baseline)] materialized=227324 full=227324 in 47.7 ms (4766412 stars/s); cacheMem=27.76 MB; bytes/materializedStar=128.0
+  [side=500ly cap=256/block] materialized=8192 full=227324 in 1.7 ms (4812595 stars/s); cacheMem=1.01 MB; bytes/materializedStar=128.8
+  [side=500ly cap=64/block] materialized=2048 full=227324 in 0.5 ms (3867800 stars/s); cacheMem=0.26 MB; bytes/materializedStar=131.2
+  [side=125ly cap=unlimited] materialized=3536 full=3536 in 0.7 ms (4909066 stars/s); cacheMem=0.44 MB; bytes/materializedStar=129.9
+  [side=125ly cap=64/block] materialized=1983 full=3536 in 0.3 ms (7539924 stars/s); cacheMem=0.25 MB; bytes/materializedStar=131.4
+  LOD cap=256: materializedInBlock=256/14329; directResolve(local=1000) equals full=True
+preview PPM: 240x240, 1452868 samples from 409031/471969 blocks in 335 ms (x2 exports); bytes=172815; header/format=True; sha256=99F4C4F6E4050E9B...; repeatEqual=True; path=out/galaxy_preview_100000000.ppm
+preview seed sensitivity: sha256(offline-test) != sha256(offline-test-alt) = True
 
 === TargetStars=1,000,000,000 ===
-init: 7.68 ms; normalization=1.409E+012
+init: 9.65 ms; normalization=1.409E+012
 central block lambda=144544.9; blockSide=500 ly
 determinism=True finite=True mass=0.867 class=G planets=2 moved@1ky=0.77ly moved@1My=460.6ly
 pack/unpack=True id=34368129024
-direct resolve: 100000/100000 ok in 62.7 ms (1595161/s), checksum=75650.9
-block streaming: residentBlocks=32/32 generatedStars=1267618 in 1121.7 ms (1130060 stars/s), cacheMem=277.43 MB
-eviction stress: 200 random blocks in 605.2 ms; cacheCount=32; generatedDelta=1572799
+direct resolve: 100000/100000 ok in 39.3 ms (2544652/s), checksum=75650.9
+nearest[origin]: 28.65 ms; found=True dist=33.774 ly; blocksProbed=1 blocksGenerated=1 starsScanned=144148
+nearest[r=8kly]: 12.35 ms; found=True dist=11.371 ly; blocksProbed=1 blocksGenerated=1 starsScanned=69653
+nearest[r=20.6kly]: 2.41 ms; found=True dist=12.250 ly; blocksProbed=1 blocksGenerated=1 starsScanned=15556
+range[origin, R=500ly]: 823.5 ms; hits=498897; blocksGenerated=27 starsScanned=2369587
+range[r=8kly, R=500ly]: 384.8 ms; hits=239237; blocksGenerated=27 starsScanned=1152057
+range[r=20.6kly, R=500ly]: 82.3 ms; hits=53400; blocksGenerated=27 starsScanned=258880
+block streaming[default side=500 cap=unlimited]: residentBlocks=32/32 generatedStars=2273790 (full=2273790) in 1047.3 ms (2171028 stars/s), cacheMem=277.44 MB
+eviction stress: 200 random blocks in 645.2 ms; cacheCount=32/32; materializedDelta=1572799; retainedCacheMem=26.53 MB
+memory-control variants (same seed/target, same 32-block physical window, LRU capacity 32):
+  [side=500ly cap=unlimited (baseline)] materialized=2273790 full=2273790 in 1163.2 ms (1954850 stars/s); cacheMem=277.44 MB; bytes/materializedStar=127.9
+  [side=500ly cap=256/block] materialized=8192 full=2273790 in 1.8 ms (4583193 stars/s); cacheMem=1.01 MB; bytes/materializedStar=128.8
+  [side=500ly cap=64/block] materialized=2048 full=2273790 in 0.5 ms (3897982 stars/s); cacheMem=0.26 MB; bytes/materializedStar=131.2
+  [side=125ly cap=unlimited] materialized=35473 full=35473 in 6.5 ms (5466973 stars/s); cacheMem=4.34 MB; bytes/materializedStar=128.2
+  [side=125ly cap=64/block] materialized=2048 full=35473 in 0.4 ms (5690470 stars/s); cacheMem=0.26 MB; bytes/materializedStar=131.2
+  LOD cap=256: materializedInBlock=256/144148; directResolve(local=1000) equals full=True
+preview PPM: 240x240, 1800438 samples from 465810/471969 blocks in 424 ms (x2 exports); bytes=172815; header/format=True; sha256=1545A47BDF8E2C1A...; repeatEqual=True; path=out/galaxy_preview_1000000000.ppm
 
+VERDICT: PASS (all self-tests passed)
