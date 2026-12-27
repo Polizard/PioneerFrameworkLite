@@ -1,0 +1,18 @@
+=== TargetStars=100,000,000 ===
+init: 10.34 ms; normalization=1.409E+012
+central block lambda=14454.5; blockSide=500 ly
+determinism=True finite=True mass=0.867 class=G planets=2 moved@1ky=0.77ly moved@1My=460.6ly
+pack/unpack=True id=34368129024
+direct resolve: 98266/100000 ok in 79.4 ms (1237838/s), checksum=74479.9
+block streaming: residentBlocks=32/32 generatedStars=126666 in 58.1 ms (2181230 stars/s), cacheMem=27.76 MB
+eviction stress: 200 random blocks in 40.1 ms; cacheCount=32; generatedDelta=156955
+
+=== TargetStars=1,000,000,000 ===
+init: 7.68 ms; normalization=1.409E+012
+central block lambda=144544.9; blockSide=500 ly
+determinism=True finite=True mass=0.867 class=G planets=2 moved@1ky=0.77ly moved@1My=460.6ly
+pack/unpack=True id=34368129024
+direct resolve: 100000/100000 ok in 62.7 ms (1595161/s), checksum=75650.9
+block streaming: residentBlocks=32/32 generatedStars=1267618 in 1121.7 ms (1130060 stars/s), cacheMem=277.43 MB
+eviction stress: 200 random blocks in 605.2 ms; cacheCount=32; generatedDelta=1572799
+
