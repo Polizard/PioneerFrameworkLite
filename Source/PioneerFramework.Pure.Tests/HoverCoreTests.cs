@@ -17,12 +17,15 @@ namespace PioneerFramework.Pure.Tests
         // ── ① PD：死区 / 上限 / 阻尼 ──
 
         [Fact]
-        public void PidAccel_DeadZone_ZeroesPositionTermOnly()
+        public void PidAccel_SoftDeadZone_AttenuatesPositionTermContinuously()
         {
-            // 死区内（|posErr| ≤ 5 m）⇒ 位置项归零；**速度项照给**（阻尼不能也停）
+            // ECC-7：软死区不再把位置项归零；速度项照给，位置项按 e/deadZone 连续加权。
             var a = HoverCore.PidAccel(X * 4.0, X * 10.0, kp: 0.01, kd: 0.2, deadZoneMeters: 5.0);
-            Assert.Equal(2.0, a.x, 12);           // 只有 Kd·v = 0.2 × 10
+            Assert.Equal(2.032, a.x, 12);          // Kd·v = 2.0；Kp·4·(4/5) = 0.032
             Assert.Equal(0.0, a.y); Assert.Equal(0.0, a.z);
+            Assert.Equal(0.8, HoverCore.SoftDeadZoneScale(4.0, 5.0), 12);
+            Assert.Equal(1.0, HoverCore.SoftDeadZoneScale(5.0, 5.0), 12);
+            Assert.Equal(0.0, HoverCore.SoftDeadZoneScale(0.0, 5.0), 12);
         }
 
         [Fact]
@@ -149,6 +152,29 @@ namespace PioneerFramework.Pure.Tests
             Assert.Equal(0.0, HoverCore.EquivalentDvPerStep(0.0, 2.0));
             Assert.Equal(0.0, HoverCore.EquivalentDvPerStep(7.95, 0.0));
             Assert.Equal(0.0, HoverCore.EquivalentDvPerStep(-1.0, 2.0));
+        }
+
+        private static double s_pidAllocSink;
+
+        [Fact]
+        public void PidAccel_DoesNotAllocateOnManagedHeap()
+        {
+            // ECC-7/7b：软死区内会走额外 sqrt/归一化；仍必须零托管分配。
+            var pos = X * 0.4;
+            var vel = X * 10.0;
+            _ = MeasurePidAllocations(pos, vel, 20_000);
+            Assert.Equal(0L, MeasurePidAllocations(pos, vel, 100_000));
+        }
+
+        private static long MeasurePidAllocations(DVector3 pos, DVector3 vel, int iterations)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; i++)
+                checksum += HoverCore.PidAccel(pos, vel).x;
+            long after = GC.GetAllocatedBytesForCurrentThread();
+            s_pidAllocSink = checksum;
+            return after - before;
         }
     }
 }

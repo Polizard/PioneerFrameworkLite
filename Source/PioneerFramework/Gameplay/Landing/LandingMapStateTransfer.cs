@@ -27,6 +27,8 @@ namespace PioneerFramework.Landing
             var selected = layout.SourceCells.ToHashSet();
             foreach (var area in source.areaManager.AllAreas)
             {
+                // 船格 Area 不复制到落地地图：落地由 LandingShipAreaService 重新建 Area_Ship。
+                if (area is Area_Ship) continue;
                 var cells = area.ActiveCells.Where(selected.Contains).ToList();
                 if (cells.Count > 0) sourceAreas.Add((area, cells));
             }
@@ -96,7 +98,8 @@ namespace PioneerFramework.Landing
         {
             foreach (var entry in restrictions) entry.Key.playerSettings.AreaRestrictionInPawnCurrentMap = entry.Value;
             RestoreBeds();
-            foreach (var zone in createdZones) target.zoneManager.DeregisterZone(zone);
+            foreach (var zone in createdZones)
+                if (target.zoneManager.AllZones.Contains(zone)) zone.Delete(false);
             foreach (var entry in modifiedAreas) entry.area[entry.cell] = entry.before;
             foreach (var area in createdAreas) area.Delete();
             target.GetComponent<LandingMapRecords>()?.Records.Remove(record);

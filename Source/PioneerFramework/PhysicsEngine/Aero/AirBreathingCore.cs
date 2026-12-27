@@ -125,15 +125,11 @@ namespace PioneerFramework
         }
 
         /// <summary>
-        /// **海平面音速**（m/s，[A4]）：L1 **没有**温度/音速剖面模型 ⇒ 取常数 —— 与 ρ₀/H 同一处境
-        /// （机制先落、数值待标定）。由 <see cref="MachFromAirSpeed"/> 换算 Mach。
-        /// ⚠ 只影响**声明了 Mach 折线**的发动机；火箭（无折线）看都不看它 ⇒ 这条常数不参与任何既有算式。
+        /// Mach 数 = `|v_air| / 当地音速`（a 必传；任一非正 ⇒ 0 = "无空速/无 Mach 信息"）。
+        /// **P0-3（2026-12-20）**：删掉旧的 340 m/s 常量和默认参数 —— 音速只能来自统一大气采样
+        /// （v2 压力大气 p/T/成分/γ）；缺 a 就返回 0 并让包线门控失败，不得拿海平面常数补。
         /// </summary>
-        public const double SpeedOfSoundAtSeaLevelMps = 340.0;
-
-        /// <summary>Mach 数 = `|v_air| / 音速`（任一非正 ⇒ 0 = "无空速"）。</summary>
-        public static double MachFromAirSpeed(double airSpeedMps,
-            double speedOfSoundMps = SpeedOfSoundAtSeaLevelMps)
+        public static double MachFromAirSpeed(double airSpeedMps, double speedOfSoundMps)
             => airSpeedMps > 0.0 && speedOfSoundMps > 0.0 ? airSpeedMps / speedOfSoundMps : 0.0;
 
         /// <summary>

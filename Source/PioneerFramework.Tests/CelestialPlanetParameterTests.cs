@@ -145,11 +145,12 @@ public class CelestialPlanetAtmosphereTests
         var type = typeof(AtmosphereResolvedProperties).Assembly.GetType("PioneerFramework.Celestial.CelestialAtmosphereGasRegistry"); Assert.NotNull(type);
         object registry = type.GetProperty("Global")!.GetValue(null)!;
         var register = type.GetMethod("Register")!;
-        CelestialResult<bool> Add(string id, double mass) => (CelestialResult<bool>)register.Invoke(registry, new object[] { id, mass })!;
-        Assert.True(Add("test.Task1.CustomGas", .050).Success);
-        Assert.False(Add("test.Task1.CustomGas", .051).Success);
-        Assert.False(Add("invalid gas", .050).Success);
-        Assert.False(Add("invalidMass", 0).Success); Assert.False(Add("invalidMass", double.NaN).Success);
+        CelestialResult<bool> Add(string id, double mass, double gamma) => (CelestialResult<bool>)register.Invoke(registry, new object[] { id, mass, gamma })!;
+        Assert.True(Add("test.Task1.CustomGas", .050, 1.4).Success);
+        Assert.False(Add("test.Task1.CustomGas", .051, 1.4).Success);
+        Assert.False(Add("invalid gas", .050, 1.4).Success);
+        Assert.False(Add("invalidMass", 0, 1.4).Success); Assert.False(Add("invalidMass", double.NaN, 1.4).Success);
+        Assert.False(Add("invalidGamma", .050, 1.0).Success); Assert.False(Add("invalidGamma", .050, double.NaN).Success);
         var definition = Air(); definition.composition = new() { new() { gas = "test.Task1.CustomGas", moleFraction = 1 } };
         var resolved = Resolve(definition);
         Assert.Equal(101325 * .050 / (8.31446261815324 * 288.15), resolved.Rho0);
@@ -222,6 +223,40 @@ public class CelestialPlanetAtmosphereTests
         var record = CelestialCompStateCodec.Encode(component, air);
         Assert.True(CelestialCompStateCodec.Decode(record, CelestialBuiltinCompRegistry.Create()).Value.IsReady);
     }
+    [Fact]
+    public void PressureAtmosphereDerivesGammaAndSoundSpeed()
+    {
+        var air = Resolve(Air());
+        double molarMass = .79 * .0280134 + .21 * .0319988;
+        double expectedSoundSpeed = Math.Sqrt(1.4 * 8.31446261815324 * 288.15 / molarMass);
+        Assert.Equal(1.4, air.IsentropicIndex, 9);
+        Assert.Equal(expectedSoundSpeed, air.SoundSpeedMetersPerSecond, 9);
+
+        var profile = air.BuildProfile();
+        Assert.True(profile.HasThermodynamics);
+        var surface = profile.Sample(0);
+        Assert.True(surface.hasMedium);
+        Assert.True(surface.hasThermodynamics);
+        Assert.Equal(air.Rho0, surface.density, 12);
+        Assert.Equal(101325.0, surface.pressure, 6);
+        Assert.Equal(288.15, surface.temperature, 6);
+        Assert.Equal(air.SoundSpeedMetersPerSecond, surface.soundSpeed, 6);
+        var at1km = profile.Sample(1000);
+        double expPressure = Read(Sample(air, 1000), "PressurePascals");
+        Assert.InRange(at1km.pressure, expPressure * 0.99, expPressure * 1.01);   // 64 点线性 vs exp（≤1%）
+    }
+    [Fact]
+    public void EarthComposition_DerivesStandardSeaLevelSoundSpeed()
+    {
+        var composition = new[] {
+            new CelestialGasFraction("Nitrogen", 0.7808), new CelestialGasFraction("Oxygen", 0.2095),
+            new CelestialGasFraction("Argon", 0.0093), new CelestialGasFraction("CarbonDioxide", 0.0004) };
+        var air = new AtmosphereResolvedProperties("air", 101325, 288.15, 100000, 9.80665, composition);
+        Assert.InRange(air.IsentropicIndex, 1.39, 1.41);
+        Assert.InRange(air.SoundSpeedMetersPerSecond, 339.0, 342.0);
+        Assert.InRange(air.Rho0, 1.22, 1.23);
+    }
+
     [Theory]
     [InlineData("Nitrogen", -.1)] [InlineData("Nitrogen", .8)] [InlineData("Unobtainium", .79)]
     public void InvalidCompositionRejects(string gas, double fraction)
@@ -252,7 +287,9 @@ public class CelestialPlanetAtmosphereTests
         string json = System.Text.Encoding.UTF8.GetString(resolved.Serialize().Span);
         foreach (string invalid in new[] { json.Replace("\"TemperatureKelvin\":288.15", "\"TemperatureKelvin\":0", StringComparison.Ordinal),
             json.Replace("\"PressurePascals\":101325", "\"PressurePascals\":101325,\"unknown\":0", StringComparison.Ordinal),
-            json.Replace("\"MolarMassKilogramsPerMole\":0.0280134", "\"MolarMassKilogramsPerMole\":-1", StringComparison.Ordinal) })
+            json.Replace("\"MolarMassKilogramsPerMole\":0.0280134", "\"MolarMassKilogramsPerMole\":-1", StringComparison.Ordinal),
+            json.Replace(",\"IsentropicIndex\":1.4", "", StringComparison.Ordinal),
+            json.Replace("\"IsentropicIndex\":1.4", "\"IsentropicIndex\":1.0", StringComparison.Ordinal) })
             Assert.False(AtmosphereResolvedProperties.Deserialize("air", 2, System.Text.Encoding.UTF8.GetBytes(invalid)).Success);
         Assert.Throws<ArgumentOutOfRangeException>(() => resolved.Sample(double.NaN));
     }

@@ -14,6 +14,21 @@ namespace PioneerFramework
     public partial class SpaceGameComp
     {
         internal bool HasTrackedManeuvers => trackedManeuvers.Count > 0;
+        /// <summary>2026-12-24：有气动组需要细步长（失控/手动/非 P0-1 fast-path/首步未评估）⇒
+        /// TimeScaleManager 把全局切到 Combat（1/60×，dt=1/30 s），取代原有内部气动子步。</summary>
+        internal bool RequiresAeroPrecision
+        {
+            get
+            {
+                foreach (var group in groups.Values)
+                {
+                    if (group == null || !group.IsActive) continue;
+                    if (group.aeroPrecisionNeeded) return true;
+                    if (group.useFlightControl && !group.aeroPrecisionEvaluated) return true;
+                }
+                return false;
+            }
+        }
         internal bool RequiresTerminalPrecision
         {
             get
@@ -182,6 +197,11 @@ namespace PioneerFramework
                         // ⚠ 同日由"消费者之后"提到**之前**：认知层要读它（`DetectTech` / `RadarCap`）；
                         //   今天 combat/AVM 都还不读那两个字段 ⇒ 这一步移动对它们是**行为中性**的。
                         ProjectBuildingDetectTech();
+                        // 体素盒集（2026-11-28 接线）：本步的建造/拆除已写进脏表，这里一次性修复
+                        // （未变化的网格 Version 未变 ⇒ 直接命中缓存，几乎零成本）。
+                        long voxelClock = PerfProbe.ExtraClockStart();
+                        VoxelPartRegistry.PrepareStep();
+                        PerfProbe.ExtraClockEnd(PerfProbe.ExtraClockVoxel, voxelClock);
                         // [V3] 认知层（S2）：每物理步无条件刷新 + 状态门控（2026-10-02 裁定 ③）
                         long sensorClock = PerfProbe.ExtraClockStart();
                         sensorMgrRef.Get()?.OnPhysicsStepCompleted();
@@ -213,6 +233,9 @@ namespace PioneerFramework
                             EwSystemAcceptanceRunner.Tick();
                             AtmosphereAcceptanceRunner.Tick();   // 大气/悬浮/档位（L1）：空闲时第一行返回
                             ComplexCollisionAcceptanceRunner.Tick(); // 多part 复杂碰撞：等撞击记录后自动结算（空闲零成本）
+                            DebugShipSpawner.TickSimpleCcdDemoOneClick(); // CCD 一键：自动等一拍→点火→PASS/FAIL（空闲第一行返回）
+                            DebugShipSpawner.TickRotationCellDemo(); // 原地旋转跨 20km 格：自动转 90°→检查配对（空闲第一行返回）
+                            DebugShipSpawner.TickRestingContactDemo(); // 贴靠静置抖动：采样 20 步→max|Δpos|/穿透/法线翻转（空闲第一行返回）
                         }
                         catch (Exception ex)
                         {

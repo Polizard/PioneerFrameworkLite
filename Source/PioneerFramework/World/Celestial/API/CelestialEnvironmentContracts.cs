@@ -76,8 +76,11 @@ namespace PioneerFramework.Celestial
             ArgumentException.ThrowIfNullOrWhiteSpace(key);
             if (new[] { rho0, scaleHeight, topAltitude }.Any(value => !double.IsFinite(value) || value < 0)) throw new ArgumentOutOfRangeException(nameof(rho0));
             Key = key; Rho0 = rho0; ScaleHeight = scaleHeight; TopAltitude = topAltitude;
+            IsentropicIndex = 0; SoundSpeedMetersPerSecond = 0;   // v1 密度-only：没有热力学，不伪造
         }
-        public AtmosphereProfile BuildProfile() => AtmosphereModel.Build(Rho0, ScaleHeight, TopAltitude);
+        public AtmosphereProfile BuildProfile() => PressurePascals.HasValue
+            ? AtmosphereModel.Build(Rho0, ScaleHeight, TopAltitude, PressurePascals.Value, TemperatureKelvin!.Value, SoundSpeedMetersPerSecond)
+            : AtmosphereModel.Build(Rho0, ScaleHeight, TopAltitude);
         public ReadOnlyMemory<byte> Serialize() => Version == 2 ? SerializePressure() : JsonSerializer.SerializeToUtf8Bytes(new Configuration(Rho0, ScaleHeight, TopAltitude));
         public static CelestialResult<AtmosphereResolvedProperties> Deserialize(string key, int version, ReadOnlyMemory<byte> payload) =>
             version == 2 ? DeserializePressure(key, payload) : CelestialResolvedJson.Decode<AtmosphereResolvedProperties, Configuration>(key, version, payload, data => new(key, data.Rho0, data.ScaleHeight, data.TopAltitude));

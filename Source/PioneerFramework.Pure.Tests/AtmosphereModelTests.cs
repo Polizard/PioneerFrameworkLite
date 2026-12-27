@@ -42,6 +42,57 @@ namespace PioneerFramework.Pure.Tests
         }
 
         [Fact]
+        public void Sample_V1_DensityOnly_HasMediumWithoutThermodynamics()
+        {
+            // P0-3：v1 密度-only 仍然能取 ρ（视觉/密度消费者），但不得伪造 p/T/a。
+            var profile = Profile();
+            Assert.False(profile.HasThermodynamics);
+            var surface = profile.Sample(0.0);
+            Assert.True(surface.hasMedium);
+            Assert.False(surface.hasThermodynamics);
+            Assert.Equal(Rho0, surface.density, 12);
+            Assert.Equal(0.0, surface.pressure);
+            Assert.Equal(0.0, surface.temperature);
+            Assert.Equal(0.0, surface.soundSpeed);
+            Assert.False(profile.Sample(Top).hasMedium);
+        }
+
+        [Fact]
+        public void Sample_V2_CarriesPressureTemperatureAndSoundSpeed()
+        {
+            // P0-3：同一张 ρ 表 + 同一插值权重；p = p0·ρ/ρ0；T/a 等温常数。
+            var profile = AtmosphereModel.Build(Rho0, ScaleHeight, Top, 101325.0, 288.15, 340.3);
+            Assert.True(profile.HasThermodynamics);
+            var surface = profile.Sample(0.0);
+            Assert.True(surface.hasMedium);
+            Assert.True(surface.hasThermodynamics);
+            Assert.Equal(Rho0, surface.density, 12);
+            Assert.Equal(101325.0, surface.pressure, 9);
+            Assert.Equal(288.15, surface.temperature, 12);
+            Assert.Equal(340.3, surface.soundSpeed, 12);
+
+            var h = 25_000.0;
+            var mid = profile.Sample(h);
+            Assert.True(mid.hasMedium);
+            Assert.Equal(profile.Density(h), mid.density, 12);
+            Assert.Equal(101325.0 * (mid.density / Rho0), mid.pressure, 9);
+            Assert.Equal(288.15, mid.temperature, 12);
+            Assert.Equal(340.3, mid.soundSpeed, 12);
+            Assert.False(profile.Sample(Top).hasMedium);
+        }
+
+        [Theory]
+        [InlineData(101325.0, 0.0, 340.3)]
+        [InlineData(101325.0, 288.15, 0.0)]
+        [InlineData(0.0, 288.15, 340.3)]
+        [InlineData(double.NaN, 288.15, 340.3)]
+        public void Thermodynamics_MustBeAllOrNothing(double pressure, double temperature, double soundSpeed)
+        {
+            Assert.Throws<ArgumentException>(() =>
+                AtmosphereModel.Build(Rho0, ScaleHeight, Top, pressure, temperature, soundSpeed));
+        }
+
+        [Fact]
         public void AnyAtmosphereActive_IsTrue_AfterBuildingAnActiveProfile()
         {
             // [A2-2] 热路径的"缺席即零"闸门：全库只有这一个 bool 表达"有没有活大气"

@@ -41,7 +41,7 @@ namespace PioneerFramework
         public static bool ExitCircularOrbit(int groupId)
         {
             if (!PhysicsApi.TryGetGroup(groupId, out var group)) return false;
-            group.ExitCircularOrbit();
+            group.RequirePhysics("API exit circular");
             return true;
         }
 

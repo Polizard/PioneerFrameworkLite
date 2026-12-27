@@ -105,5 +105,73 @@ namespace PioneerFramework.Pure.Tests
             Assert.True(RendezvousGoal.Loose(10000).IsMet(9000, 9999), "Loose 只判距离");
             Assert.False(RendezvousGoal.Loose(10000).IsMet(10001, 0));
         }
+
+        [Fact]
+        public void Coverage_Full_MatchesIsMet_AndHasNoResidual()
+        {
+            var goal = RendezvousGoal.Precise(1000, 10);
+            var coverage = goal.ResolveCoverage(900, 9);
+            Assert.Equal(EccOutcome.Full, coverage.Outcome);
+            Assert.Equal(EccReason.TargetMet, coverage.Reason);
+            Assert.True(coverage.Witness);
+            Assert.False(coverage.Residual.HasAny);
+            Assert.True(goal.IsMet(900, 9));
+        }
+
+        [Fact]
+        public void Coverage_PrecisePartial_CarriesDistanceAndSpeedResidual()
+        {
+            var goal = RendezvousGoal.Precise(1000, 10);
+            var coverage = goal.ResolveCoverage(1500, 15);
+            Assert.Equal(EccOutcome.Partial, coverage.Outcome);
+            Assert.Equal(EccReason.PartialCapability, coverage.Reason);
+            Assert.False(coverage.Witness);
+            Assert.Equal(500.0, coverage.Residual.DistanceExcess, 12);
+            Assert.Equal(5.0, coverage.Residual.SpeedExcess, 12);
+            Assert.Equal(0.0, coverage.Residual.PhaseExcessDeg, 12);
+            Assert.False(goal.IsMet(1500, 15));
+        }
+
+        [Fact]
+        public void Coverage_PhaseSyncedPartial_CarriesPhaseResidual()
+        {
+            var goal = RendezvousGoal.PhaseSynced(phaseDeg: 30.0, phaseTolDeg: 2.0,
+                aTol: 1000.0, speedTol: 20.0);
+            var partial = goal.ResolveCoverage(distance: 0.0, relativeSpeed: 0.0, phaseErrDeg: 0.0);
+            Assert.Equal(EccOutcome.Partial, partial.Outcome);
+            Assert.Equal(28.0, partial.Residual.PhaseExcessDeg, 12);
+            Assert.Equal(0.0, partial.Residual.DistanceExcess, 12);
+            Assert.False(goal.IsMet(0.0, 0.0, 0.0));
+
+            var full = goal.ResolveCoverage(0.0, 0.0, 30.0);
+            Assert.Equal(EccOutcome.Full, full.Outcome);
+            Assert.True(goal.IsMet(0.0, 0.0, 30.0));
+        }
+
+        [Fact]
+        public void Coverage_MissingOrInvalidMetrics_IsRejectedNotFull()
+        {
+            var precise = RendezvousGoal.Precise(1000, 10);
+            var missingDistance = precise.ResolveCoverage(double.NaN, 0.0);
+            Assert.Equal(EccOutcome.Reject, missingDistance.Outcome);
+            Assert.Equal(EccReason.NotAdmissible, missingDistance.Reason);
+
+            var phase = RendezvousGoal.PhaseSynced(0.0);
+            var missingPhase = phase.ResolveCoverage(0.0, 0.0, double.NaN);
+            Assert.Equal(EccOutcome.Reject, missingPhase.Outcome);
+            Assert.False(phase.IsMet(0.0, 0.0));
+        }
+
+        [Fact]
+        public void Coverage_Loose_IgnoresSpeedResidual()
+        {
+            var goal = RendezvousGoal.Loose(10000);
+            var full = goal.ResolveCoverage(9000, double.PositiveInfinity);
+            Assert.Equal(EccOutcome.Full, full.Outcome);
+            Assert.Equal(0.0, full.Residual.SpeedExcess, 12);
+            var partial = goal.ResolveCoverage(12000, 0);
+            Assert.Equal(EccOutcome.Partial, partial.Outcome);
+            Assert.Equal(2000.0, partial.Residual.DistanceExcess, 12);
+        }
     }
 }

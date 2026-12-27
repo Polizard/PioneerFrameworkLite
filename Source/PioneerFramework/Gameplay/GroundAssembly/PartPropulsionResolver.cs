@@ -85,6 +85,13 @@ namespace PioneerFramework.GroundAssembly
                         thrustSum += (double)ve * catalogDef.massFlowRate * qty;
                         s.catalogThrusters += qty;
                         TakePropellant(ref s.propellantDefName, catalogDef.propellantDefName);
+                        // B9：单 part 多角色（thruster + presets 罐，如生产小飞机）。
+                        float presetTank = PartCatalogTraits.PresetTankCapacityKg(catalogDef);
+                        if (presetTank > 0f)
+                        {
+                            s.tankCount += qty;
+                            s.capacity += presetTank * qty;
+                        }
                         continue;
                     }
 
@@ -126,6 +133,18 @@ namespace PioneerFramework.GroundAssembly
                     else
                     {
                         s.capacity += DefaultTankCapacity * qty;
+                    }
+                }
+                else if (catalogDef != null)
+                {
+                    // B9（2026-12-21）：单 part 多角色（如 category=thruster 的飞机）在 presets 里带罐。
+                    // 与 DesignPartAssembler 的建件口径一致；不改变纯 tank 行的既有路径。
+                    float presetTank = PartCatalogTraits.PresetTankCapacityKg(catalogDef);
+                    if (presetTank > 0f)
+                    {
+                        s.tankCount += qty;
+                        s.capacity += presetTank * qty;
+                        TakePropellant(ref s.propellantDefName, catalogDef.propellantDefName);
                     }
                 }
             }

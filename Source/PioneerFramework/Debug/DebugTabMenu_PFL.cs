@@ -4,6 +4,7 @@ using LudeonTK;
 using PioneerFramework.Combat;
 using PioneerFramework.Launch;   // GetSurfaceState（天体→PlanetLayer 的唯一出处；烘焙入口要用）
 using PioneerFramework.Ships;
+using PioneerFramework.Landing;
 using RimWorld;
 using Verse;
 
@@ -192,6 +193,51 @@ namespace PioneerFramework
             // 跑不完/还没判据的**逐条显式登记**（不许用沉默冒充全覆盖）
             AddAction("大气/悬浮/档位判据", "00 验收", 58, AtmosphereAcceptanceRunner.Run, null);
             AddAction("【08】一键测试（全覆盖）", "00 验收", 35, FullTestRunner.Run, null);
+            // B1（2026-12-20）：Group T2 解耦气动核心纯表自检（BoxElement 前飞/侧滑/力矩/隐式）。
+            AddAction("【B1】Group气动表·一键自检（BoxElement 前飞/侧滑/力矩；不建船）", "00 验收", 32,
+                GroupAeroCoreAcceptanceRunner.Run, null);
+            // B2a（2026-12-20）：翼面/T2 解耦表纯核心自检（升力/阻力/俯仰力矩/迎角符号/越界失败）。
+            AddAction("【B2a】翼面气动·一键自检（CL/CD、升力/力矩；不建船）", "00 验收", 31,
+                WingAeroAcceptanceRunner.Run, null);
+            // B2b1（2026-12-20）：操纵面/控制导数/速率/偏转纯表自检。
+            AddAction("【B2b1】操纵面/飞行控制·一键自检（clDeflect/通道/速率；不建船）", "00 验收", 30,
+                FlightControlAcceptanceRunner.Run, null);
+            // B2b2（2026-12-20）：生成 XML 单 part 翼面飞机（地球 5km）+ 下一物理步 T2/操纵面/飞行控制自检。
+            AddAction("★ 气动总验收·一键（纯表+组合角精确 / 实机单part飞机 / 多part包络盒 / 真空惰性；自动清场；看日志结论）",
+                "00 验收", 34, AeroFinalAcceptanceRunner.Run,
+                () => AeroFinalAcceptanceRunner.IsRunning
+                    ? "★ 气动总验收（运行中…）"
+                    : "★ 气动总验收·一键（纯表+组合角精确 / 实机单part飞机 / 多part包络盒 / 真空惰性；自动清场；看日志结论）");
+            AddAction("【B2b2/B3a】单part翼面飞机·生成+自检（推进+操纵面；地球 5km；不自动清场）", "00 验收", 29,
+                AircraftAcceptanceRunner.Run, null);
+            AddAction("【单part小飞机】真实飞行（5km；重力开；手动键/SAS/前进油门）", "00 验收", 28,
+                AircraftFlightDemoRunner.Run, null);
+            // G4（2026-12-23）：真实飞行 27.6 km/s 撞地的配置矩阵探针；只读遥测，自动清场。
+            AddAction("【G4】真实飞行配置矩阵·A/B/C/D四组探针（每组≤60物理秒；自动清场；不要按键）", "00 验收", 24,
+                AircraftFreeFlightProbeRunner.Run,
+                () => AircraftFreeFlightProbeRunner.IsRunning
+                    ? "G4 配置矩阵探针（运行中…）"
+                    : "【G4】真实飞行配置矩阵·A/B/C/D四组探针（每组≤60物理秒；自动清场；不要按键）");
+            // P0-1（2026-12-20 用户要游戏内一键测试）：真实物理步验证快路径/饱和，自动判 PASS/FAIL 并清场。
+            AddAction("【P0-1】姿态力矩闭环·一键验收（快路径 0.25 / 饱和 0.5；测试船轮容量钉为额定；自动清场）", "00 验收", 33,
+                AttitudeTorqueAcceptanceRunner.Run,
+                () => AttitudeTorqueAcceptanceRunner.IsRunning
+                    ? "P0-1 姿态力矩闭环验收（运行中…）"
+                    : "【P0-1】姿态力矩闭环·一键验收（快路径 0.25 / 饱和 0.5；测试船轮容量钉为额定；自动清场）");
+            AddAction("【降落】验收（只跑降落/撞击；不弹其他窗口）", "00 验收", 36,
+                RunLandingAcceptanceOnly, null);
+            AddAction("【船格】船列表/涂刷（P2-2；先「新建空船」）", "00 验收", 31,
+                () => Find.WindowStack.Add(new Window_ShipRegistry()), null);
+            AddAction("【起飞】P3a/P3b 验收（前置 + 实际起飞，跑完清场）", "00 验收", 30,
+                TakeoffAcceptanceRunner.Run, null);
+            AddAction("【起飞】P3d 真实船验收（3×3/墙/屋顶/pawn/foundation）", "00 验收", 29,
+                RealShipTakeoffAcceptanceRunner.Run, null);
+            AddAction("【起飞】全量验收（合成船 + 真实船，跑完清场）", "00 验收", 28,
+                () => { TakeoffAcceptanceRunner.Run(); RealShipTakeoffAcceptanceRunner.Run(); }, null);
+            AddAction("【起飞】G-03 上升段一键验收（30 s 固定上升 + 手动接管）", "00 验收", 26,
+                TakeoffAscentAcceptanceRunner.Run, null);
+            AddAction("【测试船】生成 3×3 可起飞测试船（锚/控制核心/墙/屋顶/pawn）", "00 验收", 27,
+                TakeoffTestShipSpawner.Spawn, null);
             // 2026-11-01（用户要求）：单按钮专项自检 —— 只跑"合并态聚合器"阶段，3 秒后自动出结论并清场。
             AddAction("【09】2PC 专项自检（单阶段·自动清场·自动判定）", "00 验收", 34,
                 () => PerfAcceptanceRunner.RunFocusedSelfTest(1, 180),
@@ -314,7 +360,26 @@ namespace PioneerFramework
             AddAction("【01】一键验收", "00 验收", 100, PerfAcceptanceRunner.Run,
                 () => PerfAcceptanceRunner.Running ? "【01】一键验收（运行中…）" : "【01】一键验收");
             AddAction("【02】中止验收（立即打印结论与计数）", "00 验收", 90, PerfAcceptanceRunner.Abort, null);
-            AddAction("多part 一键验收", "00 验收", 58, MultipartAcceptanceRunner.Run, null);
+            AddAction("体素碰撞 一键验收（窄相 + G2 对拍 + Map 体素化 + G4）", "00 验收", 57, VoxelAcceptanceRunner.Run, null);
+            // 2026-11-30（用户「全都写一键测试，尽可能完全」）：Map 体素 + 2b + 体素渲染的同步验收。
+            // 自己生成/销毁测试图，不动玩家现场；真实爆炸/行星/实撞/人眼项显式登记为 UNCHECKED。
+            AddAction("体素映射 一键验收（层表/DDA/建块/墙伤→拆墙→穿透/无壳回退/命中链/渲染数据）", "00 验收", 56,
+                MapVoxelAcceptanceRunner.RunStandalone, null);
+            // 2026-11-30（用户「多整几个一键测试…尤其是性能」）：性能单独一个按钮，红=预算破了，不混进正确性。
+            AddAction("体素映射 性能一键验收（DDA/建块/增量/网格/命中链/盒对/不整船重来）", "00 验收", 55,
+                MapVoxelPerfAcceptanceRunner.RunStandalone, null);
+            AddAction("精确窄相·球/圆柱断言一键（球–盒/圆柱–盒/球–球/盒–盒 法向/深度/点）",
+                "00 验收", 58, ExactShapeSelfTest.Run, null);
+            // 2026-11-28 P5：旧 A/B 场景验收（VoxelScenarioAcceptanceRunner）已归档；保留体素一键验收。
+            // 2026-11-28 P4b：旧窄相影子/性能窗口/高速翻转/自铺场台架已归档（旧路径退场）。
+            // 2026-11-28 P1：总闸/旧窄相/影子开关已废弃；这里只留一行只读诊断。
+            AddAction("体素/无网格 状态（只读：宿主/接管/组盒回退/待烘焙跳过）", "00 验收", 56,
+                () => Log.Message($"[体素] 宿主={VoxelPartRegistry.Count}｜累计接管={CombatManager.VoxelHandledCount}" +
+                                  $"｜组盒回退={CombatManager.NoGridFallbackPairs}｜待烘焙跳过={CombatManager.NoGridPendingSkips}"),
+                null);
+
+            // 2026-11-28 P4b：瓦片宽相 B 已废弃；相关开关/验收器/索引已归档。
+            // 2026-11-28 P1：体素跳过旧窄相/影子开关已废弃（旧窄相退场）。
             AddCheckbox("【07】性能优化验收探针（影子校验 + 周期汇总）", "00 验收", 80, typeof(PerfProbe), "Enabled");
             AddCheckbox("【04】tick 级日志（冲量/物理步/燃烧诊断/燃料账/点火；默认关）", "00 验收", 79, typeof(PerfProbe), "TickLog");
             // ★ 按需读"物理步总耗时"（常驻测量，与影子校验**无关** ⇒ 测耗时不会被观测者效应污染）：
@@ -404,6 +469,13 @@ namespace PioneerFramework
                 "07 场景 · 多part", 71, DebugShipSpawner.Spawn256PartCollisionDemo, null);
             AddAction("256 件紧凑高速近失·一键（8×8×4，相对 45m/s；测 part 级 CCD）",
                 "07 场景 · 多part", 93, DebugShipSpawner.SpawnCompact256CcdDemo, null);
+            AddAction("CCD part 细化·一键（单件 40m ×2 · 自动等一拍点火 · 相对 49.5m/s）",
+                "07 场景 · 多part", 92, DebugShipSpawner.RunSimpleCcdDemoOneClick, null);
+            AddAction("★ 物理动刀验收·一键（C 倾斜粗筛 / A 旋转 CCD / B 缓存失效）",
+                "07 场景 · 多part", 98, PhysicsChangeAcceptanceRunner.Run,
+                () => PhysicsChangeAcceptanceRunner.IsRunning ? "物理动刀验收（运行中…）" : null);
+            AddAction("CCD part 性能·一键（不开详细日志；两发，读 CCD= 稳态）",
+                "07 场景 · 多part", 95, DebugShipSpawner.RunSimpleCcdPerfOneClick, null);
             AddAction("多part 交会·一键（3 件追击 → 3 件目标，同轨 30° 相位）",
                 "07 场景 · 多part", 70, DebugShipSpawner.SpawnMultipartRendezvousDemo, null);
             AddAction("交会·批量 20 组（20 份阶梯规划同拍到期；验预热 #序号曲线）",
@@ -412,8 +484,12 @@ namespace PioneerFramework
                 "07 场景 · 多part", 69, DebugShipSpawner.CleanupStressDemos, null);
             AddAction("多part 多点对撞·一键（3 件×2 侧靠错位，专门触发多接触求解）",
                 "07 场景 · 多part", 68, DebugShipSpawner.SpawnMultipartMultiContactDemo, null);
-            AddAction("形状接触·一键（Sphere/Box 混合，低速对撞）",
+            AddAction("形状接触·一键（Sphere/Cylinder/Box 混合，低速对撞）",
                 "07 场景 · 多part", 67, DebugShipSpawner.SpawnShapeContactDemo, null);
+            AddAction("旋转格更新·一键（A 原地转 90° 跨 20km 格；验配对枚举）",
+                "07 场景 · 多part", 96, DebugShipSpawner.RunRotationCellPairingOneClick, null);
+            AddAction("贴靠静置·一键（两船轻挤压 2m、零相对速度；量 max|Δpos|/穿透/法线翻转）",
+                "07 场景 · 多part", 97, DebugShipSpawner.RunRestingContactOneClick, null);
             AddAction("极端高速对撞（10 km/s：只判撞上，不追 part 精确）",
                 "07 场景 · 多part", 66, DebugShipSpawner.SpawnExtremeSpeedCollisionDemo, null);
             AddAction("相邻格对穿（相对 10 km/s：一步 20km 互换格位，验证配对完备性）",
@@ -749,6 +825,16 @@ namespace PioneerFramework
         private static void ToggleProjectileProbe()
         {
             CombatManager.DebugProjectileProbeInterval = CombatManager.DebugProjectileProbeInterval > 0 ? 0 : 30;
+        }
+
+        private static void RunLandingAcceptanceOnly()
+        {
+            // 只跑降落/撞击：不碰 FullTestRunner 里会开窗口/暂停的电池（规划器、星座等）。
+            PflTestKit.Reset();
+            LandingAcceptanceRunner.RunSync();
+            LandingAcceptanceRunner.StageImpact();
+            PflTestKit.PrintVerdict("降落/撞击（单独）");
+            Log.Message("[降落/撞击] 只跑了降落/撞击；异步段约 10–20s，别暂停、别关游戏。");
         }
 
         /// <summary>

@@ -256,7 +256,7 @@ namespace PioneerFramework.SpaceAI
                 dv *= scale;
             }
             if (dv.magnitude <= .1) return;
-            if (group.IsCircularOrbit) group.ExitCircularOrbit();
+            group.RequirePhysics(now, "space AI burn");
             StopOwnedBurn(group, record);
             group.BeginBurn(new ManeuverPlan { dv = dv, networks = ManeuverNetworkMode.All });
             record.ownsBurn = group.HasActiveBurn;

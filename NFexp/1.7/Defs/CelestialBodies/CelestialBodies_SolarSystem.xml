@@ -97,15 +97,33 @@
       </li>
       <li Class="PioneerFramework.Celestial.CompProperties_Atmosphere">
         <key>air</key>
-        <rho0>
-          <value>1.2</value>
-        </rho0>
-        <scaleHeight>
-          <value>8000</value>
-        </scaleHeight>
         <topAltitude>
           <value>100000</value>
         </topAltitude>
+        <pressurePascals>
+          <value>101325</value>
+        </pressurePascals>
+        <temperatureKelvin>
+          <value>288.15</value>
+        </temperatureKelvin>
+        <composition>
+          <li>
+            <gas>Nitrogen</gas>
+            <moleFraction>0.7808</moleFraction>
+          </li>
+          <li>
+            <gas>Oxygen</gas>
+            <moleFraction>0.2095</moleFraction>
+          </li>
+          <li>
+            <gas>Argon</gas>
+            <moleFraction>0.0093</moleFraction>
+          </li>
+          <li>
+            <gas>CarbonDioxide</gas>
+            <moleFraction>0.0004</moleFraction>
+          </li>
+        </composition>
       </li>
       <li Class="PioneerFramework.Celestial.CompProperties_CelestialVisual">
         <key>visual</key>

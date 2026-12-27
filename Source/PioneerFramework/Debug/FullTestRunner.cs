@@ -1,4 +1,4 @@
-﻿using Verse;
+using Verse;
 
 namespace PioneerFramework
 {
@@ -100,6 +100,10 @@ namespace PioneerFramework
                 () => ConstellationSelfTest.LastFailed,
                 "前置不满足 ⇒ 一条判据都没跑");
 
+            // ③c Map 体素 + 2b + 体素渲染（2026-11-30）：同步段，自己生成/销毁测试图。
+            //     真实爆炸/行星/实撞/人眼项由它内部登记为 UNCHECKED。
+            MapVoxelAcceptanceRunner.RunCases();
+
             // ④ 显式登记"没覆盖的"（**这是本入口最重要的一节**：不许用沉默冒充全覆盖）
             PflTestKit.Begin("未覆盖项登记（异步段 + 待补判据的场景）", "00 验收");
             PflTestKit.CheckUnchecked("异步 8 阶段（弹群/对射/碰撞/燃烧/月球域/弹头/漏靶）",
@@ -114,6 +118,8 @@ namespace PioneerFramework
                 "要人在屏幕前点（S3 的手动清单）；报价与执行本身已由「降落执行」用例覆盖");
             PflTestKit.CheckUnchecked("规模验收（≥32 组 · 可复现性）两变体：A 解析圆轨 / B 积分+全群燃烧",
                 "异步段单槽位 ⇒ 不并进本入口抢槽位；按调试页签「规模验收A / B」按钮单独跑（批 2 正确性改动的开工前提：R1–R5 只在 ≥32 组暴露，不先建场景就无从判对错；B 变体另提供 R3/R4/R7 的判据面）");
+            PflTestKit.CheckUnchecked("体素映射性能（DDA/建块/增量/网格/命中链/盒对）",
+                "单独按钮跑「体素映射 性能一键验收」——性能读数会被异步段抢帧污染；同步正确性已并入本入口 ③c");
             PflTestKit.Check(PflTestKit.Kind.Coverage, true, "登记完成");
             PflTestKit.End();
 

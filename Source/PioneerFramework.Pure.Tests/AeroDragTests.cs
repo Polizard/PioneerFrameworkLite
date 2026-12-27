@@ -60,6 +60,18 @@ namespace PioneerFramework.Pure.Tests
             Assert.Equal(expected.z, got.z);
         }
 
+        [Fact]
+        public void CubeFromBox_UsesBoxProjection_NotSphereShortcut()
+        {
+            // 2026-12-24：FromBox 立方体三轴 CdA 相等，但它是盒不是球 ⇒ 体对角 A_eff = √3·a²·Cd。
+            var cube = AeroShape.FromBox(new DVector3(2.0, 2.0, 2.0), dragCoefficient: 1.0);
+            Assert.True(cube.IsIsotropic);
+            Assert.False(cube.isSphere);
+            var n = new DVector3(1.0, 1.0, 1.0).normalized;
+            Assert.Equal(4.0 * Math.Sqrt(3.0),
+                AeroDrag.EffectiveArea(cube, n, Fwd, Left, Up), 12);
+        }
+
         // ── 判据 2：与大气共转的物体（v_air ≡ 0）阻力恒 0（无论姿态、无论惯性速度多大）──
 
         [Fact]

@@ -31,7 +31,7 @@ public class LandingDefContractTests
     public void NewDefFieldsAndTexturePathsMatchRuntimeContracts()
     {
         var root = Root();
-        string[] files = { "WorldObjectDefs/WorldObject_LandingTransit.xml", "WorldObjectDefs/WorldObject_LandedShipSite.xml", "WorldObjectDefs/WorldObject_LandedGroup.xml", "ThingDefs/Thing_RecoveredSpacecraft.xml", "Misc/LandingRecoveryDefs.xml" };
+        string[] files = { "WorldObjectDefs/WorldObject_LandingTransit.xml", "WorldObjectDefs/WorldObject_LandedShipSite.xml", "WorldObjectDefs/WorldObject_LandedGroup.xml", "WorldObjectDefs/WorldObject_LandedWreck.xml", "ThingDefs/Thing_RecoveredSpacecraft.xml", "Misc/LandingRecoveryDefs.xml" };
         foreach (string file in files)
         {
             var def = XDocument.Load(Path.Combine(root, "1.7/Defs", file)).Root.Elements().Single();

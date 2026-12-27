@@ -211,7 +211,7 @@ public sealed class RocketAssemblyMaterialTests
                 boundsX = (float?)node.Element("boundsX") ?? 2,
                 boundsY = (float?)node.Element("boundsY") ?? 2,
                 stackLengthMeters = (float?)node.Element("stackLengthMeters") ?? 0,
-                assemblyCost = node.Element("assemblyCost").Elements().Select(line =>
+                assemblyCost = (node.Element("assemblyCost")?.Elements() ?? Enumerable.Empty<XElement>()).Select(line =>
                     new ThingDefCountClass(line.Name.LocalName switch
                     {
                         "Steel" => Steel,
@@ -219,8 +219,9 @@ public sealed class RocketAssemblyMaterialTests
                         _ => throw new InvalidDataException(line.Name.LocalName),
                     }, (int)line)).ToList(),
             }).ToDictionary(part => part.defName);
-        // 基础 21 种 + 2026-12-27 装配设计器样例 6 种（ShipParts_Assembly.xml）。
-        Assert.Equal(27, parts.Count);
+        // 基础 21 种 + 2026-12-27 装配设计器样例 6 种（ShipParts_Assembly.xml）+ Aero 飞机 2 种（ShipParts_Aircraft*.xml）。
+        // Aero 两个新件未写 assemblyCost，按框架兼容报价（钢 60 + 工业部件 2）处理；不要求所有 shipped 件都显式写价。
+        Assert.Equal(29, parts.Count);
         Assert.All(parts.Values, part => Assert.All(part.assemblyCost,
             material => Assert.True(ShipPartDef.IsValidAssemblyMaterial(material))));
 

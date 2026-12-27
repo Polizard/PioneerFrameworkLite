@@ -16,7 +16,8 @@ namespace PioneerFramework
         None = 0,
         Combat = 1,
         TerminalPrecision = 2,
-        Maneuver = 4
+        Maneuver = 4,
+        AeroPrecision = 8
     }
 
     /// <summary>不可变物理区间。时间单位沿用物理秒，游戏 tick 仅标记调度边界。</summary>

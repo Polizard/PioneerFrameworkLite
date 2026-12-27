@@ -40,7 +40,7 @@ namespace PioneerFramework
         public override IEnumerable<Gizmo> CompGetGizmosExtra()
         {
             foreach (var g in base.CompGetGizmosExtra()) yield return g;
-            yield return new Command_Action
+            var command = new Command_Action
             {
                 defaultLabel = "打开操舵",
                 defaultDesc = "打开手动操舵界面：平移/旋转键控、动作组、姿态对准（KSP 式）。",
@@ -49,6 +49,11 @@ namespace PioneerFramework
                 icon = TexCommand.Draft,
                 action = OpenSteeringWindow
             };
+            // G-02：地面（无 SpaceMapComp）与未绑定 owner 的口袋图不允许开操舵；
+            // 按钮置灰并在 tooltip 写出明确原因，不再让点击静默吞掉。
+            if (!TryResolveSteeringGroup(parent?.Map, out _, out string reason))
+                command.Disable(reason);
+            yield return command;
 
             // [③ + A8] 船上控制台（2026-10-07 用户点名"UI 要在控制台上、别挂在罐子上"）：
             // 同一个 Comp 上再加一个入口（**新窗口在本线自己的文件里**，不动本窗口的布局）。
@@ -56,19 +61,58 @@ namespace PioneerFramework
             if (console != null) yield return console;
         }
 
-        private void OpenSteeringWindow()
+        /// <summary>
+        /// 解析操舵台所在图的飞船 group；失败时给出面向玩家的明确原因（不静默）。
+        /// 地面/殖民地地图没有 SpaceMapComp ⇒ 未起飞；pocket 图必须有 ownerEntityId → Entity.GroupId。
+        /// </summary>
+        internal static bool TryResolveSteeringGroup(Map? map, out int groupId, out string reason)
         {
-            var mapComp = parent?.Map?.GetComponent<SpaceMapComp>();
-            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
-            if (mapComp == null || spaceGame == null) return;
-
-            int groupId = -1;
-            var entity = spaceGame.GetEntityById(mapComp.ownerEntityId);
-            if (entity != null)
-                groupId = entity.GroupId;
-            if (groupId < 0)
+            groupId = -1;
+            reason = "";
+            if (map == null)
             {
-                Messages.Message("操舵台未关联飞船（缺 ownerEntityId）。", MessageTypeDefOf.RejectInput);
+                reason = "操舵台没有地图。";
+                return false;
+            }
+            // 地面/殖民地地图可能在落地时被加过 SpaceMapComp（LandingMapTransferService.TryPlace），
+            // 不能拿“有没有 SpaceMapComp”来区分地面与船内景；船内景/空间站地图统一是 pocket map。
+            if (!map.IsPocketMap)
+            {
+                reason = "飞船尚未起飞：地面阶段不能操舵。";
+                return false;
+            }
+            var mapComp = map.GetComponent<SpaceMapComp>();
+            if (mapComp == null)
+            {
+                reason = "操舵台所在的飞船内景缺少 SpaceMapComp，无法解析飞船。";
+                return false;
+            }
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null)
+            {
+                reason = "SpaceGameComp 未加载，无法操舵。";
+                return false;
+            }
+            var entity = spaceGame.GetEntityById(mapComp.ownerEntityId);
+            if (entity == null)
+            {
+                reason = "操舵台未关联飞船（缺 ownerEntityId）。";
+                return false;
+            }
+            if (entity.GroupId < 0)
+            {
+                reason = "操舵台关联的飞船不在任何 group 中。";
+                return false;
+            }
+            groupId = entity.GroupId;
+            return true;
+        }
+
+        internal void OpenSteeringWindow()
+        {
+            if (!TryResolveSteeringGroup(parent?.Map, out int groupId, out string reason))
+            {
+                Messages.Message(reason, MessageTypeDefOf.RejectInput);
                 return;
             }
 

@@ -544,8 +544,11 @@ namespace PioneerFramework
             return consumed;
         }
 
-        public BoardingUnit? FindUnitByGroup(int groupId)
-        {
+        /// <summary>在飞/在途的跳帮单位数（O(1)）。碰撞侧用它决定"能不能把这对船按静置休眠"——
+        /// 有接舷单位在跑时会话层必须继续判接触消费，不能跳过。</summary>
+        internal int ActiveUnitCount => units.Count;
+
+        public BoardingUnit? FindUnitByGroup(int groupId)        {
             for (int i = 0; i < units.Count; i++)
                 if (units[i].groupId == groupId)
                     return units[i];

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- B2b2 调试单 part 翼面飞机（2026-12-20）：机身盒 + 主翼 + 升降舵/副翼/方向舵。
+       方向舵 rollDeg=90 把法向转到侧向；仅调试物理，不含视觉翼面/推进。 -->
+  <AeroPartDef Class="PioneerFramework.AeroPartDef">
+    <defName>PF_AeroPart_Aircraft</defName>
+    <label>单part小飞机气动数据</label>
+    <surfaces>
+      <li>
+        <kind>Wing</kind>
+        <channel>None</channel>
+        <positionX>0</positionX>
+        <positionY>0.6</positionY>
+        <positionZ>0</positionZ>
+        <spanMeters>12</spanMeters>
+        <areaSquareMeters>16</areaSquareMeters>
+        <airfoil>PF_Airfoil_Aircraft</airfoil>
+      </li>
+      <li>
+        <kind>ControlSurface</kind>
+        <channel>Pitch</channel>
+        <positionX>0</positionX>
+        <positionY>0.6</positionY>
+        <positionZ>-3.5</positionZ>
+        <spanMeters>5</spanMeters>
+        <areaSquareMeters>3</areaSquareMeters>
+        <airfoil>PF_Airfoil_Aircraft</airfoil>
+        <maxDeflectionDeg>25</maxDeflectionDeg>
+        <deflectionRateDegPerSec>60</deflectionRateDegPerSec>
+        <actuatorTorqueNm>5000</actuatorTorqueNm>
+      </li>
+      <li>
+        <kind>ControlSurface</kind>
+        <channel>Roll</channel>
+        <positionX>5</positionX>
+        <positionY>0.6</positionY>
+        <positionZ>0</positionZ>
+        <spanMeters>2</spanMeters>
+        <areaSquareMeters>1.5</areaSquareMeters>
+        <airfoil>PF_Airfoil_Aircraft</airfoil>
+        <maxDeflectionDeg>20</maxDeflectionDeg>
+        <deflectionRateDegPerSec>80</deflectionRateDegPerSec>
+        <actuatorTorqueNm>3000</actuatorTorqueNm>
+        <controlSign>1</controlSign>
+      </li>
+      <li>
+        <kind>ControlSurface</kind>
+        <channel>Roll</channel>
+        <positionX>-5</positionX>
+        <positionY>0.6</positionY>
+        <positionZ>0</positionZ>
+        <spanMeters>2</spanMeters>
+        <areaSquareMeters>1.5</areaSquareMeters>
+        <airfoil>PF_Airfoil_Aircraft</airfoil>
+        <maxDeflectionDeg>20</maxDeflectionDeg>
+        <deflectionRateDegPerSec>80</deflectionRateDegPerSec>
+        <actuatorTorqueNm>3000</actuatorTorqueNm>
+        <controlSign>-1</controlSign>
+      </li>
+      <li>
+        <kind>ControlSurface</kind>
+        <channel>Yaw</channel>
+        <positionX>0</positionX>
+        <positionY>1.6</positionY>
+        <positionZ>-3.5</positionZ>
+        <rollDeg>90</rollDeg>
+        <spanMeters>2</spanMeters>
+        <areaSquareMeters>1.5</areaSquareMeters>
+        <airfoil>PF_Airfoil_Aircraft</airfoil>
+        <maxDeflectionDeg>25</maxDeflectionDeg>
+        <deflectionRateDegPerSec>60</deflectionRateDegPerSec>
+        <actuatorTorqueNm>3000</actuatorTorqueNm>
+      </li>
+    </surfaces>
+  </AeroPartDef>
+</Defs>

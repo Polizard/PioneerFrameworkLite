@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
+using PioneerFramework.Components;
 using PioneerFramework.Launch;   // GetSurfaceState（layer↔天体、tile↔固连位置、星下点反查）
+using PioneerFramework.Landing;
 using RimWorld;                  // PlanetTile
 using RimWorld.Planet;           // PlanetLayer（⚠ 与 PlanetTile 不同命名空间 —— 全库先例见 GetSurfaceState.cs:2）
 using UnityEngine;               // Vector3（tile 中心点积）
@@ -81,6 +84,7 @@ namespace PioneerFramework
             OutOfRangeCase(sg, mgr, eShip, EARTH_BODY_ID, tick, DebugShipSpawner.LastEarthProbeTile);
             NoSurfaceCase(sg, mgr, eShip, EARTH_BODY_ID, tick, DebugShipSpawner.LastEarthProbeTile);
             SubSatelliteCase(sg, mgr, mShip, MOON_BODY_ID, tick, "月球");   // 反查那条链（网格诊断也在这里打）
+            P12Case(sg, mgr);   // P1-2：实得格预解析 + 快照重算 + stale marker 清理（自动）
             SubSatelliteCase(sg, mgr, eShip, EARTH_BODY_ID, tick, "地球");
             ExecuteCase(sg, mgr, eShip, EARTH_BODY_ID, tick, DebugShipSpawner.LastEarthProbeTile);   // 会销毁编队 ⇒ 放最后
 
@@ -106,7 +110,23 @@ namespace PioneerFramework
 
             PflTestKit.Check(PflTestKit.Kind.Value, ok, "船正对的 tile 必须可落（探针工质充裕）",
                 $"tile={tile}｜{reason}");
-            if (!ok) { PflTestKit.End(); return; }
+            if (!ok)
+            {
+                double omega = GetSurfaceState.RotationOmega(mgr, bodyId);
+                if (omega < 0.0 && reason != null && reason.Contains("参数不完整"))
+                    PflTestKit.Note($"逆行自转：omega={omega:E2} rad/s；LandingQuote 当前守卫 omega>0，会报『参数不完整』（后端缺口）");
+                // 不能只报“距离太远”：要看出是报价的 tile 方向错，还是测试的 surface 错。
+                double now = TimeScaleManager.GetPhysicsTickSafe();
+                var off = sg.GetBodyOffsetSystem(bodyId, now).v;
+                var rBody = g.CurrentOrbit.positionSystem.v - off;
+                var tilePos = q.tilePos - off;
+                double dot = DVector3.Dot(rBody.normalized, tilePos.normalized);
+                string branch = mgr.TryGetCelestialRuntime(out _) ? "SurfaceProvider" : "Legacy";
+                PflTestKit.Note($"诊断：quotePath={branch} dot(rBody,tile)={dot:F3} " +
+                    $"|rBody|={rBody.magnitude:F0} |tile|={tilePos.magnitude:F0} omega={omega:E2} tilePos={tilePos}");
+                PflTestKit.End();
+                return;
+            }
 
             PflTestKit.Check(PflTestKit.Kind.Value, q.deltaV >= lo && q.deltaV <= hi,
                 $"Δv 落进登记区间 [{lo:F0}, {hi:F0}] m/s（量级判据）",
@@ -292,6 +312,119 @@ namespace PioneerFramework
             PflTestKit.End();
         }
 
+        /// <summary>
+        /// P1-2 自动自检：障碍 tile 上启动 → 初始 BFS 实得格 → 实得格报价/快照 → 旧 marker 清理。
+        /// 只用 mapless 探针，不扣料、不建任务、不生成地图；异常/缺前置标 UNCHECKED，不折算 PASS。
+        /// </summary>
+        private static void P12Case(SpaceGameComp sg, CelestialBodyManager mgr)
+        {
+            PflTestKit.Begin("P1-2 实得格/快照/marker（自动）", Category);
+            var layer = GetSurfaceState.GetLayerForBody(mgr, EARTH_BODY_ID);
+            if (layer == null)
+            {
+                PflTestKit.Unchecked("前置", "地球缺地表层");
+                return;
+            }
+            int obstacle = FindObstacleTileWithLandNeighbor(layer);
+            if (obstacle < 0)
+            {
+                PflTestKit.Unchecked("前置", "没有‘障碍 tile 紧邻空 landable’的样本");
+                return;
+            }
+
+            var resolve = LandingDestinationService.TryResolveInitialTarget(new PlanetTile(obstacle, layer), out var resolved);
+            bool adjusted = resolve.Success && resolved.tileId != obstacle;
+            PflTestKit.Check(PflTestKit.Kind.Value, adjusted,
+                "初始障碍 tile 必须 BFS 到实得格", resolve.Text);
+            if (!adjusted) { PflTestKit.End(); return; }
+
+            var body = mgr.GetBodyById(EARTH_BODY_ID);
+            if (body == null) { PflTestKit.Check(PflTestKit.Kind.Value, false, "地球 Def 缺失", ""); PflTestKit.End(); return; }
+            double tick = TimeScaleManager.GetPhysicsTickSafe();
+            DVector3 up = GetSurfaceState.TileToEci(obstacle, mgr, EARTH_BODY_ID, tick).normalized;
+            double r = body.radius + 500_000.0;
+            DVector3 east = SurfaceFrame.SurfaceVelocity(up * body.radius,
+                GetSurfaceState.RotationOmega(mgr, EARTH_BODY_ID)).normalized;
+            var g = DebugShipSpawner.CreateShipNoMap(sg, Faction.OfPlayer.loadID, up * r,
+                new DVector3(6f, 6f, 12f), Quaternion.identity, "P1-2 探针",
+                east * System.Math.Sqrt(body.gravitationalParameter / r));
+            if (g == null) { PflTestKit.Check(PflTestKit.Kind.Value, false, "探针创建失败", ""); PflTestKit.End(); return; }
+            g.CelestialBodyId = EARTH_BODY_ID;
+            var entity = sg.GetEntityById(g.GetEntityIds().FirstOrDefault());
+            var hydrogen = DefDatabase<PropellantDef>.GetNamedSilentFail("PF_Propellant_Hydrogen");
+            var hydrazine = DefDatabase<PropellantDef>.GetNamedSilentFail("PF_Propellant_Hydrazine");
+            if (entity == null || hydrogen == null || hydrazine == null)
+            {
+                PflTestKit.Check(PflTestKit.Kind.Value, false, "探针前置", "缺 entity / 工质 Def");
+                PflTestKit.End(); return;
+            }
+            entity.AddPropulsion(new PropulsionData { propellant = hydrogen, ve = 4000f, massFlow = 140f, mass = 66000f, capacity = 66000f });
+            entity.AddPropulsion(new PropulsionData { propellant = hydrazine, ve = 1500f, massFlow = 20f, mass = 4000f, capacity = 4000f, isVectoredRcs = true });
+
+            bool quoteOk = sg.TryQuoteLanding(g, EARTH_BODY_ID, new PlanetTile(resolved.tileId, layer),
+                out var quote, out _, out _, out var spot, out var reason);
+            PflTestKit.Check(PflTestKit.Kind.Value, quoteOk, "实得格报价必须可用", reason ?? "");
+            bool provider = mgr.TryGetCelestialRuntime(out _);
+            var frame = provider ? mgr.BodyFrameOffset(EARTH_BODY_ID, tick) : default;
+            DVector3 offPos = provider ? frame.Position : mgr.GetBodyPositionParent(EARTH_BODY_ID, tick);
+            DVector3 offVel = provider ? frame.Velocity : mgr.GetBodyVelocityParent(EARTH_BODY_ID, tick);
+            var task = new LandingTaskData
+            {
+                TargetBodyId = EARTH_BODY_ID, TargetTile = resolved,
+                StartPosition = g.CurrentOrbit.positionSystem, StartVelocity = g.CurrentOrbit.velocitySystem,
+                StartPhysicsTick = tick, DepartureCenter = (SystemVec3)offPos, DepartureVelocity = (SystemVec3)offVel
+            };
+            LandingDestinationService.RefreshDestinationSnapshot(task, mgr);
+            PflTestKit.Check(PflTestKit.Kind.Invariant, task.Destination.Tile == resolved,
+                "快照 tile = 实得格", $"{task.Destination.Tile} vs {resolved}");
+            PflTestKit.Check(PflTestKit.Kind.Invariant, task.Destination.HasQuote,
+                "快照有实得格报价", "HasQuote=false");
+            if (quoteOk)
+                PflTestKit.Check(PflTestKit.Kind.Value,
+                    Math.Abs(task.Destination.DeltaV - quote.deltaV) < 1.0,
+                    "快照 Δv = 实得格报价",
+                    $"{task.Destination.DeltaV:F3} vs {quote.deltaV:F3}");
+            PflTestKit.Check(PflTestKit.Kind.Value, !string.IsNullOrEmpty(task.Destination.Spot),
+                "快照有 spot 读数", task.Destination.Spot);
+
+            task.TargetTile = new PlanetTile(obstacle, layer);
+            var old = LandingTransitService.EnsureMarker(task);
+            task.TargetTile = resolved;
+            var fresh = LandingTransitService.EnsureMarker(task);
+            int count = Find.WorldObjects.AllWorldObjects.OfType<LandingTransitWorldObject>().Count(w => w.Task == task);
+            PflTestKit.Check(PflTestKit.Kind.Invariant, old != null && old.Destroyed,
+                "旧 marker 已销毁", old == null ? "旧 marker 未创建" : $"destroyed={old.Destroyed}");
+            PflTestKit.Check(PflTestKit.Kind.Invariant,
+                fresh != null && fresh.Tile == resolved && count == 1,
+                "只留实得格 marker", $"count={count} tile={fresh?.Tile}");
+            LandingTransitService.DestroyMarkers(task);
+            PflTestKit.End();
+        }
+
+        private static int FindObstacleTileWithLandNeighbor(PlanetLayer layer)
+        {
+            var neighbours = new List<PlanetTile>();
+            for (int i = 0; i < layer.TilesCount; i++)
+            {
+                var pt = new PlanetTile(i, layer);
+                var tile = pt.Tile;
+                if (tile == null) continue;
+                bool blocked = tile.PrimaryBiome?.impassable == true || tile.hilliness == Hilliness.Impassable;
+                if (!blocked) continue;
+                neighbours.Clear();
+                layer.GetTileNeighbors(pt, neighbours);
+                foreach (var n in neighbours)
+                {
+                    var nt = n.Tile;
+                    if (nt == null || nt.PrimaryBiome == null || nt.PrimaryBiome.impassable ||
+                        nt.hilliness == Hilliness.Impassable) continue;
+                    if (Find.World != null && Find.WorldObjects != null && Find.WorldObjects.ObjectsAt(n).Any()) continue;
+                    return i;
+                }
+            }
+            return -1;
+        }
+
         /// <summary>**地表网格诊断读数**（无条件打印）：网格是否"以原点为心的球"。
         /// `|Σ û| / n` 接近 0 = 方向遍布全球（球心在原点 ✓）；接近 1 = 所有 tile 方向挤在一起（网格偏心 ✗）。</summary>
         private static string MeshDiag(PlanetLayer layer)
@@ -331,11 +464,15 @@ namespace PioneerFramework
             return $"网格诊断：n={n}｜|c| {minR:F3}..{maxR:F3}（均 {sumR / n:F3}／layer.Radius={layer.Radius:F3}）｜|Σû|/n={sumDir.magnitude / n:F4}（≈0=球心在原点）｜dot(û,û₀) {minDot:F3}..{maxDot:F3}｜近 û₀ 的 tile≈{near0}｜游戏纬度覆盖 {latMin:F1}°..{latMax:F1}°｜帽轴 û=( {axis.x:F3}, {axis.y:F3}, {axis.z:F3} )";
         }
 
-        /// <summary>执行三件事：**消息 + 扣料 + 销毁**（用户 2026-09-22 的原话就这三件）。</summary>
+        /// <summary>
+        /// 执行路径的**负向守卫**：mapless 探针没有源地图/回收实体，主动降落必须在扣料前拒绝。
+        /// 旧实现用同一颗 mapless 船断言"消息 + 扣料 + 销毁"，会先扣 52331 kg 再 Missing recovery entity。
+        /// 有图船的正向执行由既有单测/手动落地覆盖；这里只钉"不接单、不扣料、不消失、不出消息"。
+        /// </summary>
         private static void ExecuteCase(SpaceGameComp sg, CelestialBodyManager mgr, SpaceEntityGroup g,
             int bodyId, double tick, int shipTile)
         {
-            PflTestKit.Begin("降落执行（消息 + 扣料 + 销毁）", Category);
+            PflTestKit.Begin("降落执行（mapless 必拒：不扣料/不消失/无消息）", Category);
             var layer = GetSurfaceState.GetLayerForBody(mgr, bodyId);
             if (layer == null)
             {
@@ -347,8 +484,10 @@ namespace PioneerFramework
             var target = new PlanetTile(tile, layer);
             int groupId = g.GroupId;
             int tickMark = Find.TickManager?.TicksGame ?? 0;
+            double beforeConsumed = sg.lastLandingConsumedKg;
+            double beforeQuoted = sg.lastLandingQuotedDeltaV;
 
-            bool quoted = sg.TryQuoteLanding(g, bodyId, target, out var q, out var est,
+            bool quoted = sg.TryQuoteLanding(g, bodyId, target, out var q, out _,
                 out var bodyName, out var spot, out var quoteReason);
             if (!quoted)
             {
@@ -357,33 +496,23 @@ namespace PioneerFramework
                 return;
             }
 
-            bool ok = sg.TryLandAtTile(g, bodyId, target, out var landReason);
-            bool gone = sg.GetGroupById(groupId) == null;
-
-            PflTestKit.Check(PflTestKit.Kind.Value, ok, "降落指令被接受", landReason);
-            PflTestKit.Check(PflTestKit.Kind.Invariant, gone,
-                "① 编队已销毁（落点不再留在场上）",
-                $"G{groupId} {(gone ? "已销毁" : "**仍在场上**")}");
-            PflTestKit.Check(PflTestKit.Kind.Value, sg.lastLandingConsumedKg > 0.0,
-                "② 工质真的扣了（> 0 kg）",
-                $"实扣 {sg.lastLandingConsumedKg:F1} kg／报价预测 {est.RequiredPropellant:F1} kg");
-            PflTestKit.Check(PflTestKit.Kind.Invariant,
-                sg.lastLandingConsumedKg <= est.RequiredPropellant * 1.0001,
-                "② 实扣不许超过火箭方程的需求（截断只能更少）",
-                $"实扣 {sg.lastLandingConsumedKg:F1} ≤ 需 {est.RequiredPropellant:F1}");
-            PflTestKit.Check(PflTestKit.Kind.Invariant,
-                Math.Abs(sg.lastLandingQuotedDeltaV - q.deltaV) <= Math.Max(1e-6, q.deltaV * 1e-6),
-                "② 读数记录的价 = 本次报价（同一趟）",
-                $"记 {sg.lastLandingQuotedDeltaV:F3} ／ 报 {q.deltaV:F3} m/s");
-
-            // ③ 消息（玩家可见那条）：落在**归档**里（`Messages.Message(..., historical: true)` 的收口），
-            //    不是"我们打了日志所以玩家看到了"。
+            bool accepted = sg.TryLandAtTile(g, bodyId, target, out var landReason);
+            bool present = sg.GetGroupById(groupId) != null;
             string? archived = FindArchivedMessage(tickMark, "着陆于" + bodyName);
-            PflTestKit.Check(PflTestKit.Kind.Value, archived != null,
-                "③ 玩家可见消息出现（归档里能查到）",
-                archived ?? $"归档里没有『着陆于{bodyName}』（tick ≥ {tickMark}）");
-            if (archived != null)
-                PflTestKit.Note($"消息原文：{archived}｜报价 {q.deltaV:F1} m/s（{spot}）");
+
+            PflTestKit.Check(PflTestKit.Kind.Value, !accepted,
+                "mapless 主动降落必须被拒（没有源地图/回收实体）", landReason ?? "");
+            PflTestKit.Check(PflTestKit.Kind.Invariant, present,
+                "① 编队不被销毁/挂起", $"G{groupId} {(present ? "仍在场" : "**被移除**")}");
+            PflTestKit.Check(PflTestKit.Kind.Value,
+                Math.Abs(sg.lastLandingConsumedKg - beforeConsumed) < 1e-9,
+                "② 不许扣料", $"前 {beforeConsumed:F1} kg／后 {sg.lastLandingConsumedKg:F1} kg");
+            PflTestKit.Check(PflTestKit.Kind.Value,
+                Math.Abs(sg.lastLandingQuotedDeltaV - beforeQuoted) < 1e-9,
+                "② 报价读数不被写", $"前 {beforeQuoted:F3}／后 {sg.lastLandingQuotedDeltaV:F3} m/s");
+            PflTestKit.Check(PflTestKit.Kind.Value, archived == null,
+                "③ 不许出现『着陆于…』消息", archived ?? "归档里没有（正确）");
+            PflTestKit.Note($"负向守卫：mapless 不接单；有图船正向执行由单测/手动覆盖｜报价 {q.deltaV:F1} m/s（{spot}）");
             PflTestKit.End();
         }
 
@@ -418,6 +547,12 @@ namespace PioneerFramework
             PflTestKit.Begin(ImpactCaseName, Category, ImpactTimeoutTicks + 120);
             PflTestKit.Check(PflTestKit.Kind.Coverage, true, "两颗探针已摆出（赤道 20 m/s / 北纬30° 300 m/s）",
                 $"G{impactGroups[0]}（预期着陆）、G{impactGroups[1]}（预期坠毁）");
+            PflTestKit.Note("异步段已启动：别暂停/别关游戏，等 ≥20 s；G14/G15 触地后自动结算");
+            if (Find.TickManager != null && Find.TickManager.CurTimeSpeed == TimeSpeed.Paused)
+            {
+                Find.TickManager.CurTimeSpeed = TimeSpeed.Normal;
+                PflTestKit.Note("检测到暂停，已恢复 1×（异步段需要真实 tick，约 15 s 内结算，别关游戏）");
+            }
         }
 
         /// <summary>由 `SpaceGameComp.GameComponentTick` 每真实 tick 调用（空闲时第一行就返回）。</summary>
@@ -442,42 +577,44 @@ namespace PioneerFramework
                 return;
             }
 
-            bool aGone = sg.GetGroupById(impactGroups[0]) == null;
-            bool bGone = sg.GetGroupById(impactGroups[1]) == null;
+            var aGroup = sg.GetGroupById(impactGroups[0]);
+            var bGroup = sg.GetGroupById(impactGroups[1]);
+            bool aGone = aGroup == null;
+            bool aLanded = aGone || aGroup.landed;   // 安全着陆保船：landed=true 即终态，不强求销毁
+            bool bGone = bGroup == null;
             int now = Find.TickManager?.TicksGame ?? 0;
             bool timedOut = now - impactStartTick > ImpactTimeoutTicks;
-            if (!((aGone && bGone) || timedOut)) return;
+            if (!((aLanded && bGone) || timedOut)) return;
 
             impactPending = false;
-            if (!(aGone && bGone))
+            if (!(aLanded && bGone))
             {
                 // 超时：先清掉还活着的探针（**只动自己摆的两颗**，不用快照清场 —— 玩家可能同时在自己摆船）
                 for (int i = 0; i < impactGroups.Count; i++)
                     if (sg.GetGroupById(impactGroups[i]) != null) sg.DestroyGroup(impactGroups[i]);
                 PflTestKit.UncoveredCase(ImpactCaseName,
-                    $"{ImpactTimeoutTicks} tick 内没等到撞击（G{impactGroups[0]} 在场上={!aGone}、G{impactGroups[1]} 在场上={!bGone}）");
+                    $"{ImpactTimeoutTicks} tick 内没等到撞击（G{impactGroups[0]} landed={aLanded}、G{impactGroups[1]} 在场上={!bGone}）");
                 return;
             }
 
-            string? landLog = FindLogLine("] Group " + impactGroups[0] + " LANDED");
-            string? crashLog = FindLogLine("] Group " + impactGroups[1] + " CRASHED");
+            // PhysicsLogMessage 走的是物理日志缓冲，不一定进 Log.Messages；玩家可见消息才是
+            // 「着陆/坠毁分支真的发生了」的可靠证据（2026-12-09 实机：LANDED/CRASHED 行读不到，消息在）。
             string? landMsg = FindArchivedMessage(impactStartTick, "着陆于");
             string? crashMsg = FindArchivedMessage(impactStartTick, "坠毁于");
 
-            PflTestKit.Check(PflTestKit.Kind.Invariant, aGone && bGone,
-                "两颗都被撞击事件收走（不是留在场上）",
-                $"G{impactGroups[0]} {(aGone ? "已销毁" : "仍在")}｜G{impactGroups[1]} {(bGone ? "已销毁" : "仍在")}");
-            PflTestKit.Check(PflTestKit.Kind.Value, landLog != null,
-                "20 m/s 那颗走**着陆**分支（接地速度 ≤ 100）", landLog ?? "日志里没有 LANDED 行");
-            PflTestKit.Check(PflTestKit.Kind.Value, crashLog != null,
-                "300 m/s 那颗走**坠毁**分支（接地速度 > 100）", crashLog ?? "日志里没有 CRASHED 行");
-            PflTestKit.Check(PflTestKit.Kind.Value, landMsg != null && crashMsg != null,
-                "两条玩家可见消息都在（着陆 + 坠毁）",
-                $"着陆『{(landMsg ?? "无")}』｜坠毁『{(crashMsg ?? "无")}』");
-            // ⚠ 这里的比对对象必须是**落点经纬度**那一段，不是整行 —— 整行必然不同（组 id 就不同），
-            //   那样的判据恒真、名不副实（自查抓到的第一版就是这个错）。
-            string landSpot = SpotOf(landLog);
-            string crashSpot = SpotOf(crashLog);
+            PflTestKit.Check(PflTestKit.Kind.Invariant, aLanded,
+                "20 m/s 那颗已落地（landed=true；安全着陆保船，不要求销毁）",
+                $"G{impactGroups[0]} {(aGone ? "已销毁" : (aLanded ? "landed=true" : "仍活动"))}");
+            PflTestKit.Check(PflTestKit.Kind.Invariant, bGone,
+                "300 m/s 那颗已被坠毁收走（不是留在场上）",
+                $"G{impactGroups[1]} {(bGone ? "已销毁" : "仍在")}");
+            PflTestKit.Check(PflTestKit.Kind.Value, landMsg != null,
+                "20 m/s 那颗走**着陆**分支（玩家可见消息）", landMsg ?? "归档里没有着陆消息");
+            PflTestKit.Check(PflTestKit.Kind.Value, crashMsg != null,
+                "300 m/s 那颗走**坠毁**分支（玩家可见消息）", crashMsg ?? "归档里没有坠毁消息");
+            // ⚠ 比对**落点经纬度**那一段（全角括号），不是整条消息（组 id 不同 ⇒ 整条恒不同）。
+            string landSpot = SpotOfMessage(landMsg);
+            string crashSpot = SpotOfMessage(crashMsg);
             PflTestKit.Check(PflTestKit.Kind.Value,
                 landSpot != "?" && crashSpot != "?" && !string.Equals(landSpot, crashSpot, StringComparison.Ordinal),
                 "两个落点的经纬度不同（防『经纬度恒为 0,0』或两句互换）",
@@ -520,8 +657,20 @@ namespace PioneerFramework
         private static int AntipodeTile(PlanetLayer layer, CelestialBodyManager mgr, int bodyId,
             DVector3 relPosEci, double tick, out float bestDot)
         {
-            double omega = GetSurfaceState.RotationOmega(mgr, bodyId);
-            DVector3 pFixed = SurfaceFrame.EciToFixed(relPosEci, omega, tick);
+            // 与报价/EciToTile 同一个姿态源：有 runtime 用 provider GetBodyMotion.Orientation；
+            // 无 runtime 才用 legacy EciToFixed。2026-12-09：报价统一 provider 后，这里仍用 legacy
+            // 会把“最远 tile”算错，导致距离门用例 UNCOVERED（不是报价错）。
+            DVector3 pFixed;
+            if (mgr.TryGetCelestialRuntime(out _))
+            {
+                var motion = mgr.GetBodyMotion(bodyId, tick);
+                pFixed = DVector3.Rotate(relPosEci, DQuaternion.Inverse(motion.Orientation));
+            }
+            else
+            {
+                double omega = GetSurfaceState.RotationOmega(mgr, bodyId);
+                pFixed = SurfaceFrame.EciToFixed(relPosEci, omega, tick);
+            }
             Vector3 dir = ((Vector3)pFixed).normalized;
 
             int best = 0;
@@ -549,6 +698,17 @@ namespace PioneerFramework
             int b = logLine.IndexOf(')', a + 5);
             if (b <= a) return "?";
             return logLine.Substring(a + 5, b - a - 5);
+        }
+
+        /// <summary>从玩家消息 `…（北纬 0.0° 东经 0.0°）…` 里抠落点；全角括号。</summary>
+        internal static string SpotOfMessage(string? msg)
+        {
+            if (msg == null) return "?";
+            int a = msg.IndexOf('（');
+            if (a < 0) return "?";
+            int b = msg.IndexOf('）', a + 1);
+            if (b <= a) return "?";
+            return msg.Substring(a + 1, b - a - 1);
         }
 
         /// <summary>

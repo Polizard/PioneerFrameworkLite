@@ -51,6 +51,24 @@ namespace PioneerFramework
             return DVector3.Rotate(local, g.CurrentOrbit.rotation);
         }
 
+        /// <summary>B2b1：手动键 → 归一化飞行控制通道 (pitch, roll, yaw)；Precision 缩放。</summary>
+        internal DVector3 GetFlightControlCommand()
+        {
+            // 符号与 SteeringMath.AngularCommand 一致：pitchUp ⇒ -X、yawLeft ⇒ -Y、rollLeft ⇒ +Z。
+            double pitch = (KeyPitchU ? 1 : 0) - (KeyPitchD ? 1 : 0);
+            if (InvertPitch) pitch = -pitch;
+            pitch = -pitch;
+            double roll = (KeyRollL ? 1 : 0) - (KeyRollR ? 1 : 0);
+            double yaw = -((KeyYawL ? 1 : 0) - (KeyYawR ? 1 : 0));
+            if (PrecisionHeld)
+            {
+                pitch *= PrecisionScale;
+                roll *= PrecisionScale;
+                yaw *= PrecisionScale;
+            }
+            return new DVector3(pitch, roll, yaw);
+        }
+
         internal void ApplyManualRotation(SpaceEntityGroup group, double dtSeconds, ref SasTargetKind sasKind,
             ref bool takeoverNotice, ref bool manualTurnStarted)
         {
@@ -59,10 +77,18 @@ namespace PioneerFramework
                 if (sasKind != SasTargetKind.None) takeoverNotice = true;
                 sasKind = SasTargetKind.None;
                 manualTurnStarted = true;
-                group.angularVelocity = GetRotationWorldAngularVelocity(group);
+                if (group.useFlightControl)
+                    group.SetFlightControlCommand(GetFlightControlCommand());
+                else
+                    group.SetControlTargetOmega(GetRotationWorldAngularVelocity(group));
             }
             else if (sasKind == SasTargetKind.None && manualTurnStarted)
-                group.angularVelocity = SteeringMath.ReleaseSpin(group.angularVelocity, AssistedStop, dtSeconds);
+            {
+                if (group.useFlightControl)
+                    group.SetFlightControlCommand(DVector3.zero);
+                else
+                    group.SetControlTargetOmega(SteeringMath.ReleaseSpin(group.angularVelocity, AssistedStop, dtSeconds));
+            }
         }
 
         internal void ScaleManualThrust(ref float force, ref float massFlow)

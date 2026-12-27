@@ -8,6 +8,10 @@ public class LandingDestinationTests
     [Fact]
     public void RequiredMapSizeLeavesTwentyCellsAndMinimum250()
     { Assert.Equal(new IntVec2(320, 250), LandingDestinationService.RequiredMapSize(new IntVec2(300, 120))); }
+
+    [Fact]
+    public void RequiredMapSizeDoesNotClampAtFourHundred()
+    { Assert.Equal(new IntVec2(520, 520), LandingDestinationService.RequiredMapSize(new IntVec2(500, 500))); }
     [Theory]
     [InlineData(true, false, true)] [InlineData(false, false, false)] [InlineData(true, true, false)]
     public void DestinationPolicyRejectsForeignAndQuestMaps(bool friendly, bool quest, bool expected)

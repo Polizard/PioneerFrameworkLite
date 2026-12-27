@@ -1716,7 +1716,7 @@ namespace PioneerFramework
             if (group.IsCircularOrbit)
             {
                 if (Widgets.ButtonText(new Rect(leftX, y, btnW, rowH), "退出圆轨"))
-                    group.ExitCircularOrbit();
+                    group.RequirePhysics("UI exit circular");
             }
             else
             {

@@ -42,8 +42,9 @@ public partial class CompRocketAssembler
     private bool HasHeldMaterials => receivedMaterials is { Count: > 0 };
 
     /// <summary>Calculates a quote for the current design without creating or changing an order.</summary>
-    public bool TryQuoteAssemblyMaterials(out List<ThingDefCountClass> materials, out string reason)
-        => RocketAssemblyMaterials.TryQuote(Design, out materials, out reason);
+    public bool TryQuoteAssemblyMaterials(out List<ThingDefCountClass> materials, out string reason,
+        Func<string, ShipPartDef?>? catalogLookup = null)
+        => RocketAssemblyMaterials.TryQuote(Design, out materials, out reason, parts: catalogLookup);
 
     internal bool UsesDefaultAssemblyCost(string name)
         => DefDatabase<ShipPartDef>.GetNamedSilentFail(name) is { assemblyCost: null };

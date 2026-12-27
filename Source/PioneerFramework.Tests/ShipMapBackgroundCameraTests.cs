@@ -52,6 +52,14 @@ namespace PioneerFramework.Tests
         }
 
         [Fact]
+        public void UndersideOffset_UsesTrueEnvelopeBottom()
+        {
+            // 2026-12-20：地图件包络 y∈[-1,6)，底面 = -1（不是 BoundsSize.y/2 的 3.5，也不是旧的 25）。
+            Assert.Equal(new DVector3(0.0, -1.0 - 25.0, 0.0),
+                ShipMapBackgroundCamera.UndersideOffsetLocal(new DVector3(0.0, -1.0, 0.0)));
+        }
+
+        [Fact]
         public void DeckUndersideRotation_IsAUnitQuaternion()
         {
             var q = ShipMapBackgroundCamera.DeckUndersideRotation;

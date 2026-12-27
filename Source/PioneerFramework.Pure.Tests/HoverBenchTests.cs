@@ -206,12 +206,13 @@ namespace PioneerFramework.Pure.Tests
     public void Hover_TwoD_FeedForward_RemovesTheCentripetalOffset()
     {
         double predicted = BenchOmega * BenchOmega * R0 / HoverCore.DefaultKp;
-        // ⚠ **判据必须关死区**：默认死区 5 m 时，两个状态都"停在死区里"（实测 +5.10 与 −4.92 都是区内合法稳态）
-        //   ⇒ 分不出前馈工作没有。关掉死区才看得见"偏移量本身"。
+        // ⚠ **判据必须关死区**：关掉死区才看得见“偏移量本身”；旧默认 5 m 时两个状态会被死区掩住。
+        //   ECC-7c 默认收紧到 1 m 后仍保留 0 死区精确对照，避免把死区效应混进前馈判据。
         var (xRaw, yRaw, ampRaw) = HoverTwoD(dt: 2.0, seconds: 900.0, feedForward: false, deadZone: 0.0);
         var (xFF, yFF, ampFF) = HoverTwoD(dt: 2.0, seconds: 900.0, feedForward: true, deadZone: 0.0);
-        // 另附一条**游戏默认（死区 5 m）**的读数：两者都应落在死区内 —— 这解释了游戏实测为何是 +5.1 m 而非 5.52
+        // 游戏默认（ECC-7c：死区 1 m）读数：无前馈约 4.41 m；带前馈约 1.10 m。
         var (xRawDefault, _, _) = HoverTwoD(dt: 2.0, seconds: 900.0, feedForward: false);
+        var (xFFDefault, _, _) = HoverTwoD(dt: 2.0, seconds: 900.0, feedForward: true);
 
         // ⚠ 符号：台架局部系 x 朝外（= 游戏读数"高度差为正"同号）⇒ 直接比 xRaw。
         //   （第一版我比的是 `-xRaw`，把量到的好数判成了红 —— 又是"自己的算术"那类仪器事故，见库里那条纪律。）
@@ -225,9 +226,11 @@ namespace PioneerFramework.Pure.Tests
         Assert.True(Math.Abs(xFF) < 1.5,
             "带前馈后该偏置应降到米级（余项 = 科氏耦合），实测 " + xFF.ToString("F3") + " m");
         Assert.True(Math.Abs(yFF) < 1.5, "切向也应守在米级，实测 " + yFF.ToString("F3") + " m");
-        Assert.True(Math.Abs(xRawDefault) <= HoverCore.DefaultDeadZoneMeters + 0.5,
-            "游戏默认死区下，不带前馈的稳态应停在死区边缘（实测 " + xRawDefault.ToString("F2")
-            + " m ↔ 死区 " + HoverCore.DefaultDeadZoneMeters.ToString("F1") + " m）");
+        Assert.True(Math.Abs(xFFDefault) < 1.5,
+            "游戏默认死区（ECC-7c 1 m）+ 前馈的稳态应守在米级，实测 " + xFFDefault.ToString("F3") + " m");
+        Assert.True(Math.Abs(xRawDefault) > 3.0 * Math.Max(Math.Abs(xFFDefault), 1e-6),
+            "默认死区下前馈仍应把偏置压低至少 3 倍（" + xRawDefault.ToString("F2") + " m ⇒ "
+            + xFFDefault.ToString("F3") + " m）");
         // 实测比 4.41/1.10 = 4.0× ⇒ 判"≥3 倍"（第一版写"差一个量级"=10×，那是拍的）
         Assert.True(Math.Abs(xRaw) > 3.0 * Math.Max(Math.Abs(xFF), 1e-6),
             "前馈应把偏置压低至少 3 倍（" + xRaw.ToString("F2") + " m ⇒ " + xFF.ToString("F3") + " m）");
@@ -293,31 +296,32 @@ namespace PioneerFramework.Pure.Tests
         }
 
         /// <summary>
-        /// **"抖幅 ∝ dt²"这句话属于哪种结构**（2026-10-06 实测，与计划稿 §2.6 的原话有出入 —— 以实测为准）。
-        ///
-        /// 计划稿写的是"控制律在正常时标 dt=2 s 下抖幅是 dt² 量级（十米级），战斗时标下厘米级"。
-        /// 台架实测：
-        ///   · **每步刷新引力抵消**（= 我们实现的那一种，冲量每步按当前状态重算）：
-        ///     抖幅由**死区**定，对 dt 几乎不敏感（实测比仅 1.3×），正常时标 ≈3.8 m、战斗时标 ≈2.8 m；
-        ///   · **常推力**（只算一次 mg，之后不刷新，也没有位置反馈）：那不是"抖幅"，是**绕平衡点的振荡**
-        ///     （等效负刚度 ω² = 2g/r），240 s 窗口内已涨到数百~数千米 ⇒ 与 dt² 律无关。
-        /// ⇒ 结论：**dt² 那句不适用于本实现**；本实现的抖幅上限 = 死区（`DefaultDeadZoneMeters`），
-        ///   与 `TimeScaleManager` 的档位无关。⚠ 台架只跑**一维径向**，不含气动/姿态/多体 ——
-        ///   别拿它当"悬浮在任何条件下都稳"的证明。
+        /// **ECC-7 软死区基准**（2026-12-22）：旧硬死区把位置项在 5 m 内归零，台架量得稳态极限环
+        /// ≈3.8 m（dt=2 s）/≈2.8 m（dt=1/30 s）。软死区把残差按 e/deadZone 连续反馈后，
+        /// 同一台架应落到子米级，且仍不随 dt 放大。⚠ 台架只跑一维径向，不含气动/姿态/多体。
         /// </summary>
         [Fact]
-        public void Hover_Jitter_IsDeadZoneLimited_NotDtSquared()
+        public void Hover_SoftDeadZone_KeepsJitterSubMeter_AndDtStable()
         {
             double freshCombat = SteadyAmplitude(1.0 / 30.0, R0, 240.0);
             double freshNormal = SteadyAmplitude(2.0, R0, 240.0);
-            // 量级 = **死区**（默认 5 m）—— 两个时标都在它的量级上，这才是"抖幅由死区定"的意思
-            Assert.True(freshNormal < 10.0,
-                "正常时标 dt=2 s 的抖幅应守在死区量级（<10 m），实测 " + freshNormal.ToString("F2") + " m");
-            Assert.True(freshCombat < 10.0,
-                "战斗时标 dt=1/30 s 的抖幅也应在死区量级（<10 m），实测 " + freshCombat.ToString("F3") + " m");
+            Assert.True(freshNormal < 0.5,
+                "ECC-7c 默认死区 1 m、dt=2 s 的软死区稳态振幅应 <0.5 m，实测 " + freshNormal.ToString("F3") + " m");
+            Assert.True(freshCombat < 0.5,
+                "ECC-7c 默认死区 1 m、dt=1/30 s 的软死区稳态振幅应 <0.5 m，实测 " + freshCombat.ToString("F3") + " m");
             double ratio = freshNormal / Math.Max(freshCombat, 1e-9);
             Assert.True(ratio < 5.0,
-                "抖幅**不该**随 dt 放大（计划稿那句话不适用于本实现），实测比 " + ratio.ToString("F2") + "×");
+                "抖幅不该随 dt 放大，实测比 " + ratio.ToString("F2") + "×");
+        }
+
+        /// <summary>ECC-7c 2-D 基线：默认死区（1 m）+ 共转前馈下的稳态振幅应低于 ECC-7 的 2.3403 m。</summary>
+        [Fact]
+        public void Hover_SoftDeadZone_TwoDDefaultAmplitude()
+        {
+            var (_, _, amp) = HoverTwoD(dt: 2.0, seconds: 900.0, feedForward: true);
+            Assert.True(amp < 1.5,
+                "2-D 默认死区（1 m）+ 前馈的软死区稳态振幅应 <1.5 m（ECC-7 默认 5 m 时约 2.3403 m），实测 "
+                + amp.ToString("F3") + " m");
         }
 
         /// <summary>

@@ -181,6 +181,59 @@ public class SurfaceTouchdownTests
     }
 
     [Fact]
+    public void ExplicitUnsafeSpeedFlagAllowsCapture()
+    {
+        using var fixture = new CaptureFixture();
+        var snapshot = new SurfaceTouchdownData { GroundSpeed = 250, PhysicsTick = 1 };
+        Assert.Throws<InvalidOperationException>(() =>
+            SurfaceTouchdownService.Capture(fixture.Space, fixture.Manager, fixture.Group, snapshot));
+        var task = SurfaceTouchdownService.Capture(fixture.Space, fixture.Manager, fixture.Group, snapshot, allowUnsafeSpeed: true);
+        Assert.Equal(250, task.Touchdown.GroundSpeed, 6);
+        Assert.Single(fixture.Manager.Tasks);
+    }
+
+    [Fact]
+    public void PlayerMappedShipAtUnsafeSpeedStillCapturesTouchdown()
+    {
+        using var fixture = new CaptureFixture();
+        collisionPlayer = (Faction)RuntimeHelpers.GetUninitializedObject(typeof(Faction)); collisionPlayer.loadID = 9;
+        fixture.Group.FactionId = 9;
+        var position = new DVector3(SpaceConstants.PlanetRadiusMeters, 0, 0);
+        var velocity = SurfaceFrame.SurfaceVelocity(position, 2 * Math.PI / 60000) - new DVector3(250, 0, 0);
+        fixture.Group.CurrentOrbit = new OrbitState { positionSystem = (SystemVec3)position, velocitySystem = (SystemVec3)velocity };
+        var bootstrap = new Harmony("PFL.Touchdown.UnsafeCollisionEntry");
+        bootstrap.Patch(AccessTools.PropertyGetter(typeof(Faction), nameof(Faction.OfPlayer)),
+            prefix: new HarmonyMethod(typeof(SurfaceTouchdownTests), nameof(SupplyCollisionPlayer)));
+        bootstrap.Patch(AccessTools.Method(typeof(Messages), nameof(Messages.Message), new[] { typeof(string), typeof(MessageTypeDef), typeof(bool) }),
+            prefix: new HarmonyMethod(typeof(SurfaceTouchdownTests), nameof(CaptureNotice)));
+        bootstrap.Patch(AccessTools.Method(typeof(DefOfHelper), nameof(DefOfHelper.EnsureInitializedInCtor)),
+            prefix: new HarmonyMethod(typeof(SurfaceTouchdownTests), nameof(SkipMessage)));
+        try
+        {
+            AccessTools.Method(typeof(SpaceGameComp), "CheckPlanetCollision").Invoke(fixture.Space, new object[] { fixture.Group, 123d });
+            var task = Assert.Single(fixture.Manager.Tasks);
+            Assert.Equal(250, task.Touchdown.GroundSpeed, 6);
+            Assert.Same(fixture.Group, fixture.Space.GetGroupById(7));
+            Assert.Same(fixture.Map, Assert.Single(Current.Game.Maps));
+            Assert.Equal(LandingTransitStatus.Blocked, task.Status);
+            Assert.Equal(task.FailureReason, collisionNotice);
+        }
+        finally { bootstrap.UnpatchAll(bootstrap.Id); collisionPlayer = null; }
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public void MultiPartShipDetectionCountsActiveParts(int count, bool expected)
+    {
+        using var fixture = new CaptureFixture();
+        var parts = new List<SpacePart>();
+        for (int i = 1; i <= count; i++) parts.Add(new SpacePart { partId = i });
+        fixture.Entity.SetParts(parts);
+        Assert.Equal(expected, SurfaceTouchdownService.IsMultiPartShip(fixture.Space, fixture.Group));
+    }
+
+    [Fact]
     public void CaptureProtectsMainMapEvenWhenAPartPointsToAnotherMap()
     {
         using var fixture = new CaptureFixture();

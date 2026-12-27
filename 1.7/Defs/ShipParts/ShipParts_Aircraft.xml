@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- B6c（2026-12-21）：正式单 part 小飞机。category=thruster 让 DesignPartAssembler 自动加引擎
+       （默认 thrustAxis=Back = 前向推力），presets 加 600kg 化学罐 + 控制核心；aeroRef 给成对翼面。
+       进入 GroundAssembly 零件目录：加这一件 → 发射台发射（无 Map 单 part 飞机）。 -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>PF_ShipPart_Aircraft</defName>
+    <label>单part小飞机</label>
+    <description>单 part 无 Map 小飞机：左右成对副翼、升降舵、方向舵、前向主推与化学燃料罐；装配后可从发射台发射。</description>
+    <category>thruster</category>
+    <massKg>1200</massKg>
+    <boundsX>2</boundsX>
+    <boundsY>2</boundsY>
+    <boundsZ>6</boundsZ>
+    <shape>Box</shape>
+    <aeroRef>PF_AeroPart_Aircraft</aeroRef>
+    <exhaustVelocity>1500</exhaustVelocity>
+    <massFlowRate>5</massFlowRate>
+    <propellantDefName>PF_Propellant_Chemical</propellantDefName>
+    <tankCapacityKg>600</tankCapacityKg>
+    <tankInitialKg>600</tankInitialKg>
+    <presets>
+      <li>
+        <typeId>PropellantTankComponentData</typeId>
+        <parameters>
+          <li><key>capacityKg</key><value>600</value></li>
+          <li><key>propellant</key><value>PF_Propellant_Chemical</value></li>
+          <li><key>massKg</key><value>600</value></li>
+        </parameters>
+      </li>
+      <li>
+        <typeId>ControlCoreComponentData</typeId>
+      </li>
+    </presets>
+  </ShipPartDef>
+</Defs>

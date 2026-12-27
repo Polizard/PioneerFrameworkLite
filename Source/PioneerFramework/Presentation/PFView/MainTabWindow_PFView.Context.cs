@@ -105,11 +105,18 @@ namespace PioneerFramework
                 || !snap.IsActive || snap.FactionId != player.loadID) return false;
             // 控制核心（2026-10-26）：装过但已失去 ⇒ 不可操作（复用通用不可操作文案，暂不新增翻译键）
             if (!snap.IsControllable) return false;
-            if (requireSteeringConsole
-                && (!PhysicsQueries.TryGetLinkedMap(groupId, out var map) || !CompSteeringConsole.HasConsole(map)))
+            if (requireSteeringConsole)
             {
-                reason = "PFV_NoConsole".Translate();
-                return false;
+                // B6：无 Map 的飞行控制组（单 part 小飞机）没有操舵台/地图；
+                // 允许进入 PFView 手动操舵；Window_Steering 对这类组走无 Map 简化 HUD。
+                var live = Current.Game?.GetComponent<SpaceGameComp>()?.GetGroupById(groupId);
+                bool maplessFlight = live != null && live.useFlightControl && live.GetLinkedMapComp() == null;
+                if (!maplessFlight
+                    && (!PhysicsQueries.TryGetLinkedMap(groupId, out var map) || !CompSteeringConsole.HasConsole(map)))
+                {
+                    reason = "PFV_NoConsole".Translate();
+                    return false;
+                }
             }
             reason = "";
             return true;

@@ -18,6 +18,8 @@ namespace PioneerFramework.Combat
         private const int MAX_SWEPT_CELLS = 4096;
         private const int FULL_SWEEP_INTERVAL = 600;   // 全量兜底扫描周期（真实 tick，10s 一次，避免周期尖峰）
         private int lastFullSweepTick = -1;
+        /// <summary>每组最近一次网格更新算出的世界 AABB 与组位置，供 CombatManager 取“上一步 AABB”复用，避免再算一遍。</summary>
+        private readonly Dictionary<int, (DVector3 Min, DVector3 Max, DVector3 Pos)> lastBounds = new(64);
 
         public class FineCell
         {
@@ -52,6 +54,8 @@ namespace PioneerFramework.Combat
             public Queue<(int cx, int cy, int cz)> emptyQueue = new();
             // 队列去重：已在队列中的空格（防止同一格"空→非空→空"重复入队导致队列膨胀）
             public HashSet<(int cx, int cy, int cz)> queuedEmpties = new();
+            // 2026-11-28 A：只存 ships.Count>=2 的格；枚举不再扫全 cells（2422 个空格）。
+            public readonly HashSet<(int cx, int cy, int cz)> pairCells = new();
         }
 
         private readonly Dictionary<int, SystemGrid> systemGrids = new();
@@ -157,6 +161,16 @@ namespace PioneerFramework.Combat
 
         // #4：EnumerateShipPairs 的船对去重缓冲（复用，避免每 2 tick 分配 HashSet）
         private readonly HashSet<long> pairScratch = new();
+        // 2026-11-28 A：只枚举有 ≥2 艘船的格；scratch 复用，按格坐标排序保证确定性。
+        private readonly List<(int cx, int cy, int cz)> pairCellScratch = new();
+        private static readonly System.Comparison<(int cx, int cy, int cz)> PairCellComparison = ComparePairCell;
+        private static int ComparePairCell((int cx, int cy, int cz) a, (int cx, int cy, int cz) b)
+        {
+            int c = a.cx.CompareTo(b.cx);
+            if (c != 0) return c;
+            c = a.cy.CompareTo(b.cy);
+            return c != 0 ? c : a.cz.CompareTo(b.cz);
+        }
 
         // 2026-11-01（碰撞配对循环拆账）：只数不改。`原始对` 看格内 C(n,2) 总量，
         // `扫掠` 看真正调用 SweptAabbOverlap 的次数，`产出` 看过了扫掠后 yield 的对数。
@@ -221,10 +235,13 @@ namespace PioneerFramework.Combat
         /// </summary>
         public void AddShip(SpaceEntityGroup ship)
         {
+            long syncAabbClock = PerfProbe.CollisionStageStart();
             var bounds = GetGroupBoundsSystem(ship);
+            PerfProbe.CollisionStageEnd(PerfProbe.ColStageSyncAabb, syncAabbClock);
             var box = CoverBoxOf(bounds.min, bounds.max);
             var grid = GetOrCreateSystem(GetFrameId(ship));
 
+            long syncCellsClock = PerfProbe.CollisionStageStart();
             AddShipToCells(grid, ship, box);
 
             shipCoveredCells[ship] = box;
@@ -235,6 +252,7 @@ namespace PioneerFramework.Combat
                 curMin = bounds.min, curMax = bounds.max
             };
             sweepSettlePending.Remove(ship);
+            PerfProbe.CollisionStageEnd(PerfProbe.ColStageSyncCells, syncCellsClock);
         }
 
         public void RemoveShip(SpaceEntityGroup ship)
@@ -243,12 +261,15 @@ namespace PioneerFramework.Combat
                 return;
 
             var grid = GetOrCreateSystem(GetFrameId(ship));
+            long syncCellsClock = PerfProbe.CollisionStageStart();
             RemoveShipFromCells(grid, ship, box);
+            PerfProbe.CollisionStageEnd(PerfProbe.ColStageSyncCells, syncCellsClock);
 
             shipCoveredCells.Remove(ship);
             shipCurrentCells.Remove(ship);
             shipAabb.Remove(ship);
             sweepSettlePending.Remove(ship);
+            lastBounds.Remove(ship.GroupId);
         }
 
         /// <summary>
@@ -258,7 +279,9 @@ namespace PioneerFramework.Combat
         /// </summary>
         public void UpdateShipPosition(SpaceEntityGroup ship, DVector3 oldPosMeters)
         {
+            long syncAabbClock = PerfProbe.CollisionStageStart();
             var newBounds = GetGroupBoundsSystem(ship);
+            PerfProbe.CollisionStageEnd(PerfProbe.ColStageSyncAabb, syncAabbClock);
             var newCurrentBox = CoverBoxOf(newBounds.min, newBounds.max);
 
             if (!shipCoveredCells.TryGetValue(ship, out var oldSweptBox))
@@ -308,7 +331,9 @@ namespace PioneerFramework.Combat
 #endif
 
             var grid = GetOrCreateSystem(GetFrameId(ship));
+            long syncCellsClock = PerfProbe.CollisionStageStart();
             ReplaceShipCells(grid, ship, oldSweptBox, newSweptBox);
+            PerfProbe.CollisionStageEnd(PerfProbe.ColStageSyncCells, syncCellsClock);
 
             shipCoveredCells[ship] = newSweptBox;
             shipCurrentCells[ship] = newCurrentBox;
@@ -332,7 +357,9 @@ namespace PioneerFramework.Combat
             if (sweptBox.Equals(currentBox)) return;
 
             var grid = GetOrCreateSystem(GetFrameId(ship));
+            long syncCellsClock = PerfProbe.CollisionStageStart();
             ReplaceShipCells(grid, ship, sweptBox, currentBox);
+            PerfProbe.CollisionStageEnd(PerfProbe.ColStageSyncCells, syncCellsClock);
             shipCoveredCells[ship] = currentBox;
         }
 
@@ -359,6 +386,7 @@ namespace PioneerFramework.Combat
                         {
                             fCell.ships.Add(ship);
                             fCell.emptyTick = -1;
+                            if (fCell.ships.Count == 2) grid.pairCells.Add((x, y, z));
                         }
                     }
         }
@@ -406,6 +434,7 @@ namespace PioneerFramework.Combat
                         {
                             fCell.ships.Add(ship);
                             fCell.emptyTick = -1;
+                            if (fCell.ships.Count == 2) grid.pairCells.Add((x, y, z));
                         }
                     }
         }
@@ -423,15 +452,16 @@ namespace PioneerFramework.Combat
             var spaceGame = spaceGameRef.Get();
             if (spaceGame != null)
             {
+                DQuaternion groupRot = PartGeometry.EffectiveRotation(ship.CurrentOrbit.rotation);
                 foreach (int eid in ship.GetEntityIds())
                 {
                     var entity = spaceGame.GetEntityById(eid);
                     if (entity == null || !entity.IsCollidable) continue;
 
                     // 旋转后的世界轴对齐包围盒（覆盖倾斜姿态）
-                    entity.GetAabbSystem(out var relMin, out var relMax);
-                    DVector3 eMin = groupPos + entity.Position + relMin;
-                    DVector3 eMax = groupPos + entity.Position + relMax;
+                    entity.GetBroadphaseAabb(out var relMin, out var relMax);
+                    DVector3 eMin = groupPos + DVector3.Rotate(entity.Position, groupRot) + relMin;
+                    DVector3 eMax = groupPos + DVector3.Rotate(entity.Position, groupRot) + relMax;
 
                     if (!hasEntity)
                     {
@@ -453,6 +483,7 @@ namespace PioneerFramework.Combat
                 }
             }
 
+            lastBounds[ship.GroupId] = (min, max, groupPos);
             return (min, max);
         }
 
@@ -491,9 +522,14 @@ namespace PioneerFramework.Combat
 
             foreach (var kvGrid in systemGrids)
             {
-                foreach (var kvCell in kvGrid.Value.cells)
+                var grid = kvGrid.Value;
+                pairCellScratch.Clear();
+                foreach (var c in grid.pairCells) pairCellScratch.Add(c);
+                pairCellScratch.Sort(PairCellComparison);
+                foreach (var cell in pairCellScratch)
                 {
-                    var ships = kvCell.Value.ships;
+                    if (!grid.cells.TryGetValue(cell, out var fCell)) continue;
+                    var ships = fCell.ships;
                     int n = ships.Count;
                     if (n < 2) continue;
 
@@ -687,6 +723,8 @@ namespace PioneerFramework.Combat
             if (grid.cells.TryGetValue(cell, out var fCell))
             {
                 fCell.ships.Remove(ship);
+                if (fCell.ships.Count < 2)
+                    grid.pairCells.Remove(cell);
                 if (fCell.IsEmpty)
                     EnqueueEmpty(grid, cell, fCell);
             }
@@ -889,6 +927,7 @@ namespace PioneerFramework.Combat
                         grid.emptyQueue.Dequeue();
                         grid.queuedEmpties.Remove(coord);
                         grid.cells.Remove(coord);
+                        grid.pairCells.Remove(coord);
                     }
                     else
                         break;
@@ -909,7 +948,10 @@ namespace PioneerFramework.Combat
                         expired.Add(pair.Key);
                 }
                 foreach (var coord in expired)
+                {
                     grid.cells.Remove(coord);
+                    grid.pairCells.Remove(coord);
+                }
 
                 // 队列重建：TTL 未到的空格仍在 cells 中（由后续全量斩杀回收），清空队列防积压
                 grid.emptyQueue.Clear();
@@ -927,6 +969,20 @@ namespace PioneerFramework.Combat
         public void ClearSystem(int systemBodyId)
         {
             systemGrids.Remove(systemBodyId);
+            lastBounds.Clear();
+        }
+
+        /// <summary>取该组最近一次网格更新时的世界 AABB 与组位置（O(1)）。</summary>
+        internal bool TryGetLastGroupBounds(int groupId,
+            out DVector3 min, out DVector3 max, out DVector3 pos)
+        {
+            if (lastBounds.TryGetValue(groupId, out var b))
+            {
+                min = b.Min; max = b.Max; pos = b.Pos;
+                return true;
+            }
+            min = max = pos = DVector3.zero;
+            return false;
         }
 
         // ⚠ [V9] 2026-09-16：原 public void Clear() 已删除——它是零调用者的死 API，

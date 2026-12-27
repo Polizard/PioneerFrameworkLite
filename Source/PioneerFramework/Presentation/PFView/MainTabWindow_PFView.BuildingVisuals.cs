@@ -74,7 +74,7 @@ public partial class MainTabWindow_PFView
         double tick = buildingVisualClock.Sample(RenderTick(), Find.TickManager?.Paused == true);
         foreach (var context in sceneMapContexts)
         {
-            drawnReliefSurfaces.TryGetValue(context.Map.uniqueID, out var surfaces);
+            drawnVoxelSurfaces.TryGetValue(context.Map.uniqueID, out var surfaces);
             buildingVisuals.DrawMap(context, entity, group, surfaces, rocketHull && surfaces == null, viewPos, viewRotation,
                 MetersToView, scale, cameraPosition, cameraForward, focalPixels, material, matBlock, SceneLayer, frame, tick);
         }
@@ -87,7 +87,9 @@ public partial class MainTabWindow_PFView
         sceneMapContexts?.Clear();
         cameraMapContexts?.Clear();
         drawnReliefSurfaces?.Clear();
+        drawnVoxelSurfaces?.Clear();
         reliefDrawnPartIds?.Clear();
+        voxelDrawnPartIds?.Clear();
         cameraReliefPartIds?.Clear();
         buildingVisualClock?.Reset();
     }

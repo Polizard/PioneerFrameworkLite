@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs><WorldObjectDef><defName>PF_LandedWreck</defName><label>ship wreck</label>
+<description>A burned-out spacecraft wreck. It cannot be salvaged or entered.</description>
+<worldObjectClass>PioneerFramework.Landing.LandedWreckWorldObject</worldObjectClass>
+<texture>World/WorldObjects/TravelingTransportPods</texture>
+<useDynamicDrawer>true</useDynamicDrawer>
+<expandingIcon>true</expandingIcon>
+<expandingIconTexture>World/WorldObjects/Expanding/TravelingTransportPods</expandingIconTexture>
+<expandingIconDrawSize>1.6</expandingIconDrawSize>
+<expandingIconPriority>60</expandingIconPriority>
+</WorldObjectDef></Defs>

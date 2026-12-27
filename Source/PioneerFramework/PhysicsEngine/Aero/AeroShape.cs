@@ -48,15 +48,22 @@ namespace PioneerFramework
         /// </summary>
         public readonly double referenceLength;
 
-        public AeroShape(double forwardCdA, double leftCdA, double upCdA, double referenceLength = 0.0)
+        /// <summary>2026-12-24：显式球退化（`AeroShape.Isotropic` 工厂）标记；`FromBox` 恒 false。
+        /// `AeroDrag.EffectiveArea` 只对此标记走标量快路 `A_eff = CdA`；等 CdA 的盒（立方体）仍走盒解析投影
+        /// `ProjectedCdA`（体对角为 √3·a²），不再被误当球。</summary>
+        public readonly bool isSphere;
+
+        public AeroShape(double forwardCdA, double leftCdA, double upCdA, double referenceLength = 0.0,
+            bool isSphere = false)
         {
             this.forwardCdA = forwardCdA;
             this.leftCdA = leftCdA;
             this.upCdA = upCdA;
             this.referenceLength = referenceLength;
+            this.isSphere = isSphere;
         }
 
-        /// <summary>三轴系数**精确相等**（退化判定；消费者据此走标量路径，保证逐位一致）。</summary>
+        /// <summary>三轴系数**精确相等**（数据退化判定；供测试/诊断；运行时球快路看 <see cref="isSphere"/>）。</summary>
         public bool IsIsotropic => forwardCdA == leftCdA && leftCdA == upCdA;
 
         /// <summary>
@@ -65,9 +72,9 @@ namespace PioneerFramework
         /// </summary>
         public bool IsDegenerate => !(forwardCdA > 0.0) || !(leftCdA > 0.0) || !(upCdA > 0.0);
 
-        /// <summary>三轴相等的退化数据（球 / 近球火箭 / 悬浮平台；也为"任意姿态逐位一致"提供样本）。</summary>
+        /// <summary>三轴相等的球退化数据（球；也为"任意姿态逐位一致"提供样本）。显式置 `isSphere=true`。</summary>
         public static AeroShape Isotropic(double cdA, double referenceLength = 0.0)
-            => new(cdA, cdA, cdA, referenceLength);
+            => new(cdA, cdA, cdA, referenceLength, isSphere: true);
 
         /// <summary>
         /// **沿气流方向的解析投影面���（CdA 口径）**——盒子的标准公式：

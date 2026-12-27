@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Globalization;
+using PioneerFramework.Launch;
 using RimWorld;
+using RimWorld.Planet;
 using UnityEngine;
 using Verse;
 
@@ -46,8 +48,8 @@ namespace PioneerFramework
             RefreshInspectorRooms(selectedGroupId);
             bool own = CanOperateGroup(selectedGroupId, false, out _);
             fleetSnapshots.TryGetValue(selectedGroupId, out var fleet);
-            float height = inspectedContactKey != null ? 328f : hasSelected ? 90f : 0f;
-            if (own) height += 132f + (showInspectorRooms ? inspectorRooms.Count * 33f : 0);
+            float height = inspectedContactKey != null ? 328f : hasSelected ? 119f : 0f;
+            if (own) height += 165f + (showInspectorRooms ? inspectorRooms.Count * 33f : 0);
             if (own && fleet != null) height += FleetInspectorHeight(fleet) + 33f;
             height += 16f;
             var outer = new Rect(rect.x + 8, rect.y + header, rect.width - 16, Mathf.Max(1, rect.height - header - 8));
@@ -67,6 +69,9 @@ namespace PioneerFramework
                 string body = Current.Game?.GetComponent<CelestialBodyManager>()?.GetBodyName(selectedSnap.CelestialBodyId) ?? "—";
                 InspectorLine(content, ref y, "PFV_Region".Translate(), body);
                 InspectorLine(content, ref y, "PFV_Speed".Translate(), PFViewUiObjectListCore.FormatSpeed(known.velocity.magnitude));
+                // 2026-11-20（用户令）：把「当前受控的自动导航律 + 目标」摆到面板上 ——
+                // 玩家不用看高频日志；一行读数说清楚"谁在开、去哪"。
+                InspectorLine(content, ref y, "导航", NavigationText(selectedSnap));
                 if (own && fleet != null) DrawFleetInspector(content, ref y, fleet);
                 if (own)
                 {
@@ -75,6 +80,8 @@ namespace PioneerFramework
                     DrawNetworkSelectorButton(content, ref y, selectedGroupId);
                     if (InspectorButton(content, ref y, "自动抛级：" + (selectedSnap.AutoStageEnabled ? "开" : "关")))
                         PhysicsCommands.SetAutoStage(selectedGroupId, !selectedSnap.AutoStageEnabled);
+                    if (InspectorButton(content, ref y, "PFV_LandingStart".Translate()))
+                        StartLandingAtSubpoint(selectedGroupId);
                     if (InspectorButton(content, ref y, "立即抛级"))
                     {
                         bool separated = PhysicsCommands.SeparateStageMulti(selectedGroupId, out int[] newGroupIds, out string sepReason);
@@ -107,6 +114,55 @@ namespace PioneerFramework
             Widgets.Label(new(0, y, content.width * .43f, 25), label);
             Widgets.Label(new(content.width * .43f, y, content.width * .57f, 25), value);
             y += 29;
+        }
+
+        /// <summary>
+        /// **当前导航律 + 目标**（2026-11-20，用户令）：只读快照字段，不新增状态、不读日志。
+        /// 优先级按"谁在真正控制这艘船"排：交会/接近 → 跨体转移 → 圆轨 → 点火 → 排队 → 空闲。
+        /// </summary>
+        private static string NavigationText(in SpacecraftSnapshot s)
+        {
+            string law = null!;
+            if (s.HasApproachGuidance) law = "接近 → G" + s.ApproachTargetId;
+            else if (s.HasRendezvousGuidance) law = "交会 → G" + s.RendezvousTargetId;
+            else if (s.TransferActive) law = "跨体转移";
+            else if (s.IsCircularOrbit) law = "圆轨保持";
+            else if (s.PlannedManeuverCount > 0) law = "排队 " + s.PlannedManeuverCount.ToString(CultureInfo.InvariantCulture) + " 条";
+
+            if (s.HasActiveBurn)
+            {
+                string burn = "点火中（剩余 " + s.RemainingBurnDv.ToString("F0", CultureInfo.InvariantCulture) + " m/s）";
+                law = law == null ? burn : law + "｜" + burn;
+            }
+
+            return law ?? "空闲";
+        }
+
+        private void StartLandingAtSubpoint(int groupId)
+        {
+            var sg = Current.Game?.GetComponent<SpaceGameComp>();
+            var group = sg?.GetGroupById(groupId);
+            if (sg == null || group == null) { Messages.Message("没有选中编队。", MessageTypeDefOf.RejectInput, false); return; }
+            if (!string.IsNullOrEmpty(group.LandingTaskId))
+            { Messages.Message("这艘船已经在降落流程中。", MessageTypeDefOf.RejectInput, false); return; }
+
+            var mgr = Current.Game?.GetComponent<CelestialBodyManager>();
+            int bodyId = group.CelestialBodyId;
+            var layer = mgr == null ? null : GetSurfaceState.GetLayerForBody(mgr, bodyId);
+            if (mgr == null || layer == null || bodyId < 0)
+            { Messages.Message("当前编队没有可降落的天体。", MessageTypeDefOf.RejectInput, false); return; }
+
+            double tick = TimeScaleManager.GetPhysicsTickSafe();
+            DVector3 bodyPos = mgr.BodyFrameOffset(bodyId, tick).Position;
+            DVector3 rel = group.CurrentOrbit.positionSystem.v - bodyPos;
+            int tile = GetSurfaceState.EciToTile(rel, mgr, bodyId, tick);
+            if (tile < 0 || tile >= layer.TilesCount)
+            { Messages.Message("无法从当前星下点反查地表落点。", MessageTypeDefOf.RejectInput, false); return; }
+
+            var target = new PlanetTile(tile, layer);
+            if (!Landing.LandingTransitService.TryStart(sg, group, bodyId, target, 180, out _, out var report))
+            { Messages.Message("无法开始降落：" + report.Text, MessageTypeDefOf.RejectInput, false); return; }
+            Messages.Message("已开始降落：目标 tile " + tile + "。", MessageTypeDefOf.TaskCompletion, false);
         }
 
         private static void DrawContactDetails(Rect content, ref float y, in Contact contact)
