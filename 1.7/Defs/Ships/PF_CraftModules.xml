@@ -35,7 +35,7 @@
       <destroySound>BuildingDestroyed_Metal_Big</destroySound>
     </building>
     <comps>
-      <li Class="PioneerFramework.CompProperties_CraftCapabilitySource">
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
         <capabilityTags>
           <li>IndependentMapHabitat</li>
           <li>Crew</li>
@@ -68,7 +68,7 @@
       <destroySound>BuildingDestroyed_Metal_Big</destroySound>
     </building>
     <comps>
-      <li Class="PioneerFramework.CompProperties_CraftCapabilitySource">
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
         <capabilityTags>
           <li>Expansion</li>
         </capabilityTags>
@@ -100,7 +100,7 @@
       <destroySound>BuildingDestroyed_Metal_Big</destroySound>
     </building>
     <comps>
-      <li Class="PioneerFramework.CompProperties_CraftCapabilitySource">
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
         <capabilityTags>
           <li>IndependentMapHabitat</li>
           <li>Crew</li>
@@ -133,7 +133,7 @@
       <destroySound>BuildingDestroyed_Metal_Big</destroySound>
     </building>
     <comps>
-      <li Class="PioneerFramework.CompProperties_CraftCapabilitySource">
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
         <capabilityTags>
           <li>Shipyard</li>
         </capabilityTags>
