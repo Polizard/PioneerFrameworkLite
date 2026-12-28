@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!--
+    船坞工程（2026-12-27 用户要求新增）：
+    · 作为 PFL 船坞/地表飞船装配/整箭总装相关建筑的唯一研究前置；
+    · 前置走原版研究（Electricity / Machining / MicroelectronicsBasics），不接入航天计划 12 节点的数据/记录账本，
+      不做成 DMSNF_ASP_ 前缀，因此不会被 NF 研究门控当成缺失节点拦截；
+    · 由 NFexp/1.7/Patches/DMSNF_ShipyardResearchGate.xml 把本节点挂到 PFL 的相关 ThingDef 上（不改 PFL 文件）。
+  -->
+  <ResearchProjectDef>
+    <defName>DMSNF_ShipyardEngineering</defName>
+    <label>船坞工程</label>
+    <description>解锁船坞与地表飞船装配设施：预制船坞、船坞核心模块、船坞机械臂、船坞自动化施工模块、施工通道、地表船坞制造厂、地表制造车间、地表总装工位、地表发射台、火箭组装器、旧式火箭总装件与预制舱设备。未完成本研究的殖民地不会在建造菜单看到这些建筑。</description>
+    <baseCost>2000</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_ShipyardProgramTab</tab>
+    <prerequisites>
+      <li>Electricity</li>
+      <li>Machining</li>
+      <li>MicroelectronicsBasics</li>
+    </prerequisites>
+    <researchViewX>1.00</researchViewX>
+    <researchViewY>1.00</researchViewY>
+  </ResearchProjectDef>
+</Defs>

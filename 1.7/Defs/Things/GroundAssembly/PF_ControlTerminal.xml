@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Defs>
 
-  <!-- PFL 测试用控制终端：临时借用原版“通讯台”贴图与尺寸，仅用于发射条件中的有人控制台校验。 -->
+  <!-- 轨道设施控制终端的键盘朝向操作格，默认朝南。 -->
   <ThingDef ParentName="BuildingBase">
     <defName>PF_Building_Control_Terminal</defName>
     <label>轨道设施控制终端</label>
     <description>PFL 测试用控制终端。用于满足发射前的“有人控制台”校验。</description>
     <thingClass>Building</thingClass>
     <graphicData>
-      <texPath>Things/Building/Misc/CommsConsole</texPath>
-      <graphicClass>Graphic_Multi</graphicClass>
-      <drawSize>(5,4)</drawSize>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/OrbitalTerminal</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>true</drawRotated>
+      <drawSize>(3,2)</drawSize>
       <damageData>
         <rect>(0,0,3,1.8)</rect>
         <cornerBL>Damage/Corner</cornerBL>

@@ -35,7 +35,7 @@
       <destroySound>BuildingDestroyed_Metal_Big</destroySound>
     </building>
     <comps>
-      <li Class="PioneerFramework.CompProperties_CraftCapabilitySource">
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
         <capabilityTags>
           <li>IndependentMapHabitat</li>
           <li>Crew</li>
@@ -51,7 +51,7 @@
     <thingClass>Building</thingClass>
     <graphicData>
       <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
-      <graphicClass>Graphic_Single</graphicClass>
+      <graphicClass>Graphic_Multi</graphicClass>
       <drawSize>(2,2)</drawSize>
     </graphicData>
     <altitudeLayer>Building</altitudeLayer>
@@ -68,7 +68,7 @@
       <destroySound>BuildingDestroyed_Metal_Big</destroySound>
     </building>
     <comps>
-      <li Class="PioneerFramework.CompProperties_CraftCapabilitySource">
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
         <capabilityTags>
           <li>Expansion</li>
         </capabilityTags>
@@ -83,7 +83,7 @@
     <thingClass>Building</thingClass>
     <graphicData>
       <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
-      <graphicClass>Graphic_Single</graphicClass>
+      <graphicClass>Graphic_Multi</graphicClass>
       <drawSize>(1,1)</drawSize>
     </graphicData>
     <altitudeLayer>Building</altitudeLayer>
@@ -100,7 +100,7 @@
       <destroySound>BuildingDestroyed_Metal_Big</destroySound>
     </building>
     <comps>
-      <li Class="PioneerFramework.CompProperties_CraftCapabilitySource">
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
         <capabilityTags>
           <li>IndependentMapHabitat</li>
           <li>Crew</li>
@@ -116,7 +116,7 @@
     <thingClass>Building</thingClass>
     <graphicData>
       <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
-      <graphicClass>Graphic_Single</graphicClass>
+      <graphicClass>Graphic_Multi</graphicClass>
       <drawSize>(2,2)</drawSize>
     </graphicData>
     <altitudeLayer>Building</altitudeLayer>
@@ -133,7 +133,7 @@
       <destroySound>BuildingDestroyed_Metal_Big</destroySound>
     </building>
     <comps>
-      <li Class="PioneerFramework.CompProperties_CraftCapabilitySource">
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
         <capabilityTags>
           <li>Shipyard</li>
         </capabilityTags>

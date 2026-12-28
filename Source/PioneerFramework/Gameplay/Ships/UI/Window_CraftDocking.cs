@@ -69,14 +69,14 @@ namespace PioneerFramework.Ships
                 if (c == null) continue;
                 string flags = (c.craftId == hostCraftId ? "[主] " : "") + (c.craftId == visitorCraftId ? "[客] " : "");
                 string dock = c.dockedWithCraftId >= 0 ? $"  ↔#{c.dockedWithCraftId}({c.dockMode})" : "";
-                string row = $"{flags}{c.name} #{c.craftId} {c.kind} 图{c.mapId} ({c.originX},{c.originZ}) yaw{c.yawSteps} {c.state}{dock}";
-                Widgets.Label(new Rect(0, ry + 4f, listContent.width - 96f, 24f), row);
-                if (Widgets.ButtonText(new Rect(listContent.width - 94f, ry, 44f, 26f), "主"))
+                string row = $"{flags}{c.name}{dock}";
+                Widgets.Label(new Rect(0, ry + 4f, listContent.width - 150f, 24f), row);
+                if (Widgets.ButtonText(new Rect(listContent.width - 144f, ry, 68f, 26f), "主船"))
                 {
                     hostCraftId = c.craftId;
                     if (visitorCraftId == c.craftId) visitorCraftId = -1;
                 }
-                if (Widgets.ButtonText(new Rect(listContent.width - 46f, ry, 44f, 26f), "客"))
+                if (Widgets.ButtonText(new Rect(listContent.width - 72f, ry, 68f, 26f), "来船"))
                 {
                     visitorCraftId = c.craftId;
                     if (hostCraftId == c.craftId) hostCraftId = -1;

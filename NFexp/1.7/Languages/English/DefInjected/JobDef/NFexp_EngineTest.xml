@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <NFexp_EngineTest.reportString>running an engine test at the test console.</NFexp_EngineTest.reportString>
+  <NFexp_DeliverEngineTestMaterials.reportString>delivering engine test materials to TargetA.</NFexp_DeliverEngineTestMaterials.reportString>
+</LanguageData>

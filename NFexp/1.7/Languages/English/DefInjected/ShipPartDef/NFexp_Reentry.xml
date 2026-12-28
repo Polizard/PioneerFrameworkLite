@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_ReentryVehicle.label>Reentry/shuttle test stage</DMSNF_ReentryVehicle.label>
+  <DMSNF_ReentryVehicle.description>Carries a science payload to orbit, then deorbits and brakes for a recovery landing.</DMSNF_ReentryVehicle.description>
+  <DMSNF_DockingModule.label>Docking interface module</DMSNF_DockingModule.label>
+  <DMSNF_DockingModule.description>Adds a docking port. When two vehicles are in orbit within 10 km of each other, select a partner at the assembly center.</DMSNF_DockingModule.description>
+  <DMSNF_ShuttleVehicle.label>Shuttle test stage</DMSNF_ShuttleVehicle.label>
+  <DMSNF_ShuttleVehicle.description>Flies from the surface to orbit and back automatically. Cargo is optional.</DMSNF_ShuttleVehicle.description>
+</LanguageData>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_ASP_RocketPropulsion.label>Launch Sites &amp; Launch Complex Systems</DMSNF_ASP_RocketPropulsion.label>
+  <DMSNF_ASP_RocketPropulsion.description>Unlock the engine test stand and its console. Run a chemical hot-fire test to earn aerospace data.</DMSNF_ASP_RocketPropulsion.description>
+  <DMSNF_ASP_SuborbitalSounding.label>Suborbital Flight Systems</DMSNF_ASP_SuborbitalSounding.label>
+  <DMSNF_ASP_SuborbitalSounding.description>Unlock the simple pad and science payload. Fly the experiment above the atmosphere and recover it safely.</DMSNF_ASP_SuborbitalSounding.description>
+  <DMSNF_ASP_OrbitalLaunch.label>Orbital Launch</DMSNF_ASP_OrbitalLaunch.label>
+  <DMSNF_ASP_OrbitalLaunch.description>Unlock the assembly center, orbital launch pad, propellant tank and launch console. Choose a rocket and pad at the assembly center.</DMSNF_ASP_OrbitalLaunch.description>
+  <DMSNF_ASP_ReentryThermalProtection.label>Reentry Aerodynamic Control &amp; Thermal Protection Systems</DMSNF_ASP_ReentryThermalProtection.label>
+  <DMSNF_ASP_ReentryThermalProtection.description>Study reentry control and heat protection. Take a science payload into orbit and bring it back with the reentry vehicle.</DMSNF_ASP_ReentryThermalProtection.description>
+  <DMSNF_ASP_SatellitePlatform.label>General Satellite Platform</DMSNF_ASP_SatellitePlatform.label>
+  <DMSNF_ASP_SatellitePlatform.description>Unlock docking test vehicles. Once two are in orbit and close together, arrange docking at the assembly center.</DMSNF_ASP_SatellitePlatform.description>
+  <DMSNF_ASP_OrbitalCommsNavigation.label>Integrated Comms/Navigation Constellation</DMSNF_ASP_OrbitalCommsNavigation.label>
+  <DMSNF_ASP_OrbitalCommsNavigation.description>Unlock the communications and navigation payload recipe and electric propulsion tests.</DMSNF_ASP_OrbitalCommsNavigation.description>
+  <DMSNF_ASP_OrbitalSensingScience.label>Remote Sensing Satellite Constellation</DMSNF_ASP_OrbitalSensingScience.label>
+  <DMSNF_ASP_OrbitalSensingScience.description>Unlock the remote sensing payload recipe. Send a science payload into orbit to earn the calibration record.</DMSNF_ASP_OrbitalSensingScience.description>
+  <DMSNF_ASP_OrbitalLogisticsHabitation.label>LEO Habitation Infrastructure</DMSNF_ASP_OrbitalLogisticsHabitation.label>
+  <DMSNF_ASP_OrbitalLogisticsHabitation.description>Study life support systems and spacesuits for orbital habitats.</DMSNF_ASP_OrbitalLogisticsHabitation.description>
+  <DMSNF_ASP_ElectricPropulsion.label>Ion Electric Propulsion Systems</DMSNF_ASP_ElectricPropulsion.label>
+  <DMSNF_ASP_ElectricPropulsion.description>Study ion propulsion. Run an electric propulsion test at an engine test stand.</DMSNF_ASP_ElectricPropulsion.description>
+  <DMSNF_ASP_KineticWeapons.label>Kinetic Projectile Weapons</DMSNF_ASP_KineticWeapons.label>
+  <DMSNF_ASP_KineticWeapons.description>Study kinetic projectiles for orbital combat.</DMSNF_ASP_KineticWeapons.description>
+  <DMSNF_ASP_OrbitalMissile.label>Missile Weapons</DMSNF_ASP_OrbitalMissile.label>
+  <DMSNF_ASP_OrbitalMissile.description>Study orbital missiles. Reentry variants also need heat protection.</DMSNF_ASP_OrbitalMissile.description>
+  <DMSNF_ASP_DirectedEnergy.label>Directed Energy Weapons</DMSNF_ASP_DirectedEnergy.label>
+  <DMSNF_ASP_DirectedEnergy.description>Study directed-energy weapons for orbital combat.</DMSNF_ASP_DirectedEnergy.description>
+</LanguageData>

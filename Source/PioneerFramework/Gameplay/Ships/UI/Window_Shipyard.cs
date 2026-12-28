@@ -65,7 +65,7 @@ namespace PioneerFramework.Ships
             absorbInputAroundWindow = false;
         }
 
-        public override Vector2 InitialSize => new(WindowWidth, WindowHeight);
+        public override Vector2 InitialSize => new(Mathf.Min(WindowWidth, UI.screenWidth - 24f), Mathf.Min(WindowHeight, UI.screenHeight - 24f));
 
         private void SetMessage(string text, bool error)
         {
@@ -74,6 +74,25 @@ namespace PioneerFramework.Ships
         }
 
         public override void DoWindowContents(Rect inRect)
+        {
+            // Text.* 是全局静态状态：本窗口画完必须还原，否则帧末会触发
+            // “Word wrap was false at end of frame.”（Text.StartOfOnGUI 的检查）。
+            bool previousWordWrap = Text.WordWrap;
+            GameFont previousFont = Text.Font;
+            TextAnchor previousAnchor = Text.Anchor;
+            try
+            {
+                DoWindowContentsCore(inRect);
+            }
+            finally
+            {
+                Text.WordWrap = previousWordWrap;
+                Text.Font = previousFont;
+                Text.Anchor = previousAnchor;
+            }
+        }
+
+        private void DoWindowContentsCore(Rect inRect)
         {
             Text.Font = GameFont.Small;
             Text.Anchor = TextAnchor.UpperLeft;
@@ -167,25 +186,29 @@ namespace PioneerFramework.Ships
                     SetMessage("PF_Shipyard_StartFailed".Translate(why), true);
             }
             bx += 186f;
-            if (Widgets.ButtonText(new Rect(bx, y, 100f, BtnH), "PF_Shipyard_Pause".Translate()))
+            if (active && !order!.paused && Widgets.ButtonText(new Rect(bx, y, 100f, BtnH), "PF_Shipyard_Pause".Translate()))
             {
                 if (manager.PauseOrder(shipyardId)) SetMessage("PF_Shipyard_PauseOk".Translate(), false);
                 else SetMessage("PF_Shipyard_PauseNothing".Translate(), true);
             }
             bx += 106f;
-            if (Widgets.ButtonText(new Rect(bx, y, 100f, BtnH), "PF_Shipyard_Resume".Translate()))
+            if (active && order!.paused && Widgets.ButtonText(new Rect(bx, y, 100f, BtnH), "PF_Shipyard_Resume".Translate()))
             {
                 if (manager.ResumeOrder(shipyardId, out string why)) SetMessage("PF_Shipyard_ResumeOk".Translate(), false);
                 else SetMessage(why, true);
             }
             bx += 106f;
-            if (Widgets.ButtonText(new Rect(bx, y, 100f, BtnH), "PF_Shipyard_Cancel".Translate()))
+            if (active && Widgets.ButtonText(new Rect(bx, y, 100f, BtnH), "PF_Shipyard_Cancel".Translate()))
             {
-                if (manager.CancelOrder(shipyardId)) SetMessage("PF_Shipyard_CancelOk".Translate(), false);
-                else SetMessage("PF_Shipyard_CancelNothing".Translate(), true);
+                Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation("取消当前船坞订单？已投入的工时无法恢复。", () =>
+                {
+                    if (manager.Get(shipyardId)?.order != order) return;
+                    if (manager.CancelOrder(shipyardId)) SetMessage("PF_Shipyard_CancelOk".Translate(), false);
+                    else SetMessage("PF_Shipyard_CancelNothing".Translate(), true);
+                }, true));
             }
             bx += 106f;
-            if (Widgets.ButtonText(new Rect(bx, y, 100f, BtnH), "PF_Shipyard_Deliver".Translate()))
+            if (active && Widgets.ButtonText(new Rect(bx, y, 100f, BtnH), "PF_Shipyard_Deliver".Translate()))
             {
                 if (manager.TryDeliverMaterials(shipyardId, out string why)) SetMessage("PF_Shipyard_DeliverOk".Translate(), false);
                 else SetMessage(why, true);

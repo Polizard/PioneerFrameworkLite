@@ -104,6 +104,25 @@ namespace PioneerFramework.Ships
 
         public override void DoWindowContents(Rect inRect)
         {
+            // Text.* 是全局静态状态：本窗口画完必须还原，否则帧末会触发
+            // “Word wrap was false at end of frame.”（Text.StartOfOnGUI 的检查）。
+            bool previousWordWrap = Text.WordWrap;
+            GameFont previousFont = Text.Font;
+            TextAnchor previousAnchor = Text.Anchor;
+            try
+            {
+                DoWindowContentsCore(inRect);
+            }
+            finally
+            {
+                Text.WordWrap = previousWordWrap;
+                Text.Font = previousFont;
+                Text.Anchor = previousAnchor;
+            }
+        }
+
+        private void DoWindowContentsCore(Rect inRect)
+        {
             Text.Font = GameFont.Small;
             Text.Anchor = TextAnchor.UpperLeft;
             Text.WordWrap = false;
@@ -403,13 +422,21 @@ namespace PioneerFramework.Ships
             if (Widgets.ButtonText(new Rect(316f, y, 130f, 28f), "删除所选模板"))
             {
                 if (string.IsNullOrEmpty(selectedTemplateId)) SetStatus("未选择可删除的模板。", true);
-                else if (manager.DeleteTemplate(selectedTemplateId, out string error))
+                else
+                {
+                    string target = selectedTemplateId;
+                    Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation("删除所选任务模板？", () =>
+                    {
+                    if (target != selectedTemplateId) return;
+                    if (manager.DeleteTemplate(target, out string error))
                 {
                     SetStatus("已删除模板 [" + selectedTemplateId + "]。", false);
                     NewTemplateEditor();
                     selectedTemplateId = "";
                 }
                 else SetStatus("删除失败：" + error, true);
+                    }, true));
+                }
             }
             y += 36f;
             Widgets.Label(new Rect(0f, y, w, 22f), "提示：预设只读；载入预设后编辑保存会得到自建副本（或点“另存为新模板”）。模板只需有名称与动作序列即可保存。");
@@ -651,7 +678,7 @@ namespace PioneerFramework.Ships
             float rightX = leftW + 10f;
             float rightW = Mathf.Max(280f, area.width - rightX);
 
-            Widgets.Label(new Rect(0f, 0f, leftW, 22f), "任务列表（点击“选中”查看详情与控制；每个任务独立进度/资源/结果）：");
+            Widgets.Label(new Rect(0f, 0f, leftW, 22f), "任务列表");
             float listH = Mathf.Max(160f, area.height - 70f); // 留出底部“推进全部/协同不可用”按钮行
             var listRect = new Rect(0f, 26f, leftW, listH);
             Widgets.DrawBoxSolid(listRect, PanelFill);
@@ -696,6 +723,11 @@ namespace PioneerFramework.Ships
             }
             if (Widgets.ButtonText(new Rect(0f, area.height - 30f, 220f, 28f), "推进全部任务（未暂停/未结束）"))
             {
+                int count = 0;
+                foreach (var m in missions)
+                    if (m != null && !m.IsTerminal && m.status != MissionStatus.Paused) count++;
+                Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation($"推进全部 {count} 个可运行任务？", () =>
+                {
                 List<MissionAdvanceResult> results = manager.AdvanceAll();
                 int completed = 0, failed = 0, blocked = 0, other = 0;
                 for (int i = 0; i < results.Count; i++)
@@ -705,7 +737,8 @@ namespace PioneerFramework.Ships
                     else if (results[i].blocked) blocked++;
                     else other++;
                 }
-                SetStatus("推进全部：共 " + results.Count + " 个可推进实例；完成 " + completed + "，失败 " + failed + "，受阻 " + blocked + "，其它 " + other + "。各实例独立，互不等待。", failed > 0);
+                SetStatus("推进全部：共 " + results.Count + " 个可推进实例；完成 " + completed + "，失败 " + failed + "，受阻 " + blocked + "，其它 " + other + "。", failed > 0);
+                }));
             }
             if (Widgets.ButtonText(new Rect(228f, area.height - 30f, 150f, 28f), "AI 调度：不可用"))
                 SetStatus(MissionManager.DescribeCoordinationUnavailable(), true);

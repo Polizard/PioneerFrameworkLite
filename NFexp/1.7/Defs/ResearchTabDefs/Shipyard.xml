@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- 船坞工程研究页签（2026-12-27 用户要求）：把 PFL 船坞/地表飞船装配/整箭总装设施收进一个研究门槛，
+       未完成研究前这些建筑不进入玩家建造菜单；不改变 PFL 的 12 个航天计划节点（DMSNF_AerospaceProgramTab）。 -->
+  <ResearchTabDef>
+    <defName>DMSNF_ShipyardProgramTab</defName>
+    <label>船坞工程</label>
+    <generalTitle>船坞工程研究</generalTitle>
+    <generalDescription>解锁船坞与地表飞船装配设施：让殖民者能够建造船坞、制造与总装飞船/整箭，并维护发射工位。</generalDescription>
+  </ResearchTabDef>
+</Defs>

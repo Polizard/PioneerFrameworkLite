@@ -79,6 +79,25 @@ namespace PioneerFramework.Ships
 
         public override void DoWindowContents(Rect inRect)
         {
+            // Text.* 是全局静态状态：本窗口画完必须还原，否则帧末会触发
+            // “Word wrap was false at end of frame.”（Text.StartOfOnGUI 的检查）。
+            bool previousWordWrap = Text.WordWrap;
+            GameFont previousFont = Text.Font;
+            TextAnchor previousAnchor = Text.Anchor;
+            try
+            {
+                DoWindowContentsCore(inRect);
+            }
+            finally
+            {
+                Text.WordWrap = previousWordWrap;
+                Text.Font = previousFont;
+                Text.Anchor = previousAnchor;
+            }
+        }
+
+        private void DoWindowContentsCore(Rect inRect)
+        {
             Text.Font = GameFont.Small;
             Text.Anchor = TextAnchor.UpperLeft;
             Text.WordWrap = false;

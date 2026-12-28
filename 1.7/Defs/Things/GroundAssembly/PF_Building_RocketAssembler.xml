@@ -4,7 +4,7 @@
   <!-- ════════════════════════════════════════════════════════════════════
        火箭组装器（2026-10-28，第一步）：**一个建筑 Comp 同时管设计与建造**。
        2026-12-27 移植：施工改走原版蓝图/框架并保留材料订单；旧链文件仍保留兼容。
-       贴图沿用小型总装发射台（本批不加新美术）；点建筑上的「火箭组装器」Gizmo 开窗口。
+       双臂工作台中央留空，便于叠加在建火箭。
        ════════════════════════════════════════════════════════════════════ -->
   <ThingDef ParentName="BuildingBase">
     <defName>PF_Building_RocketAssembler</defName>
@@ -13,8 +13,9 @@
     <thingClass>Building</thingClass>
     <tickerType>Normal</tickerType>
     <graphicData>
-      <texPath>Things/Building/SpaceLaunchTechnology/LaunchPadS</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/RocketAssembler</texPath>
       <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
       <drawSize>(9,9)</drawSize>
       <damageData>
         <enabled>true</enabled>

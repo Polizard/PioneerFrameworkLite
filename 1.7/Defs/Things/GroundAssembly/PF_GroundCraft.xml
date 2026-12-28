@@ -8,7 +8,7 @@
        · LaunchPad = 发射台（触发既有 LaunchService.LaunchFromGround）
        另加 PF_GroundTransportUnit：由 GroundCraftService 用 GenSpawn/DeSpawn 移动的可见转运物。
        既有火箭组装器 PF_Building_RocketAssembler（整箭直接设计路线）保持不动。
-       贴图沿用现有合法贴图；不改已有 GroundAssembly XML。
+       地表设施与转运单元各用独立俯视图，按实际占地绘制。
        ════════════════════════════════════════════════════════════════════ -->
 
   <ThingDef ParentName="BuildingBase">
@@ -18,9 +18,10 @@
     <thingClass>Building</thingClass>
     <tickerType>Normal</tickerType>
     <graphicData>
-      <texPath>Things/Building/SpaceLaunchTechnology/R7ReturnCarbin</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/GroundFoundry</texPath>
       <graphicClass>Graphic_Single</graphicClass>
-      <drawSize>(4,4)</drawSize>
+      <drawRotated>false</drawRotated>
+      <drawSize>(3,3)</drawSize>
     </graphicData>
     <drawerType>MapMeshAndRealTime</drawerType>
     <size>(3,3)</size>
@@ -64,9 +65,10 @@
     <thingClass>Building</thingClass>
     <tickerType>Normal</tickerType>
     <graphicData>
-      <texPath>Things/Building/SpaceLaunchTechnology/ZQ_Rocket</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/FinalAssembly</texPath>
       <graphicClass>Graphic_Single</graphicClass>
-      <drawSize>(7,7)</drawSize>
+      <drawRotated>false</drawRotated>
+      <drawSize>(5,5)</drawSize>
     </graphicData>
     <drawerType>MapMeshAndRealTime</drawerType>
     <size>(5,5)</size>
@@ -110,9 +112,10 @@
     <thingClass>Building</thingClass>
     <tickerType>Normal</tickerType>
     <graphicData>
-      <texPath>Things/Building/SpaceLaunchTechnology/LaunchPadS</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/GroundLaunchPad</texPath>
       <graphicClass>Graphic_Single</graphicClass>
-      <drawSize>(9,9)</drawSize>
+      <drawRotated>false</drawRotated>
+      <drawSize>(7,7)</drawSize>
     </graphicData>
     <drawerType>MapMeshAndRealTime</drawerType>
     <size>(7,7)</size>
@@ -160,9 +163,10 @@
     <thingClass>Building</thingClass>
     <tickerType>Normal</tickerType>
     <graphicData>
-      <texPath>Things/Building/SpaceLaunchTechnology/R7ReturnCarbin</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/GroundShipyard</texPath>
       <graphicClass>Graphic_Single</graphicClass>
-      <drawSize>(5,5)</drawSize>
+      <drawRotated>false</drawRotated>
+      <drawSize>(4,4)</drawSize>
     </graphicData>
     <drawerType>MapMeshAndRealTime</drawerType>
     <size>(4,4)</size>
@@ -210,9 +214,10 @@
     <thingClass>Building</thingClass>
     <tickerType>Normal</tickerType>
     <graphicData>
-      <texPath>Things/Building/SpaceLaunchTechnology/ZQ_Booster</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/GroundTransport</texPath>
       <graphicClass>Graphic_Single</graphicClass>
-      <drawSize>(1.8,1.8)</drawSize>
+      <drawRotated>false</drawRotated>
+      <drawSize>(1,1)</drawSize>
     </graphicData>
     <drawerType>MapMeshAndRealTime</drawerType>
     <size>(1,1)</size>

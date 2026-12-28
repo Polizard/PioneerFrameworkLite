@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <!-- Engine test stand (A1/A7) player-facing text. -->
+  <NFexp_EngineTest_Project_Chemical>Chemical hot test (A1)</NFexp_EngineTest_Project_Chemical>
+  <NFexp_EngineTest_Project_Electric>Electric propulsion test (A7)</NFexp_EngineTest_Project_Electric>
+
+  <NFexp_EngineTest_Material_Chemfuel>chemfuel</NFexp_EngineTest_Material_Chemfuel>
+  <NFexp_EngineTest_Material_Steel>steel</NFexp_EngineTest_Material_Steel>
+  <NFexp_EngineTest_Material_Components>industrial components</NFexp_EngineTest_Material_Components>
+
+  <NFexp_EngineTest_Outcome_None>none</NFexp_EngineTest_Outcome_None>
+  <NFexp_EngineTest_Outcome_Success>success</NFexp_EngineTest_Outcome_Success>
+  <NFexp_EngineTest_Outcome_Fire>fire</NFexp_EngineTest_Outcome_Fire>
+  <NFexp_EngineTest_Outcome_Explosion>explosion</NFexp_EngineTest_Outcome_Explosion>
+  <NFexp_EngineTest_Outcome_Detach>engine detach</NFexp_EngineTest_Outcome_Detach>
+
+  <NFexp_EngineTest_Phase_Idle>idle</NFexp_EngineTest_Phase_Idle>
+  <NFexp_EngineTest_Phase_Preparing>preparing/loading</NFexp_EngineTest_Phase_Preparing>
+  <NFexp_EngineTest_Phase_Burning>burning (ignited)</NFexp_EngineTest_Phase_Burning>
+
+  <NFexp_EngineTest_Block_NoProject>No engine test project is selected.</NFexp_EngineTest_Block_NoProject>
+  <NFexp_EngineTest_Block_InvalidConfig>Engine test stand configuration is invalid: {0}</NFexp_EngineTest_Block_InvalidConfig>
+  <NFexp_EngineTest_Block_InvalidMultiplier>The propellant load multiplier is not one of the allowed values.</NFexp_EngineTest_Block_InvalidMultiplier>
+  <NFexp_EngineTest_Block_InvalidState>That action is not allowed in the current state.</NFexp_EngineTest_Block_InvalidState>
+  <NFexp_EngineTest_Block_ResearchLocked>Required research is not complete: {0}</NFexp_EngineTest_Block_ResearchLocked>
+  <NFexp_EngineTest_Block_MissingFuel>Not enough chemfuel: need {0}, have {1}.</NFexp_EngineTest_Block_MissingFuel>
+  <NFexp_EngineTest_Block_MissingSteel>Not enough steel: need {0}, have {1}.</NFexp_EngineTest_Block_MissingSteel>
+  <NFexp_EngineTest_Block_MissingComponents>Not enough industrial components: need {0}, have {1}.</NFexp_EngineTest_Block_MissingComponents>
+  <NFexp_EngineTest_Block_InventoryUnavailable>Engine test stand inventory is unavailable.</NFexp_EngineTest_Block_InventoryUnavailable>
+  <NFexp_EngineTest_Block_StockNotEmpty>The stand already holds materials; cancel the test and take them back before switching projects.</NFexp_EngineTest_Block_StockNotEmpty>
+  <NFexp_EngineTest_Block_RuleMissing>Missing activity definition: {0}</NFexp_EngineTest_Block_RuleMissing>
+  <NFexp_EngineTest_Block_NoProgram>The aerospace program ledger component (AerospaceProgram) is missing.</NFexp_EngineTest_Block_NoProgram>
+  <NFexp_EngineTest_Block_NotWorking>Cannot work at the test console right now.</NFexp_EngineTest_Block_NotWorking>
+  <NFexp_EngineTest_Block_NoPower>The test console has no power.</NFexp_EngineTest_Block_NoPower>
+  <NFexp_EngineTest_Block_WorkerUnavailable>A researcher needs Research work enabled and must be able to work at the test console.</NFexp_EngineTest_Block_WorkerUnavailable>
+  <NFexp_EngineTest_Block_StandNotFound>No engine test stand is available within range.</NFexp_EngineTest_Block_StandNotFound>
+  <NFexp_EngineTest_Block_StandNotAvailable>The engine test stand is not available.</NFexp_EngineTest_Block_StandNotAvailable>
+  <NFexp_EngineTest_Block_StandForbidden>The engine test stand is forbidden.</NFexp_EngineTest_Block_StandForbidden>
+  <NFexp_EngineTest_Block_StandReserved>The engine test stand is in use.</NFexp_EngineTest_Block_StandReserved>
+  <NFexp_EngineTest_Block_ConsoleReserved>The test console is in use.</NFexp_EngineTest_Block_ConsoleReserved>
+  <NFexp_EngineTest_Block_NoInteractionCell>The test console has no interaction cell configured.</NFexp_EngineTest_Block_NoInteractionCell>
+  <NFexp_EngineTest_Block_Path>No path to the target.</NFexp_EngineTest_Block_Path>
+  <NFexp_EngineTest_NoMaterialsToHaul>No required test materials are available to haul.</NFexp_EngineTest_NoMaterialsToHaul>
+
+  <NFexp_EngineTest_Debug_NotStandOrConsole>The target is neither an engine test stand nor a test console.</NFexp_EngineTest_Debug_NotStandOrConsole>
+  <NFexp_EngineTest_Debug_NotAllowedMultiplier>Multiplier {0} is not among the allowed values ({1}).</NFexp_EngineTest_Debug_NotAllowedMultiplier>
+  <NFexp_EngineTest_Debug_AlreadyComplete>Materials for the current multiplier are already complete.</NFexp_EngineTest_Debug_AlreadyComplete>
+  <NFexp_EngineTest_Debug_NothingToRemove>There are no materials to remove from the stand.</NFexp_EngineTest_Debug_NothingToRemove>
+  <NFexp_EngineTest_Debug_InsufficientToRemove>Not enough {0} to remove: need {1}, have {2}.</NFexp_EngineTest_Debug_InsufficientToRemove>
+  <NFexp_EngineTest_Debug_MaterialDefMissing>Missing thing def: {0}</NFexp_EngineTest_Debug_MaterialDefMissing>
+  <NFexp_EngineTest_Debug_MaterialAddFailed>Failed to add material to the stand: {0}</NFexp_EngineTest_Debug_MaterialAddFailed>
+  <NFexp_EngineTest_Debug_AddAmountInvalid>Amount to add must be positive.</NFexp_EngineTest_Debug_AddAmountInvalid>
+  <NFexp_EngineTest_Debug_RemoveAmountInvalid>Amount to remove must be positive.</NFexp_EngineTest_Debug_RemoveAmountInvalid>
+  <NFexp_EngineTest_Debug_RemoveFailed>Failed to remove test material: {0}</NFexp_EngineTest_Debug_RemoveFailed>
+
+  <NFexp_EngineTest_Gizmo_NoStand>No engine test stand in range</NFexp_EngineTest_Gizmo_NoStand>
+  <NFexp_EngineTest_Gizmo_NoStandDesc>Build an open-air engine test stand (DMSNF_EngineTestStand) within range of this console first.</NFexp_EngineTest_Gizmo_NoStandDesc>
+  <NFexp_EngineTest_Gizmo_Project>Test project: {0}</NFexp_EngineTest_Gizmo_Project>
+  <NFexp_EngineTest_Gizmo_ProjectDesc>Switch the test project (A1 chemical hot test / A7 electric propulsion test); cannot switch after ignition.</NFexp_EngineTest_Gizmo_ProjectDesc>
+  <NFexp_EngineTest_Gizmo_Multiplier>Propellant load ×{0}</NFexp_EngineTest_Gizmo_Multiplier>
+  <NFexp_EngineTest_Gizmo_MultiplierDesc>Cycle through allowed multipliers; the multiplier only scales chemfuel use and data reward linearly, while risk rises with it.</NFexp_EngineTest_Gizmo_MultiplierDesc>
+  <NFexp_EngineTest_Gizmo_Preview>Engine test preview</NFexp_EngineTest_Gizmo_Preview>
+  <NFexp_EngineTest_Gizmo_PreviewDesc>View expected consumption, data reward, accident risk and blockers.</NFexp_EngineTest_Gizmo_PreviewDesc>
+  <NFexp_EngineTest_Gizmo_Cancel>Cancel engine test</NFexp_EngineTest_Gizmo_Cancel>
+  <NFexp_EngineTest_Gizmo_CancelDesc>Cancel the current engine test and return unused materials; materials consumed after ignition are not refunded.</NFexp_EngineTest_Gizmo_CancelDesc>
+  <NFexp_EngineTest_Gizmo_CancelConfirm>{0}: cancel the current engine test? Unused materials are returned before ignition; materials consumed after ignition are not refunded.</NFexp_EngineTest_Gizmo_CancelConfirm>
+  <NFexp_EngineTest_Gizmo_BindStand>Switch paired stand: {0}</NFexp_EngineTest_Gizmo_BindStand>
+  <NFexp_EngineTest_Gizmo_BindStandDesc>Cycle the stand paired with this console among stands in range.</NFexp_EngineTest_Gizmo_BindStandDesc>
+
+  <NFexp_EngineTest_Inspect_Idle>Engine test stand: idle (no project selected)</NFexp_EngineTest_Inspect_Idle>
+  <NFexp_EngineTest_Inspect_Preparing>Engine test stand: {0}, propellant load ×{1}, waiting to ignite
+Materials: {2} {3}/{4}, {5} {6}/{7}, {8} {9}/{10}
+{11}</NFexp_EngineTest_Inspect_Preparing>
+  <NFexp_EngineTest_Inspect_Burning>Engine test stand: {0}, propellant load ×{1}, batch {2}
+Progress: {3}/{4} work ({5:P0})</NFexp_EngineTest_Inspect_Burning>
+  <NFexp_EngineTest_Inspect_Ready>Materials are complete; ready to ignite.</NFexp_EngineTest_Inspect_Ready>
+  <NFexp_EngineTest_Inspect_Forced>Debug forced next outcome: {0}</NFexp_EngineTest_Inspect_Forced>
+  <NFexp_EngineTest_Inspect_LastOutcome>Last result: {0}</NFexp_EngineTest_Inspect_LastOutcome>
+  <NFexp_EngineTest_Inspect_LastBlocker>Last result: not recorded ({0})</NFexp_EngineTest_Inspect_LastBlocker>
+  <NFexp_EngineTest_Inspect_WreckPending>Pending wreck steel: {0}</NFexp_EngineTest_Inspect_WreckPending>
+  <NFexp_EngineTest_Inspect_Console>Test console: paired with {0}</NFexp_EngineTest_Inspect_Console>
+  <NFexp_EngineTest_Inspect_ConsoleNoStand>Test console: no engine test stand in range</NFexp_EngineTest_Inspect_ConsoleNoStand>
+
+  <NFexp_EngineTest_Cancel_Burning>ignited; consumed materials are not refunded</NFexp_EngineTest_Cancel_Burning>
+  <NFexp_EngineTest_Cancel_NotIgnited>not ignited; materials returned to the ground</NFexp_EngineTest_Cancel_NotIgnited>
+
+  <NFexp_EngineTest_Msg_Ignited>{0}: ignition, batch {1}, propellant load ×{2}.</NFexp_EngineTest_Msg_Ignited>
+  <NFexp_EngineTest_Msg_Success>{0}: engine test succeeded (batch {1}, propellant load ×{2}), +{3} data{4}.</NFexp_EngineTest_Msg_Success>
+  <NFexp_EngineTest_Msg_RecordCreated> (new record)</NFexp_EngineTest_Msg_RecordCreated>
+  <NFexp_EngineTest_Msg_SettlementRejected>{0}: the test succeeded but settlement was rejected: {1}</NFexp_EngineTest_Msg_SettlementRejected>
+  <NFexp_EngineTest_Msg_ResearchLockedAtCompletion>{0}: the activity was no longer open when the test finished; this run is not recorded and materials are not refunded.</NFexp_EngineTest_Msg_ResearchLockedAtCompletion>
+  <NFexp_EngineTest_Msg_AccidentFire>{0}: fire accident, batch {1} aborted; no data awarded.</NFexp_EngineTest_Msg_AccidentFire>
+  <NFexp_EngineTest_Msg_AccidentExplosion>{0}: explosion accident, batch {1} aborted; no data awarded.</NFexp_EngineTest_Msg_AccidentExplosion>
+  <NFexp_EngineTest_Msg_AccidentDetach>{0}: engine detached, batch {1} aborted; no data awarded. Wreckage can be salvaged for {2} steel.</NFexp_EngineTest_Msg_AccidentDetach>
+  <NFexp_EngineTest_Msg_Cancelled>{0}: engine test cancelled ({1}).</NFexp_EngineTest_Msg_Cancelled>
+  <NFexp_EngineTest_Msg_DropFailed>Some test materials could not be placed on the ground and remain in the stand container.</NFexp_EngineTest_Msg_DropFailed>
+
+  <NFexp_EngineTest_Preview_Header>Engine test preview · {0} · propellant load ×{1}</NFexp_EngineTest_Preview_Header>
+  <NFexp_EngineTest_Preview_State>Current state: {0}</NFexp_EngineTest_Preview_State>
+  <NFexp_EngineTest_Preview_Cost>Expected consumption: {0} {1}, {2} {3}, {4} {5}, work {6}</NFexp_EngineTest_Preview_Cost>
+  <NFexp_EngineTest_Preview_Stock>Current stock: {0} {1}, {2} {3}, {4} {5}</NFexp_EngineTest_Preview_Stock>
+  <NFexp_EngineTest_Preview_Reward>Expected data reward: {0} (base {1} × decay {2} × multiplier {3}, prior successes {4})</NFexp_EngineTest_Preview_Reward>
+  <NFexp_EngineTest_Preview_Risk>Accident risk: fire {0} / explosion {1} / engine detach {2} (total {3})</NFexp_EngineTest_Preview_Risk>
+  <NFexp_EngineTest_Preview_Wreck>Engine detach wreckage can be salvaged for: {0} steel</NFexp_EngineTest_Preview_Wreck>
+  <NFexp_EngineTest_Preview_Forced>Forced next outcome: {0}</NFexp_EngineTest_Preview_Forced>
+  <NFexp_EngineTest_Preview_Ready>Ready to start: materials complete and research open.</NFexp_EngineTest_Preview_Ready>
+  <NFexp_EngineTest_Preview_Blocked>Cannot start: {0}</NFexp_EngineTest_Preview_Blocked>
+</LanguageData>

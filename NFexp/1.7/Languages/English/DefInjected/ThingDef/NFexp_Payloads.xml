@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_ScienceExperimentPayload.label>science experiment payload</DMSNF_ScienceExperimentPayload.label>
+  <DMSNF_ScienceExperimentPayload.description>Used for sounding, orbital and reentry tests. Bring it within 30 cells of the pad and load it from the project.</DMSNF_ScienceExperimentPayload.description>
+  <DMSNF_CommsNavPayload.label>comms/navigation payload</DMSNF_CommsNavPayload.label>
+  <DMSNF_CommsNavPayload.description>Payload for communications and navigation. Use a science payload for the first flight.</DMSNF_CommsNavPayload.description>
+  <DMSNF_RemoteSensingPayload.label>remote sensing payload</DMSNF_RemoteSensingPayload.label>
+  <DMSNF_RemoteSensingPayload.description>Payload for remote sensing. Use a science payload for the first flight.</DMSNF_RemoteSensingPayload.description>
+</LanguageData>

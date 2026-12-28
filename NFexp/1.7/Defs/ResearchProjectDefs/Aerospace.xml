@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!--
+    NFexp 航天原型 · 12 个研究节点（R1–R12，交接稿 §3.1）。
+    · 原版前置/隐藏前置写在 prerequisites / hiddenPrerequisites；研究台写在 requiredResearchBuilding。
+    · 数据累计与专项记录门槛写在 AerospaceNodeDefs/AerospaceNodes.xml（由 NFexp 门控统一判断）。
+    · 战斗三节点（R10–R12）的试测成本/研究台/数据要求暂借 R5 的试测口径，不冒充定稿（交接稿 §3.1 未决项处理）。
+  -->
+
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_RocketPropulsion</defName>
+    <label>发射工位与发射复合系统</label>
+    <description>解锁发动机试车台和测控台。完成化学热试车可获得航天数据。</description>
+    <baseCost>600</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>Electricity</li>
+      <li>Machining</li>
+      <li>TransportPod</li>
+    </prerequisites>
+    <researchViewX>1.00</researchViewX>
+    <researchViewY>2.00</researchViewY>
+  </ResearchProjectDef>
+
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_SuborbitalSounding</defName>
+    <label>亚轨道飞行系统</label>
+    <description>解锁简易发射台和科学实验载荷。用探空箭把实验送出大气层，再安全回收。</description>
+    <baseCost>1200</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>DMSNF_ASP_RocketPropulsion</li>
+      <li>Batteries</li>
+    </prerequisites>
+    <researchViewX>3.50</researchViewX>
+    <researchViewY>2.00</researchViewY>
+  </ResearchProjectDef>
+
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_OrbitalLaunch</defName>
+    <label>轨道运载</label>
+    <description>解锁航天器装配中心、运载火箭发射工位、推进剂储罐和发射控制台。在装配中心选择火箭和工位。</description>
+    <baseCost>2000</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>DMSNF_ASP_SuborbitalSounding</li>
+      <li>MicroelectronicsBasics</li>
+      <li>TransportPod</li>
+    </prerequisites>
+    <requiredResearchBuilding>HiTechResearchBench</requiredResearchBuilding>
+    <researchViewX>6.00</researchViewX>
+    <researchViewY>2.00</researchViewY>
+  </ResearchProjectDef>
+
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_ReentryThermalProtection</defName>
+    <label>再入气动控制系统与热防护系统</label>
+    <description>研究再入时的姿态控制与热防护。用再入试验箭将科学实验载荷送入轨道并带回地面。</description>
+    <baseCost>2400</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>DMSNF_ASP_OrbitalLaunch</li>
+    </prerequisites>
+    <requiredResearchBuilding>HiTechResearchBench</requiredResearchBuilding>
+    <researchViewX>9.00</researchViewX>
+    <researchViewY>4.00</researchViewY>
+  </ResearchProjectDef>
+
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_SatellitePlatform</defName>
+    <label>通用卫星平台</label>
+    <description>解锁对接试验箭。两艘试验箭入轨并靠近后，可在装配中心安排对接。</description>
+    <baseCost>2200</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>DMSNF_ASP_OrbitalLaunch</li>
+      <li>MicroelectronicsBasics</li>
+    </prerequisites>
+    <requiredResearchBuilding>HiTechResearchBench</requiredResearchBuilding>
+    <researchViewX>9.00</researchViewX>
+    <researchViewY>2.00</researchViewY>
+  </ResearchProjectDef>
+
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_OrbitalCommsNavigation</defName>
+    <label>通导一体化星座</label>
+    <description>解锁通导一体化载荷配方和电推进试车。</description>
+    <baseCost>2200</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>DMSNF_ASP_SatellitePlatform</li>
+    </prerequisites>
+    <requiredResearchBuilding>HiTechResearchBench</requiredResearchBuilding>
+    <researchViewX>12.00</researchViewX>
+    <researchViewY>3.00</researchViewY>
+  </ResearchProjectDef>
+
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_OrbitalSensingScience</defName>
+    <label>遥感卫星星座</label>
+    <description>解锁遥感载荷配方。科学实验载荷随火箭入轨可取得定标记录。</description>
+    <baseCost>2400</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>DMSNF_ASP_SatellitePlatform</li>
+    </prerequisites>
+    <requiredResearchBuilding>HiTechResearchBench</requiredResearchBuilding>
+    <researchViewX>12.00</researchViewX>
+    <researchViewY>3.80</researchViewY>
+  </ResearchProjectDef>
+
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_OrbitalLogisticsHabitation</defName>
+    <label>近地轨道人居基础设施</label>
+    <description>研究空间站的生命维持系统和航天服。</description>
+    <baseCost>3000</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>DMSNF_ASP_SatellitePlatform</li>
+      <li>DMSNF_ASP_OrbitalCommsNavigation</li>
+      <li>DMSNF_ASP_ReentryThermalProtection</li>
+    </prerequisites>
+    <requiredResearchBuilding>HiTechResearchBench</requiredResearchBuilding>
+    <researchViewX>15.00</researchViewX>
+    <researchViewY>4.80</researchViewY>
+  </ResearchProjectDef>
+
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_ElectricPropulsion</defName>
+    <label>离子电推进系统</label>
+    <description>研究离子推进技术。可在发动机试车台进行电推进试车。</description>
+    <baseCost>2600</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>DMSNF_ASP_OrbitalCommsNavigation</li>
+    </prerequisites>
+    <requiredResearchBuilding>HiTechResearchBench</requiredResearchBuilding>
+    <researchViewX>15.00</researchViewX>
+    <researchViewY>3.00</researchViewY>
+  </ResearchProjectDef>
+
+  <!-- R10 动能射弹武器技术：试测期成本/研究台/数据暂借 R5（2200 / HiTechResearchBench / 100），无专项记录。 -->
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_KineticWeapons</defName>
+    <label>动能射弹武器技术</label>
+    <description>研究用于轨道作战的动能射弹技术。</description>
+    <baseCost>2200</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>DMSNF_ASP_SatellitePlatform</li>
+      <li>HeavyTurrets</li>
+      <li>MultibarrelWeapons</li>
+    </prerequisites>
+    <requiredResearchBuilding>HiTechResearchBench</requiredResearchBuilding>
+    <researchViewX>12.00</researchViewX>
+    <researchViewY>0.60</researchViewY>
+  </ResearchProjectDef>
+
+  <!--
+    R11 导弹武器技术：可选依赖前置由 1.7/Patches/AerospacePrerequisites.xml 按实际加载的可选内容追加
+    （仅 Ballistic → DMSE_RadarBasis；仅 Expedition → DMSE_LoiteringMunitions；两者皆无 → 不挂外部研究）。
+    试测期成本/数据暂借 R5 口径，待确认。
+  -->
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_OrbitalMissile</defName>
+    <label>导弹武器技术</label>
+    <description>研究轨道导弹。再入型导弹还需要热防护技术。</description>
+    <baseCost>2200</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>DMSNF_ASP_SatellitePlatform</li>
+    </prerequisites>
+    <requiredResearchBuilding>HiTechResearchBench</requiredResearchBuilding>
+    <researchViewX>12.00</researchViewX>
+    <researchViewY>1.40</researchViewY>
+  </ResearchProjectDef>
+
+  <!-- R12 定向能武器技术：主节点不要求 BeamWeapons，也不要求 Odyssey。试测期成本/数据暂借 R5 口径，待确认。 -->
+  <ResearchProjectDef>
+    <defName>DMSNF_ASP_DirectedEnergy</defName>
+    <label>定向能武器技术</label>
+    <description>研究用于轨道作战的定向能武器。</description>
+    <baseCost>2200</baseCost>
+    <techLevel>Industrial</techLevel>
+    <tab>DMSNF_AerospaceProgramTab</tab>
+    <prerequisites>
+      <li>DMSNF_ASP_SatellitePlatform</li>
+    </prerequisites>
+    <requiredResearchBuilding>HiTechResearchBench</requiredResearchBuilding>
+    <researchViewX>12.00</researchViewX>
+    <researchViewY>2.20</researchViewY>
+  </ResearchProjectDef>
+</Defs>

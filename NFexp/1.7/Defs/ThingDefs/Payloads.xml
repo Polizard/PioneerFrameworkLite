@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!--
+    NFexp 三类自造任务载荷（交接稿 §2.2 / §3.2）：
+    · 科学实验载荷 DMSNF_ScienceExperimentPayload：100 kg；TableMachining；钢铁 50 / 工业零部件 5 / 工作量 3000；无洁净要求。
+    · 通导一体化载荷 / 遥感载荷：试测期借用科学件配方参数（独立配置，不冒充定稿）。
+    · 三类载荷分别用样品箱、天线和光学镜头区分。
+  -->
+  <ThingDef ParentName="ResourceBase">
+    <defName>DMSNF_ScienceExperimentPayload</defName>
+    <label>科学实验载荷</label>
+    <description>用于探空、入轨和再入试验。放到发射台 30 格内，打开项目装载。</description>
+    <graphicData>
+      <texPath>NFexp/Aerospace/ScienceExperimentPayload</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(1,1)</drawSize>
+    </graphicData>
+    <stackLimit>1</stackLimit>
+    <statBases>
+      <Mass>100</Mass>
+      <MarketValue>500</MarketValue>
+      <MaxHitPoints>100</MaxHitPoints>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <thingCategories>
+      <li>Manufactured</li>
+    </thingCategories>
+  </ThingDef>
+
+  <ThingDef ParentName="ResourceBase">
+    <defName>DMSNF_CommsNavPayload</defName>
+    <label>通导一体化载荷</label>
+    <description>通信与导航任务载荷。首飞试验请用科学实验载荷。</description>
+    <graphicData>
+      <texPath>NFexp/Aerospace/CommsNavPayload</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(1,1)</drawSize>
+    </graphicData>
+    <stackLimit>1</stackLimit>
+    <statBases>
+      <Mass>100</Mass>
+      <MarketValue>600</MarketValue>
+      <MaxHitPoints>100</MaxHitPoints>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <thingCategories>
+      <li>Manufactured</li>
+    </thingCategories>
+  </ThingDef>
+
+  <ThingDef ParentName="ResourceBase">
+    <defName>DMSNF_RemoteSensingPayload</defName>
+    <label>遥感载荷</label>
+    <description>遥感任务载荷。首飞试验请用科学实验载荷。</description>
+    <graphicData>
+      <texPath>NFexp/Aerospace/RemoteSensingPayload</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(1,1)</drawSize>
+    </graphicData>
+    <stackLimit>1</stackLimit>
+    <statBases>
+      <Mass>100</Mass>
+      <MarketValue>600</MarketValue>
+      <MaxHitPoints>100</MaxHitPoints>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <thingCategories>
+      <li>Manufactured</li>
+    </thingCategories>
+  </ThingDef>
+</Defs>

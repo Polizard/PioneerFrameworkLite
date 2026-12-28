@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_Make_ScienceExperimentPayload.label>make science experiment payload</DMSNF_Make_ScienceExperimentPayload.label>
+  <DMSNF_Make_ScienceExperimentPayload.description>Make a science payload for a rocket.</DMSNF_Make_ScienceExperimentPayload.description>
+  <DMSNF_Make_ScienceExperimentPayload.jobString>Making a science experiment payload.</DMSNF_Make_ScienceExperimentPayload.jobString>
+  <DMSNF_Make_CommsNavPayload.label>make comms/navigation payload</DMSNF_Make_CommsNavPayload.label>
+  <DMSNF_Make_CommsNavPayload.description>Make a communications and navigation payload.</DMSNF_Make_CommsNavPayload.description>
+  <DMSNF_Make_CommsNavPayload.jobString>Making a comms/navigation payload.</DMSNF_Make_CommsNavPayload.jobString>
+  <DMSNF_Make_RemoteSensingPayload.label>make remote sensing payload</DMSNF_Make_RemoteSensingPayload.label>
+  <DMSNF_Make_RemoteSensingPayload.description>Make a remote sensing payload.</DMSNF_Make_RemoteSensingPayload.description>
+  <DMSNF_Make_RemoteSensingPayload.jobString>Making a remote sensing payload.</DMSNF_Make_RemoteSensingPayload.jobString>
+</LanguageData>

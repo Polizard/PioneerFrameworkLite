@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_ShipyardEngineering.label>Shipyard Engineering</DMSNF_ShipyardEngineering.label>
+  <DMSNF_ShipyardEngineering.description>Unlocks shipyards and surface spacecraft assembly facilities: prefabricated shipyard, shipyard core module, shipyard arm, shipyard automation module, shipyard access, ground shipyard factory, ground foundry, ground final assembly, ground launch pad, rocket assembler, legacy rocket assembly buildings and prefab module equipment. Colonies that have not completed this research will not see these buildings in the build menu.</DMSNF_ShipyardEngineering.description>
+</LanguageData>

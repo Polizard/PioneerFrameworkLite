@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <NF_DebugTab.label>NFexp Test</NF_DebugTab.label>
+  <NF_DebugTab.description>NFexp aerospace prototype developer menu: 00 environment &amp; test scene, 10 research &amp; activities, 20 engine tests, 30 design &amp; construction, 40 payload &amp; fueling, 50 launch control, 60 flight &amp; observation, 70 return/docking/operations, 80 settlement &amp; save/load, 90 reports &amp; cleanup, DEV inspection. Dev mode only; simulated and formal ledgers are separate.</NF_DebugTab.description>
+</LanguageData>

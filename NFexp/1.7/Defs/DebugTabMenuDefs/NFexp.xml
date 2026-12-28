@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- NFexp 开发者菜单页签（交接稿 §4.1）：dev mode → 顶部 Debug 页签「NFexp 测试」。
+       官方扩展点 = DebugTabMenuDef.menuClass 指向 NFexp.Debugging.DebugTabMenu_NFexp；无需 Harmony。
+       label 必填（排序第二关键字），displayOrder=1235 避开原版与 PFL 的 1234。 -->
+  <DebugTabMenuDef>
+    <defName>NF_DebugTab</defName>
+    <label>NFexp 测试</label>
+    <description>NFexp 航天原型开发者菜单（00–90 + DEV 检查）。</description>
+    <menuClass>NFexp.Debugging.DebugTabMenu_NFexp</menuClass>
+    <displayOrder>1235</displayOrder>
+  </DebugTabMenuDef>
+</Defs>

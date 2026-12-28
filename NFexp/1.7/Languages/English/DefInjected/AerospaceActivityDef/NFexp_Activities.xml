@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_Activity_ChemicalEngineTest.label>Chemical engine full-system hot-fire test</DMSNF_Activity_ChemicalEngineTest.label>
+  <DMSNF_Activity_ChemicalEngineTest.description>A full-system chemical engine hot-fire test completes. First success: +60 data and a special record; an accident, fire, explosion or engine detachment does not count.</DMSNF_Activity_ChemicalEngineTest.description>
+  <DMSNF_Activity_SoundingRocketLaunch.label>Sounding rocket flight test</DMSNF_Activity_SoundingRocketLaunch.label>
+  <DMSNF_Activity_SoundingRocketLaunch.description>A sounding mission carries the science payload out of the atmosphere and completes a ballistic return and recovery. First success: +150 data and a special record; ignition alone does not count.</DMSNF_Activity_SoundingRocketLaunch.description>
+  <DMSNF_Activity_OrbitalInsertionDeployment.label>Orbital insertion &amp; deployment</DMSNF_Activity_OrbitalInsertionDeployment.label>
+  <DMSNF_Activity_OrbitalInsertionDeployment.description>Real orbital insertion with the science payload on this flight's valid manifest. First success: +100 data and a special record; independent deployment is marked "not applicable" and is not falsely reported.</DMSNF_Activity_OrbitalInsertionDeployment.description>
+  <DMSNF_Activity_OrbitalPayloadCalibration.label>On-orbit calibration</DMSNF_Activity_OrbitalPayloadCalibration.label>
+  <DMSNF_Activity_OrbitalPayloadCalibration.description>On-orbit calibration of the same science payload during the same insertion event; may register together with orbital insertion. First success: +100 data and a special record.</DMSNF_Activity_OrbitalPayloadCalibration.description>
+  <DMSNF_Activity_ReentryThermalProtectionTest.label>Reentry thermal protection test</DMSNF_Activity_ReentryThermalProtectionTest.label>
+  <DMSNF_Activity_ReentryThermalProtectionTest.description>A designated reentry test with the science payload actually passes through the atmosphere and is successfully recovered. First success: +180 data and a special record; A2 does not count for A5.</DMSNF_Activity_ReentryThermalProtectionTest.description>
+  <DMSNF_Activity_RendezvousDocking.label>Rendezvous &amp; docking</DMSNF_Activity_RendezvousDocking.label>
+  <DMSNF_Activity_RendezvousDocking.description>Two different on-orbit spacecraft rendezvous, hold and complete docking; counted once for both. First success: +120 data and a special record.</DMSNF_Activity_RendezvousDocking.description>
+  <DMSNF_Activity_ElectricPropulsionTest.label>Electric propulsion ground test</DMSNF_Activity_ElectricPropulsionTest.label>
+  <DMSNF_Activity_ElectricPropulsionTest.description>An electric propulsion ground test completes on the same test stand. First success: +180 data and a special record; an accident does not count.</DMSNF_Activity_ElectricPropulsionTest.description>
+  <DMSNF_Activity_RoutineSpaceOperation.label>Routine space operations</DMSNF_Activity_RoutineSpaceOperation.label>
+  <DMSNF_Activity_RoutineSpaceOperation.description>A real routine operation succeeds (e.g. a supply delivery); one delivery is counted once. First success: +20 data, no special record.</DMSNF_Activity_RoutineSpaceOperation.description>
+  <DMSNF_Activity_ShuttleFlight.label>Shuttle flight</DMSNF_Activity_ShuttleFlight.label>
+  <DMSNF_Activity_ShuttleFlight.description>A real shuttle mission completes a surface-to-orbit round trip; one-way trips and sounding flights do not count. First success: +30 data, no special record.</DMSNF_Activity_ShuttleFlight.description>
+</LanguageData>

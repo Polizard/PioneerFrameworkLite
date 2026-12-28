@@ -10,7 +10,7 @@
        · PF_Shipyard_Access     施工通道/附属平台：可走，占格强制归空间站。
        region*/workRange/workPerSecond 等都可在 XML 调；玩家在「船坞」窗口里可改施工范围。
        施工范围默认放在建筑右侧（regionGap 格之后），不覆盖建筑自身占格。
-       贴图沿用现有路径（LaunchPadS / CommsConsole / ShipSensorCluster / R7ReturnCarbin），本批不加新美术。
+       船坞平台及模块各用独立的俯视贴图。
        ════════════════════════════════════════════════════════════════════ -->
 
   <ThingDef>
@@ -21,8 +21,9 @@
     <thingClass>Building</thingClass>
     <selectable>true</selectable>
     <graphicData>
-      <texPath>Things/Building/SpaceLaunchTechnology/LaunchPadS</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/PrefabShipyard</texPath>
       <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
       <drawSize>(7,7)</drawSize>
     </graphicData>
     <altitudeLayer>FloorEmplacement</altitudeLayer>
@@ -75,13 +76,15 @@
     <thingClass>Building</thingClass>
     <selectable>true</selectable>
     <graphicData>
-      <texPath>Things/Building/Misc/CommsConsole</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/ShipyardCore</texPath>
       <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
       <drawSize>(3,3)</drawSize>
     </graphicData>
     <altitudeLayer>Building</altitudeLayer>
     <size>(3,3)</size>
     <passability>Impassable</passability>
+    <fillPercent>1</fillPercent>
     <rotatable>false</rotatable>
     <statBases>
       <MaxHitPoints>600</MaxHitPoints>
@@ -127,13 +130,15 @@
     <thingClass>Building</thingClass>
     <selectable>true</selectable>
     <graphicData>
-      <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/ShipyardArm</texPath>
       <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
       <drawSize>(2,2)</drawSize>
     </graphicData>
     <altitudeLayer>Building</altitudeLayer>
     <size>(2,2)</size>
     <passability>Impassable</passability>
+    <fillPercent>1</fillPercent>
     <rotatable>false</rotatable>
     <statBases>
       <MaxHitPoints>450</MaxHitPoints>
@@ -175,13 +180,15 @@
     <thingClass>Building</thingClass>
     <selectable>true</selectable>
     <graphicData>
-      <texPath>Things/Building/SpaceLaunchTechnology/R7ReturnCarbin</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/ShipyardAutomation</texPath>
       <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
       <drawSize>(2,2)</drawSize>
     </graphicData>
     <altitudeLayer>Building</altitudeLayer>
     <size>(2,2)</size>
     <passability>Impassable</passability>
+    <fillPercent>1</fillPercent>
     <rotatable>false</rotatable>
     <statBases>
       <MaxHitPoints>400</MaxHitPoints>
@@ -220,8 +227,9 @@
     <thingClass>Building</thingClass>
     <selectable>true</selectable>
     <graphicData>
-      <texPath>Things/Building/SpaceLaunchTechnology/LaunchPadS</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/ShipyardAccess</texPath>
       <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
       <drawSize>(3,3)</drawSize>
     </graphicData>
     <altitudeLayer>FloorEmplacement</altitudeLayer>

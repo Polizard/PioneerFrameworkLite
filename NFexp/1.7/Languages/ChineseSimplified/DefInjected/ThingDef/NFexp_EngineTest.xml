@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_EngineTestStand.label>露天式发动机试车台</DMSNF_EngineTestStand.label>
+  <DMSNF_EngineTestStand.description>在露天进行发动机试车。30 格内配一台试车测控控制台。</DMSNF_EngineTestStand.description>
+  <DMSNF_EngineTestConsole.label>试车测控控制台</DMSNF_EngineTestConsole.label>
+  <DMSNF_EngineTestConsole.description>研究员在此值守试车。需通电，可指定 30 格内的试车台。</DMSNF_EngineTestConsole.description>
+</LanguageData>

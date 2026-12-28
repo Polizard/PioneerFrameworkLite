@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <NF_DebugTab.label>NFexp 测试</NF_DebugTab.label>
+  <NF_DebugTab.description>NFexp 航天原型开发者菜单：00 环境与建场、10 研究与活动、20 试车、30 设计与施工、40 装载与加注、50 发射控制、60 飞行与观察、70 返航/对接/业务、80 结算与读档、90 报告与清理、DEV 检查。仅开发者模式显示；模拟账与正式账分离。</NF_DebugTab.description>
+</LanguageData>

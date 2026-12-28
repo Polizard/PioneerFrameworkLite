@@ -9,9 +9,10 @@
     <thingClass>PioneerFramework.GroundAssembly.Building_AssemblyPad</thingClass>
     <tickerType>Normal</tickerType>
     <graphicData>
-      <texPath>Things/Building/SpaceLaunchTechnology/LaunchPadS</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/SmallLaunchPad</texPath>
       <graphicClass>Graphic_Single</graphicClass>
-      <drawSize>(9,9)</drawSize>
+      <drawRotated>false</drawRotated>
+      <drawSize>(7,7)</drawSize>
       <damageData>
         <enabled>true</enabled>
         <rect>(0,0,7,7)</rect>

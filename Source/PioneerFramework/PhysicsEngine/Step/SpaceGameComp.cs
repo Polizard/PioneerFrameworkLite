@@ -687,6 +687,50 @@ namespace PioneerFramework
         /// <summary>Successful landing detaches orbital ownership without destroying source maps.</summary>
         public event Action<int>? GroupLanded;
 
+        /// <summary>
+        /// **通用安全接地事件**（2026-12-28）：以安全速度真实接地（Landed 解析档）时触发；
+        /// 与 <see cref="GroupLanded"/>（landedTask 收束/失联语义，消费者见 SensorManager/Constellation/HostLifecycle）
+        /// **完全独立**，不要混用。回调在 `LandGroup` 之后、主线程；单个订阅方异常不会中断物理步。
+        /// 单件无图探空/再入载具是主要消费者；多 part 默认仍走残骸（`GroupCrashed`）。
+        /// </summary>
+        public event Action<GroupLandingEvent>? GroupSafelyLanded;
+
+        /// <summary>
+        /// **通用坠毁事件**（2026-12-28）：接地超速 / 多 part 无图触地 / AI 有图触地等撞击销毁路径，
+        /// 在 `DestroyGroup` **之前**触发（回调里 group 仍在 groups 中）。与 `GroupDestroyed`（所有销毁）分开。
+        /// 不因订阅方异常中断物理步。
+        /// </summary>
+        public event Action<GroupLandingEvent>? GroupCrashed;
+
+        /// <summary>构造通用接地事件快照（只读；不改 group）。</summary>
+        private static GroupLandingEvent BuildGroupLandingEvent(SpaceEntityGroup group, double groundSpeed, double tick,
+            DVector3 positionBody, double latRad, double lonRad, GroupLandingOutcome outcome, string reason)
+            => new GroupLandingEvent
+            {
+                groupId = group.GroupId,
+                bodyId = group.CelestialBodyId,
+                groundSpeedMps = groundSpeed,
+                physicsTick = tick,
+                positionBody = positionBody,
+                latitudeRad = latRad,
+                longitudeRad = lonRad,
+                maxAltitudeMeters = group.flightMaxAltitudeMeters,
+                hasExitedAtmosphere = group.flightHasExitedAtmosphere,
+                outcome = outcome,
+                reason = reason ?? ""
+            };
+
+        /// <summary>逐个 handler 触发接地事件；异常只记日志，不影响物理步与其它订阅方。</summary>
+        private static void FireGroupLandingHandlers(Action<GroupLandingEvent>? handlers, GroupLandingEvent evt)
+        {
+            if (handlers == null || evt == null) return;
+            foreach (Delegate handler in handlers.GetInvocationList())
+            {
+                try { ((Action<GroupLandingEvent>)handler)(evt); }
+                catch (Exception e) { Log.Error("[PFL·接地事件] 订阅方处理异常（不影响物理步）：" + e); }
+            }
+        }
+
         internal void RemoveLandingGroupFromIndexes(SpaceEntityGroup group, Landing.LandingSuspensionData? startup = null)
         {
             Current.Game?.GetComponent<CombatGrid>()?.RemoveShip(group);
@@ -5558,12 +5602,34 @@ namespace PioneerFramework
             CompleteMovementStep(physicsTick, celestialMgr);
         }
 
+        /// <summary>
+        /// 更新通用飞行历史（主线程；每物理步一次）：最高高度与“是否曾达到物理大气顶”。
+        /// 只写本组字段；不参与积分/碰撞/时间基，不改变任何既有物理判据。
+        /// </summary>
+        private void UpdateFlightHistory(SpaceEntityGroup group, double physicsTick, CelestialBodyManager celestialMgr)
+        {
+            if (group == null || !group.IsActive) return;
+            if (group.CelestialBodyId < 0) return;
+            CelestialBodyInfo? body = celestialMgr?.GetBodyById(group.CelestialBodyId);
+            if (body == null || !(body.radius > 0.0)) return;
+            double alt = group.GetBodyPosition(physicsTick).v.magnitude - body.radius;
+            if (alt > group.flightMaxAltitudeMeters) group.flightMaxAltitudeMeters = alt;
+            if (!group.flightHasExitedAtmosphere && body.atmosphereThickness > 0.0 && alt >= body.atmosphereThickness)
+                group.flightHasExitedAtmosphere = true;
+        }
+
         private void CompleteMovementStep(double physicsTick, CelestialBodyManager celestialMgr)
         {
             long phApply = PerfProbe.PhaseClockStart();
             var groupsToCheck = groupsToCheckScratch;
             var movableGroups = movableGroupsScratch;
             if (PerfProbe.Enabled) PerfProbe.GroupsToCheckConsume(groupsToCheck.Count, movableGroups.Count);
+            // 2026-12-28：主线程更新通用飞行历史（最高高度 / 是否出过大气层），供安全接地事件与读档结果使用。
+            foreach (int historyGroupId in groupsToCheck)
+            {
+                if (!groups.TryGetValue(historyGroupId, out var historyGroup)) continue;
+                UpdateFlightHistory(historyGroup, physicsTick, celestialMgr);
+            }
             long apCollision = PerfProbe.ApplySubClockStart();   // apply 细分②：碰撞检查
             foreach (int groupId in groupsToCheck)
             {
@@ -7400,6 +7466,12 @@ namespace PioneerFramework
             {
                 int wreckBodyId = group.CelestialBodyId;
                 PhysicsLogMessage($"[Collision] Multi-part group {groupId} WRECKED on {bodyName} at ({spot}) — touchdown speed {impactSpeed:F1} m/s.");
+                group.lastLandingOutcome = GroupLandingOutcome.Crashed;
+                group.lastLandingGroundSpeedMps = impactSpeed;
+                group.lastLandingPhysicsTick = physicsTick;
+                group.lastLandingBodyId = wreckBodyId;
+                FireGroupLandingHandlers(GroupCrashed, BuildGroupLandingEvent(group, impactSpeed, physicsTick, relPos, latRad, lonRad,
+                    GroupLandingOutcome.Crashed, "multi-part-touchdown"));
                 DestroyGroup(groupId, $"多 part 船触地{bodyName}（{spot}），接地 {impactSpeed:F1} m/s");
                 SpawnWreck(mgr, wreckBodyId, relPos, physicsTick, groupId);
                 return;
@@ -7413,6 +7485,12 @@ namespace PioneerFramework
             {
                 int wreckBodyId = group.CelestialBodyId;
                 PhysicsLogMessage($"[Collision] AI mapped group {groupId} DESTROYED on {bodyName} at ({spot}) — touchdown speed {impactSpeed:F1} m/s.");
+                group.lastLandingOutcome = GroupLandingOutcome.Crashed;
+                group.lastLandingGroundSpeedMps = impactSpeed;
+                group.lastLandingPhysicsTick = physicsTick;
+                group.lastLandingBodyId = wreckBodyId;
+                FireGroupLandingHandlers(GroupCrashed, BuildGroupLandingEvent(group, impactSpeed, physicsTick, relPos, latRad, lonRad,
+                    GroupLandingOutcome.Crashed, "ai-mapped-touchdown"));
                 DestroyGroup(groupId, $"AI 有图组触地{bodyName}（{spot}），接地 {impactSpeed:F1} m/s");
                 SpawnWreck(mgr, wreckBodyId, relPos, physicsTick, groupId);
                 return;
@@ -7434,6 +7512,14 @@ namespace PioneerFramework
 
                 Messages.Message($"Group {groupId} 坠毁于{bodyName}（{spot}）：撞击速度 {impactSpeed:F1} m/s，超过安全限值 {SpaceConstants.MaxSafeLandingSpeedMps:F0} m/s。",
                     MessageTypeDefOf.ThreatBig);
+
+                // 2026-12-28：通用坠毁事件（在 DestroyGroup 之前；group 仍可查；不改变原有销毁语义）。
+                group.lastLandingOutcome = GroupLandingOutcome.Crashed;
+                group.lastLandingGroundSpeedMps = impactSpeed;
+                group.lastLandingPhysicsTick = physicsTick;
+                group.lastLandingBodyId = group.CelestialBodyId;
+                FireGroupLandingHandlers(GroupCrashed, BuildGroupLandingEvent(group, impactSpeed, physicsTick, relPos, latRad, lonRad,
+                    GroupLandingOutcome.Crashed, "impact-speed"));
 
                 // **坠毁 ⇒ 连地图一起销毁**（2026-10-07 用户裁定）—— 这件事现在**收口在 `DestroyGroup` 内部**，
                 // 本处只把原因传进去（2026-10-08 用户裁定："地图处置收口进 DestroyGroup"）。
@@ -7459,6 +7545,13 @@ namespace PioneerFramework
                 // （当时没有 Landed 解析档）。现口径：任何安全接地都进 Landed 档，`LandGroup` 不依赖 Map
                 // （无图探针同样适用）⇒ 不把销毁支并回来。
                 LandGroup(group, physicsTick);
+                // 2026-12-28：通用安全接地事件（在 LandGroup 之后；不改 GroupLanded 语义）。
+                group.lastLandingOutcome = GroupLandingOutcome.SafelyLanded;
+                group.lastLandingGroundSpeedMps = impactSpeed;
+                group.lastLandingPhysicsTick = physicsTick;
+                group.lastLandingBodyId = group.CelestialBodyId;
+                FireGroupLandingHandlers(GroupSafelyLanded, BuildGroupLandingEvent(group, impactSpeed, physicsTick, relPos, latRad, lonRad,
+                    GroupLandingOutcome.SafelyLanded, "safe-touchdown"));
                 return;
             }
         }

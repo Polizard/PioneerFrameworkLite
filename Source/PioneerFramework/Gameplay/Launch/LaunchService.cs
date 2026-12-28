@@ -97,6 +97,9 @@ namespace PioneerFramework.Launch
         /// false = 正式发射：执行完整发射条件校验。
         /// </param>
         public static SpaceEntity? LaunchFromGround(Map groundMap, IntVec3 center, RocketDesignSpec? spec, bool debug = false)
+            => LaunchFromGround(groundMap, center, spec, debug, null);
+
+        public static SpaceEntity? LaunchFromGround(Map groundMap, IntVec3 center, RocketDesignSpec? spec, bool debug, GroundLaunchLoad? actualLoad)
         {
             if (groundMap == null || spec == null)
                 return null;
@@ -195,10 +198,17 @@ namespace PioneerFramework.Launch
             // 不造舱盒（`includeCabin:false`）、不挂地图；零件沿 Y 从 0 起堆，
             // 几何/质量/组件全部来自目录件。
             // ⚠ `includeUnknownDefs: false`：只有真 `ShipPartDef` 才进船（既有 DMS/ThingDef 设计保持旧行为）。
-            entity.SetParts(DesignPartAssembler.BuildParts(spec, spec.mapWidth, spec.mapHeight,
+            var flightParts = DesignPartAssembler.BuildParts(spec, spec.mapWidth, spec.mapHeight,
                 out _, includeUnknownDefs: false, includeCabin: false,
                 // 级间空隙（2026-10-30 用户方案）：抛级瞬间两组不接触 ⇒ 无贴面求解尖峰、无磕碰
-                stageGapMeters: GroundAssembly.RocketDesignRules.StageGapMeters));
+                stageGapMeters: GroundAssembly.RocketDesignRules.StageGapMeters);
+            if (actualLoad != null && !actualLoad.TryApply(flightParts, out string loadError))
+            {
+                CleanupFailedLaunch(spaceGame, groupId, null, false);
+                Log.Warning("[PFL] " + loadError);
+                return null;
+            }
+            entity.SetParts(flightParts);
 
             // 2026-10-30（C2）：**把组原点重定到质心**。
             // 机头原点会让所有"船在哪"的消费者（高度/气动/落地判据/交会距离/相机/轨道读数）带一个

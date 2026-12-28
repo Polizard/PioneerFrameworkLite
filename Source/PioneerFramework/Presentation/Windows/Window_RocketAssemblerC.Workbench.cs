@@ -522,8 +522,14 @@ namespace PioneerFramework.GroundAssembly
             DrawLine(rect.x, rect.y - 3f, rect.xMax, rect.y - 3f, Line);
             Rect build = new(rect.xMax - 106f, rect.y + 3f, 106f, 31f);
             bool ready = failures == 0 && comp.CanEditDesign;
-            if (Btn(build, "开始建造", ready))
+            if (Btn(build, AcceptDesignLabel ?? "开始建造", ready))
             {
+                if (AcceptDesign != null)
+                {
+                    Close();
+                    AcceptDesign();
+                    return;
+                }
                 if (comp.StartBuild(out string reason)) ShowView();
                 else Messages.Message(reason, MessageTypeDefOf.RejectInput, false);
             }
@@ -531,7 +537,7 @@ namespace PioneerFramework.GroundAssembly
             else TooltipHandler.TipRegion(build, "查看未通过的建造检查");
 
             float x = build.x - 6f;
-            if (Prefs.DevMode && comp.CanEditDesign)
+            if (AcceptDesign == null && Prefs.DevMode && comp.CanEditDesign)
             {
                 Rect demo = new(x - 146f, build.y, 146f, build.height);
                 if (Btn(demo, "生成并完工 R-7")) RequestDevPreset();
@@ -548,7 +554,7 @@ namespace PioneerFramework.GroundAssembly
             }
             if (x > rect.x + 90f)
             {
-                string state = failures == 0 ? "设计中 · 可以开始建造" : $"设计中 · {failures} 项未通过";
+                string state = failures == 0 ? (AcceptDesign == null ? "设计中 · 可以开始建造" : "✓") : $"设计中 · {failures} 项未通过";
                 WorkbenchSingleLine(new Rect(rect.x + 2f, build.y, x - rect.x - 2f, build.height), state,
                     GameFont.Small, failures == 0 ? WorkbenchGood : Dim);
             }

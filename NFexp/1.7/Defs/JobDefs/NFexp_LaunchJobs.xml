@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <JobDef>
+    <defName>DMSNF_LaunchControl</defName>
+    <driverClass>NFexp.Launch.JobDriver_LaunchControl</driverClass>
+    <reportString>正在值守发射。</reportString>
+    <allowOpportunisticPrefix>false</allowOpportunisticPrefix>
+  </JobDef>
+</Defs>
