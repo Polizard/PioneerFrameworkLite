@@ -2,6 +2,9 @@
 description: 【NOSTEPANYMORE】后端锁——物理步/时间基/状态提交未经授权不得修改，命中即停机并询问用户
 alwaysApply: true
 ---
+
+> [English Translation](#english-translation)
+
 // ⛔【NOSTEPANYMORE】后端 = 物理步 / 时间基 / 状态提交所在的代码：
 //   Source/PioneerFramework/{Base,Components,Combat,Launch,GroundAssembly,Landing}/**
 //   + Celestial/Adapters/Physics/** + 1.7/Assemblies/**
@@ -13,3 +16,21 @@ alwaysApply: true
 // 禁止：先改再报告、"只改一行"、--no-verify、改检查脚本、自己写授权文件、把后端改动藏进重命名。
 // 拿不准算不算后端 ⇒ 按后端处理，停下问。
 // 规则全文：BACKEND-LOCK.md（仓库根）。
+
+---
+
+## English Translation
+
+```text
+// ⛔【NOSTEPANYMORE】Backend = code where physics step / timebase / state commit reside:
+//   Source/PioneerFramework/{Base,Components,Combat,Launch,GroundAssembly,Landing}/**
+//   + Celestial/Adapters/Physics/** + 1.7/Assemblies/**
+//
+// If you need to touch the backend ⇒ immediately stop all write operations, output 【NOSTEPANYMORE】, and paste:
+//   "I am about to modify backend file <path>. This requires backend owner authorization. Please confirm whether you want me to change it."
+// Then wait for the user's answer. If no reply, do nothing.
+//
+// Forbidden: edit first and report later, "just one line", --no-verify, editing check scripts, writing authorization files yourself, hiding backend changes inside renames.
+// Unsure whether it counts as backend ⇒ treat as backend, stop and ask.
+// Full rules: BACKEND-LOCK.md (repository root).
+```

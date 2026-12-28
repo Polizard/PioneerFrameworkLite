@@ -1,6 +1,8 @@
+> [English Translation](#english-translation)
+
 # 方格连通性实验室（TopologyLab）
 
-> **要给别人看这份算法，请读 [`算法与推演.md`](算法与推演.md)**（独立可读：问题 → 推演 → 设计 → 实测 → 边界）。
+> **要给别人看这份算法，请读 [`Algorithms-and-Derivations.md`](Algorithms-and-Derivations.md)**（独立可读：问题 → 推演 → 设计 → 实测 → 边界）。
 > 本文是"怎么跑 + 设计要点 + 踩坑记录"。
 
 脱离游戏的独立小程序：验证"在方格地图上拿掉/放上一格之后，图形断没断、断成几块"的
@@ -79,3 +81,80 @@ dotnet run --project Source/TopologyLab -c Release                 # 完整（�
 - 恒等式与分区在全部随机对拍里成立 ⇒ **"绕数 + 双图并查集"这条路是可行的**；
   按 §15 的文献，删除方向的 O(1) 摊还是可达的（Łącki–Sankowski STACS 2015），
   完全动态的 O(1) 不可能（Pătraşcu–Demaine 2004，平面图同样成立）。
+
+---
+
+## English Translation
+
+# Grid Connectivity Lab (TopologyLab)
+
+> **To share this algorithm with others, read [`Algorithms-and-Derivations.md`](Algorithms-and-Derivations.md)** (standalone readable: problem → derivation → design → benchmarks → boundaries).
+> This document covers "how to run + key design points + pitfalls encountered".
+
+A standalone utility outside the game that verifies the incremental algorithm for "after removing/adding a cell on a grid map, did the shape split and into how many pieces", comparing four approaches on the same workload.
+
+Corresponding research note: `Source/PioneerFramework/DesignNotes/奥德赛飞船系统研究-20260924.md` (§14 review / §15 literature / §16 conclusions from this lab).
+**Excluded from mod compilation**: the mod compiles only `Source/PioneerFramework`'s own csproj.
+
+## How to Run
+
+```
+dotnet run --project Source/TopologyLab -c Release                 # full (approx. 1~3 min)
+... append quick            # fewer iterations for a quick look
+... append batchmax 5       # cap max batch size for batch-equivalence tests
+... append bench            # run performance benchmarks only
+... append dumpbox          # run 5x5 box diagnostics only (prints background ownership)
+```
+
+Exit code: returns `1` on any failed criterion, suitable for CI.
+
+## Algorithm Under Test
+
+Determining "did it split?" in O(1) relies on three facts:
+
+1. **Winding number = components − holes** (discrete planar-graph Euler formula on a grid): `χ = w/4 = c − h`
+   ⇒ maintaining `w` and `h` yields `c` in O(1).
+2. **`w` is locally computable**: each grid vertex inspects its 4 surrounding cells: exactly 1 filled = convex corner `+1`, exactly 3 = concave corner `−1`, 2 diagonal = `±2` (sign set by connectivity pairing). Removing a cell changes only its 4 corners.
+3. **Foreground and background must use complementary pairing**: `(4-neighbor foreground, 8-neighbor background)` or vice versa; mixing breaks the Jordan curve theorem.
+
+This gives the asymmetric solution (matching the literature):
+
+| Operation | Cheap Side | O(1) Derived Quantity | Side Requiring Repair |
+| --- | --- | --- | --- |
+| Remove a cell | Background only **merges** (union-find gives exact `Δh` in O(α)) | `Δc = Δw/4 + Δh` | Foreground (only when `Δc > 0`) |
+| Add a cell | Foreground only **merges** (union-find gives exact `Δc` in O(α)) | `Δh = Δc − Δw/4` | Background (deferrable/batched to end of batch) |
+
+## Four Variants (Compared on the Same Workload)
+
+| Variant | Description |
+| --- | --- |
+| Full recompute | Brute-force baseline and **correctness oracle** |
+| Dirty flag + local BFS | Same workload with **O(1) detection turned off** (`AlwaysRepair = true`) ⇒ floods every time |
+| Incremental (with detection) | The algorithm above; repairs only when the count actually changes |
+| Batched | Runs **one** repair pass per batch of multiple cells (instead of one per cell) |
+
+## Verification Criteria (Checked Every Step, Not Sampled)
+
+- Counts: `c` and `h` match brute-force full recompute
+- Identity: `w % 4 == 0` and `w/4 == c − h`
+- **Partition**: same root ⇔ same brute-force component (checked separately for foreground and background)
+- Batch ≡ single-cell: final state matches identically
+- Edge cases: empty / full / 1×1 / diagonal touch (two pairings give different answers) / hollow box / broken & patched corner / severed & reconnected bar / thin-ring break / island inside a hole
+- Internal reconciliation: hole count after `CompactAll` rebuild must equal the maintained value (throws on mismatch)
+
+## Pitfalls Encountered (Kept as Lessons)
+
+1. **Mixing two coordinate systems**: inner coordinates `(x,y)` vs padded index `i=(y+1)*Size+(x+1)`.
+   In `Add`, background neighbors were computed in inner coordinates but used as padded indices ⇒ repair seeded shifted cells with incomplete coverage ⇒ wrong partition. **Root cause was found via a one-off post-step brute-force diff printout, not deduction.**
+2. **Using `List<int>` as a fixed-length array** (`list[k++] = v`): throws when `Count` is 0; worse, stale `Count` from a prior step made it "sometimes not throw", failing silently.
+3. **Union-find does not support node deletion**: cells are repeatedly removed and re-added. Letting a removed cell stay as a root caused re-adding it to merge its old children into someone else's component ⇒ erroneous merge.
+   **Fix: allocate a brand-new node on every "add cell", never reusing old ones**, reclaiming the node pool via `CompactAll`.
+4. **Batch-remove repair gate cannot inspect net delta**: a batch may both remove an isolated cell (`Δc = −1`) and sever a chain (`Δc = +1`), netting to 0 even though a split occurred ⇒ must gate repair on the **sum of positive parts**.
+5. **Buggy assertion**: once asserted "removing a cell cannot decrease component count"—false, removing an isolated cell reduces `c` by 1 (valid range `[−1, +3]`).
+6. **Cycle in `Find` causes an infinite loop**, harder to diagnose than an exception ⇒ added `GuardFind` cycle detection.
+
+## Conclusions (See Run Output for Numbers)
+
+- Single-cell add/remove: incremental vs "detection off" run the **same workload**, so the gap is precisely the floods saved by O(1) detection; worst case (severing a thin ring between two large halves) is measured separately.
+- Batch: N cells take a single repair pass vs N per-cell passes.
+- Identity and partition held across all random differential checks ⇒ **"winding number + dual union-find" is viable**; per the §15 literature, decremental O(1) amortized is achievable (Łącki–Sankowski STACS 2015), while fully dynamic O(1) is impossible (Pătraşcu–Demaine 2004, which holds for planar graphs as well).

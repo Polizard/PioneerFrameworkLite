@@ -380,7 +380,7 @@ def main():
         found = None
         for cs_path in sorted(src_root.rglob("*.cs")):
             parts = cs_path.parts
-            if "已弃置" in parts or "bin" in parts or "obj" in parts:
+            if "Deprecated" in parts or "已弃置" in parts or "bin" in parts or "obj" in parts:
                 continue
             text = cs_path.read_text(encoding="utf-8", errors="replace")
             if not _class_re(type_name).search(text):

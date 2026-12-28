@@ -1,3 +1,5 @@
+> [English Translation](#english-translation)
+
 # 行星参数作者契约
 
 适用 RimWorld 1.7，框架外层存档 v4（v1/v2/v3 旧档明确拒绝，不迁移，需要新世界）。入口见 [API](README.md)、[六类模板与测试面板](PlanetKinds.md)。本页对应实际组件消费者；category/tags/bodyType 是开放元数据，能力来自显式组件。省略 atmosphere、environment、surface、biomes、maps 不会补出类地环境、地图或伤害。视觉球体可以存在于无 surface 能力的巨行星。
@@ -174,3 +176,184 @@ var composed = CelestialBodyTemplate.Create(template.DefinitionId, template.Labe
 - [ ] 面板文字/滚动/关闭重开、pending继续、GUI状态；检查不生成层/地图。
 - [ ] 保存重载与XML修改后旧实例不变；移除/缓存重开不影响其他实例。
 - [ ] GPU外观/资源释放、完整地图生成、实际设备感受及有/无Odyssey整程。扩展性能矩阵与新benchmark本轮未做。
+
+---
+
+## English Translation
+
+# Planet Parameter Authoring Contract
+
+Applies to RimWorld 1.7 and framework outer save format v4 (old v1/v2/v3 saves are explicitly rejected without migration and require a new world). Entry points: [API](README.md), [Six Templates and Test Panel](PlanetKinds.md). This page maps to the actual component consumers; `category`/`tags`/`bodyType` are open metadata, and capabilities come from explicit components. Omitting `atmosphere`, `environment`, `surface`, `biomes`, or `maps` does not synthesize Earth-like environments, maps, or hazards. Visual spheres can exist on giant planets that lack `surface` capability.
+
+## Resolution, Ranges, and Overrides
+
+`CelestialDoubleParameterXml` takes a fixed value `<value>123</value>` or a range `<min>100</min><max>200</max>`; the two are mutually exclusive, endpoints must be finite, and `min <= max`. Integer specs additionally require `Int32` integer endpoints. Resolution reuses the original seed `(worldSeed, generationPath, compKey, parameterKey)` and sampler, remaining stable for identical inputs; each instance resolves only once. The instance persists the resolved value, raw config bytes, and version. Editing XML does not resample old instances. Raw sampling intervals are resolution metadata only and are not written to saves; the inspector window distinguishes current Def references from resolved instance values.
+
+Native numeric spec fields take `value`/`min`/`max` directly. Other newly added numbers are provided through the owning object's `parameters` list, where list keys are relative to that object. Creation-request `ParameterOverrides` use the full paths in the table below, with `CompKey` selecting the component (e.g., `motion`, `environment`, `biomes`, `maps`, `clouds`). Parameter overrides do not modify strings, booleans, enums, references, or lists. Complete effective ranges are validated after overrides; any invalid endpoint, full-range relational conflict, unknown/duplicate key, or unconsumed override is rejected.
+
+```xml
+<li Class="PioneerFramework.Celestial.CompProperties_ExternalPhysicsBinding">
+  <key>motion</key><providerId>PFL.ExistingEphemeris</providerId>
+  <meanDensityKilogramsPerCubicMeter><min>4000</min><max>6000</max></meanDensityKilogramsPerCubicMeter>
+  <motion>
+    <orbitRadiusMeters>120000000</orbitRadiusMeters><orbitPeriodSeconds>58400</orbitPeriodSeconds>
+    <frameOriginReference>frameOrigin</frameOriginReference>
+    <rotation><periodSeconds>60000</periodSeconds></rotation>
+    <parameters><li><key>rotation.phaseRadians</key><value><min>0</min><max>6.28</max></value></li></parameters>
+  </motion>
+</li>
+```
+
+Parameterless `CelestialMotionXml.Compile()` is preserved; the new `Compile(CelestialGenerationContext? context)` resolves within the owning physics component scope and emits the same `existing.circular.v2` provider payload. Fixed v2 fields preserve their existing results; v1 does not go through the new resolver. The parameter list lives at `motion.parameters`, rotation numbers use `rotation.FIELD` keys, and override paths use `motion.rotation.FIELD`.
+
+```csharp
+new CelestialParameterOverride("motion", "motion.rotation.phaseRadians", Value: .7);
+new CelestialParameterOverride("biomes", "terrain.oceanCoverage", Min: .45, Max: .7);
+new CelestialParameterOverride("maps", "diversity.weather.Clear.weight", Value: 3);
+```
+
+Replace inherited XML lists completely using `Inherit="False"`, for example `<weather Inherit="False"><li><def>Clear</def><weight>3</weight></li><li><def>Rain</def><weight>1</weight></li></weather>`. System-entry `compOverrides` and `CelestialBodyTemplate.WithOverrides` perform full typed replacement by stable component key; unknown keys are still rejected and lists are not merged by content. To change whether an optional module exists, construct the composition explicitly:
+
+```csharp
+var air = new CompProperties_Atmosphere {
+    key = "air", pressurePascals = new() { value = 600 },
+    temperatureKelvin = new() { value = 230 }, topAltitude = new() { value = 100000 },
+    composition = new() { new() { gas = "Nitrogen", moleFraction = 1 } } };
+var composed = CelestialBodyTemplate.Create(template.DefinitionId, template.Label,
+    template.Category, template.Tags,
+    template.Components.Where(c => c.Descriptor.Key != "air").Append(air.ToDefinition()));
+```
+
+Callers must still keep biome and environment vacuum declarations in sync. Adding a physical atmosphere alone does not change a native vacuum biome; adding clouds alone does not grant atmosphere capability. Creation, surface requests, and map requests remain separate explicit steps.
+
+## Inputs and Derived Physical Quantities
+
+`Fixed/Range` denotes a native numeric spec; `Parameter` denotes support for both `parameters` and `ParameterOverrides`. In the table, `shape.`/`air.` indicate component keys; for direct specs, `ParameterKey` is the bare field name (such as `radiusMeters`, `gravitationalParameter`, `pressurePascals`). In readable motion, `motion.` is part of `ParameterKey` itself, and its `CompKey` is usually also `motion`. All numbers must be finite.
+
+| Field/Path | Default, Unit, and Valid Domain | Role and Actual Consumer | Config Version |
+| --- | --- | --- | --- |
+| `shape.radiusMeters`, Fixed/Range | 5e6 m, `>0` | Physical sphere radius, spherical coordinates, native layer header; native display radius is independent | shape v1 |
+| `motion.gravitationalParameter`, Fixed/Range | omitted = null, m³/s², `≥0`, preserves legacy contract | Physics binding / orbit and gravity | binding v1 |
+| `motion.meanDensityKilogramsPerCubicMeter`, Fixed/Range | omitted; kg/m³, `>0`; mutually exclusive with direct GM | Computes GM from the same geometry radius; GM across all extreme combinations of radius/density ranges must be finite and `>0` | binding v1 |
+| Derived GM, gravity, escape velocity | `G=6.67430e-11`; `GM=G·4πr³ρ/3`; `g=GM/r²`; `v=√(2GM/r)` | Physics, pressure atmosphere, optional gravity stats; inspector displays derived values; unknown GM displays as unknown | no separate config version |
+| `motion.orbitRadiusMeters` / `orbitPeriodSeconds`, Parameter | 0 m / 0 s; `≥0`, any positive radius requires entire period range `>0` | Existing circular orbit initialization; override `ParameterKey` is `motion.orbitRadiusMeters` / `motion.orbitPeriodSeconds` | initialization v2 |
+| `motion.orbitPhaseRadians`, Parameter | 0 rad, finite | Same provider's orbital phase | initialization v2 |
+| `motion.orbitNormalX/Y/Z`, Parameter | `(0,1,0)`; entire Cartesian box must exclude zero vector and have finite max squared norm | Normalized orbital plane axis | initialization v2 |
+| `motion.bodyType` / `frameOriginReference` | `Unclassified` / empty string, typed string | Open metadata / explicit initialization reference key | initialization v2 |
+| `motion.rotation.axisX/Y/Z`, Parameter | `(0,1,0)`, same full-box rules as orbit axis | Authoritative north axis | initialization v2 |
+| `motion.rotation.periodSeconds`, Parameter | omitted; free rotation must be `>0` s | Authoritative rotation for existing provider; physics seconds keep the existing 1-second-per-physics-tick convention | initialization v2 |
+| `motion.rotation.phaseRadians`, Parameter | 0 rad, finite | Prime meridian phase | initialization v2 |
+| `motion.rotation.retrograde` / `synchronousTargetReference` | `false` / empty string, typed bool/string | Prograde/retrograde or tidal lock target; synchronous mode forbids period field/param/override and `retrograde`. Target must exist in creation reference dictionary, cannot coincide with the body, and cannot be collinear with the north axis | initialization v2 |
+| `air.rho0` / `scaleHeight` / `topAltitude`, Fixed/Range | omitted 0 / omitted 0 / 0; kg/m³ / m / m, `≥0` | Legacy exponential drag profile; unknown composition, preserves original mode contract | air v1 |
+| `air.pressurePascals` / `temperatureKelvin` / `topAltitude`, Fixed/Range | no default pressure/T; Pa `≥0`, K `>0`, top m `>0` | Explicit pressure mode; requires `geometry` + `physics.binding` and positive finite gravity; density/scale height across all full effective interval corners must be finite with `H>0` | air v2 |
+| `air.composition/li.gas` / `moleFraction` | typed registered string / fixed `[0,1]`, unique gas; sum error `≤1e-12` | Freezes molar mass, `ρ=PM/RT`, `H=RT/Mg`, exponential pressure/O2/CO2; no auto-normalization. Pressure mode forbids `rho0`/`scaleHeight` | air v2 |
+
+Built-in gases: `Nitrogen`, `Oxygen`, `CarbonDioxide`, `Argon`, `Hydrogen`, `Helium`, `Methane`, `WaterVapor`. Extensions call `CelestialAtmosphereGasRegistry.Global.Register(stableId, molarMassKilogramsPerMole)` before resolving new instances; duplicate/invalid IDs and non-positive or non-finite masses are rejected. Old instances restore from frozen molar masses without depending on the current registry. Altitudes `<0` clamp to sea level, and altitudes `≥top` yield zero pressure/density; without an atmosphere or with only a v1 density atmosphere, composition remains unknown.
+
+## Environment, Exposure, and Indoor Protection
+
+`CelestialEnvironmentProfileDef` retains its original fields `dayLengthTicks=60000`, `primaryLightReference="primaryLight"`, and `vacuumBiomes=[]`; `dayLength` must be representable as a positive finite float. Adding `climate` or `exposure` explicitly enables environment config v2; omitting both preserves v1 bytes and the vanilla calendar. The numbers below are overridden via `climate.FIELD` / `exposure.FIELD` parameter paths; curves, modes, and booleans remain typed.
+
+**Rotation period has a single priority chain** (2026-11-03 P2 data-source unification; 2026-11-07 B-2 completed environment sampling): **physics motion's `rotation.periodSeconds` (authoritative) → environment's `dayLengthTicks` (compatibility fallback with no physics binding) → 0**. The physics instance table, visual descriptor cache, view projection, **and environment sampling** (`CompExistingEnvironment.DayLength` reading the authoritative day length resolved by the physics binding via optional capability `ICelestialDayLengthSource`) share this single priority; if physics binding resolution fails or an external provider is used, it falls back to `environment.dayLengthTicks`. When a template declares both, keeping them **equal is recommended** (content-consistency tests only lock template XML); at runtime `motion` wins, and `environment.dayLengthTicks` applies only when no physics binding exists. Procedural generation may rewrite spin by rule, so generated instances do not need to match the template's environment value; edit `motion` to change rotation period rather than treating `environment` as a second source of truth.
+
+| `climate` Field | Default; Supported Domain / Unit | Consumer |
+| --- | --- | --- |
+| `mode` | `Authored`; `Authored` / `CommittedIllumination` | Temperature mode selector. With a physics binding, explicit climate obtains illumination from the same committed snapshot in both modes; in `Authored`, diurnal phase is driven by the actual hour angle of the physical sun when a physics binding is present (`0` = local solar noon), and falls back to the display-tick calendar phase when no physics binding exists (2026-11-07 P1-1). Load-time diagnostics flag fields ignored by the current mode (`AuthoredIgnoresIlluminationTemperature` / `CommittedIlluminationIgnoresDiurnalAmplitude`) as logs only, without rejecting load |
+| `meanTemperatureCelsius` | 15; `[-273.15,10000]` °C | Native current surface/seasonal temperature |
+| `latitudeCurve/li.latitudeDegrees` / `offsetCelsius` | `(0,0),(90,-40)`; strictly increasing `[0,90]` abs latitude, offset `[-10000,10000]` °C; at least 2 points | Latitude interpolation with endpoint clamping |
+| `lapseCelsiusPerMeter` | .0065; `[-1,1]` °C/m | Altitude offset |
+| `diurnalAmplitudeCelsius` / `seasonalAmplitudeCelsius` | 0 / 0; `[0,10000]` °C | Diurnal/seasonal cycles with bounded analytic thermal response |
+| `yearLengthTicks` | 3600000; `[1e-6,1e20]` | `Authored` uses display ticks; `CommittedIllumination` uses committed physics seconds per the existing cycle convention |
+| `thermalResponseSeconds` | 0; `[0,1e12]` s | Bounded analytic phase response; zero response uses harmonics directly, high frequencies use a stable reciprocal expression |
+| `illuminationTemperatureCelsius` | 50; `[0,10000]` °C | Committed directional-light heating |
+| `lightMultiplier` | 1; `[0,1e12]` | Light intensity/heating; native light output clamps to `[0,1]` |
+| `windSpeed` | 1; `[0,1e6]` native intensity | Wind exists only with an active atmosphere; feeds native `WindManager` baseline while preserving weather/condition/wind-source modifiers |
+| `rainfallMillimeters` / `humidity` | 1000 / .5; `[0,1e6/1.5]` mm / `[0,1]` | Surface rainfall/humidity are uniquely derived by `CelestialPlanetTerrain.SurfaceMoisture` (see below); terrain moisture multiplies by `(.5+moisture)`, and native rainfall writes remain finite |
+
+All numeric inputs to `SampleSurface(new CelestialSurfaceEnvironmentQuery(displayTicks, longitudeDegrees, latitudeDegrees, altitudeMeters, biomeId))` must be finite, with latitude in `[-90,90]`; instances with exposure enabled alone (without climate/atmosphere) check these same constraints. The native bridge queries by the actual layer header's `instanceId`, and querying never creates surfaces or maps. Nullable pressure/O2/temperature/gravity in the result denote unknown and must not be filled with Earth-like defaults. Coordinates, biome, display time, and committed physics time should be recorded alongside the sample.
+
+**Two `SunGlow` semantics** (recorded 2026-11-07; cross-version equivalence not guaranteed): the v1 compatibility path retains the original `PF_SunMath` saturated curve `clamp01(InverseLerp(0, 0.7, dot))`; the v2 physics path outputs the linear value `max(0, SunUp) · intensity · lightMultiplier`. At the same solar elevation the two differ (e.g., 30°: ~0.714 vs 0.5), so v2 celestial bodies generally have lower daytime brightness and solar power output than v1 bodies.
+
+Generated tiles and runtime `SampleSurface` share the single rainfall/humidity formula `CelestialPlanetTerrain.SurfaceMoisture(terrain, fallbackRainfallMillimeters, fallbackSwampiness, moisture)`: `rain = (terrain.Climate?.RainfallMillimeters ?? fallbackRainfallMillimeters) * (.5+moisture)`, `humidity = Clamp((terrain.Climate?.Humidity ?? fallbackSwampiness) * (.5+moisture), 0, 1)`. Fallbacks come from the biomes profile's `rainfall` / `swampiness`; the same moisture field still applies when `terrain` omits an explicit `climate`. All three arguments must be finite and within their respective domains.
+
+| `exposure` Field | Default; Supported Domain | Consumer |
+| --- | --- | --- |
+| `minimumOxygenPascals` | 16000; `(0,1e12]` Pa | Hypoxia threshold |
+| `minimumPressurePascals` / `maximumPressurePascals` | 20000 / 300000; `[0,1e12]` / `(0,1e12]` Pa; entire low-threshold range strictly below high-threshold range | Independent low/high pressure doses |
+| `hypoxiaPerDay` / `pressurePerDay` | 2 / 2; `[0,1e12]` severity / 60000 game ticks | Native hypoxia/pressure hediffs |
+| `toxicityPerDay` / `radiationPerDay` | 0 / 0; `[0,1e12]` severity / 60000 game ticks | `ToxicBuildup` / radiation hediffs; CO2 increment = `max(0, CO2 partial pressure / carbonDioxideThresholdPascals - 1) * toxicityPerDay` (additive with toxicity rate, uncapped; at Greenhouse 9.2 MPa × 0.965 this is ~8878× toxic gas toxicity, by design for extreme environments) |
+| `carbonDioxideThresholdPascals` | 1000; `(0,1e12]` Pa | CO2 toxicity ratio threshold |
+| `gravityStats` | `false`; bool, requires physics binding when enabled | `MoveSpeed`/`CarryingCapacity`, each bounded and applied once |
+
+Biological/mechanoid branches, oxygen supply, low pressure, high pressure, toxicity, and radiation resistances are independent. Native `StatWorker` aggregates apparel/genes; `VacuumResistance` does not grant high-pressure, toxicity, or radiation resistance. True Odyssey vacuum hypoxia/low-pressure damage and immunity belong to the native system, and the supplemental model does not double-apply them. Without Odyssey, the supplemental model handles them. Room temperature, thermal devices, and indoor vacuum remain managed by native systems. Host read entry points (temperature, seasonal temperature, light, wind, safe destination, gravity stats, indoor checks) fail open on sampling errors by returning "no sample" so vanilla logic continues, logging the first failure reason via `Log.ErrorOnce` without spamming every frame (2026-11-07 P1-2).
+
+The existing `PF_AtmosphereRegulator` uses native power/flick/breakdown and asymptotically drives oxygen/pressure toward 21200/101325 Pa; a roof alone does not provide safe air. Native room membership remaps by cell volume during splits/merges; open rooms exchange in 2 seconds, unpowered sealed rooms in 120 seconds. Filtration uses a bounded game approximation: removing `ToxinConditioningPerSecond` units of `toxicityPerDay` per second, clamped at exact 0, with rate scaled by device count and room size. Sufficiently powered sealed filtration can reach strictly safe levels; insufficient capacity, power loss, or breaches become dangerous again. There is no numerical epsilon, relaxed safety threshold, or extra indoor state. Radiation is not filtered by regulators. Native safe-destination and alert checks reuse the same `IsDangerous`; intervals claim before applying damage so retries do not duplicate doses.
+
+**Persistence boundary for room state** (2026-11-07 C-1): only **enclosed groups** enter room state and save files; open groups touching the map edge, unroofed, or behind open doors are neither persisted nor stepped chemically—their air is already treated as outdoor samples, and newly enclosed rooms inherit from outdoors on the next tick, semantically equivalent while keeping tens of thousands of cells out of saves. Host queries (alerts/safe destinations) recompute connected groups live, and only the pawn loop within a single 60-tick settlement reuses the same-tick cache, so unroofing, opening doors, or merging within a tick never reads stale enclosed groupings. Settlement exceptions no longer escape into host ticks: a top-level catch disables environment settlement for that map via `Log.ErrorOnce` (without locking saves; `RoomEnvironmentUpdateFailed` still follows the existing `Block` contract inside the damage loop). If a saved `LastGameTick` is ahead of the current tick (debug rollback/tick edit), it clamps to current and logs `Log.WarningOnce` once, rather than permanently pausing space or blocking saves.
+
+## Terrain, Maps, Candidates, and Appearance
+
+`CelestialBiomeProfileDef.mode=Parameterized` requires an explicit `terrain` and one unconditional fallback; the component sets `useEnvironmentClimate=true` to bind to the same frozen environment climate. The sole latitude-band mechanism is `Parameterized`'s `minimum/maximumAbsoluteLatitude` rules paired with explicit per-rule `hilliness` (see table below); the `LatitudeBands` generation mode has been removed. `Parameterized` has only the single `worldGenSteps` channel for native steps: `Terrain` is forbidden there (native terrain re-selects biomes and overwrites parameterized results), and `Rivers`/`Lakes` steps must match `terrain.allowRivers`/`allowLakes` (error codes `ParameterizedNativeTerrainForbidden` / `RiverStepMismatch` / `LakeStepMismatch`). `terrain` enables biomes v2, legacy `diversity` uses maps v2, and explicit `localRecipe` uses maps v3; surface config stays v1, and environment/air/visual component state schemas all remain at version 1.
+
+**Vacuum declarations must match the Parameterized generation set** (2026-11-03 P4 cross-component check): the set of biomes that Parameterized terrain can generate (`terrain.biomeRules/li/biome` plus non-empty `terrain.oceanBiome`) must match the `environment.vacuumBiomes` declaration on the same celestial body—generated biomes with `BiomeDef.inVacuum=true` must be declared, and generated biomes with `inVacuum=false` must not be declared; otherwise `CelestialBodyDef.ToTemplate()` rejects after all per-component `ConfigErrors()` pass, reporting error code `VacuumContractMismatch` (`CompKey` points to the biomes/environment component to fix; `Detail` is `defName inVacuum=...`). The declared set may include biomes that are never generated (for sharing an environment profile across bodies); only the "generated ⇒ declared" direction is checked. `VanillaSurface` (omitting `terrain`) skips this cross-check. Because it requires native `BiomeDef`, the check lives in the XML Def layer (`CelestialBodyContentValidation`) rather than the pure API config validator.
+
+| Field Group | Default, Domain, Override Path | Actual Consumer |
+| --- | --- | --- |
+| `terrain.continentScale` | 2, `[.01,64]` | Spherical continuous directional field |
+| `terrain.elevationAmplitudeMeters` / `elevationOffsetMeters` | 3000 / 0, `[0,100000]` / `[-100000,100000]` m | Native tile physical elevation and terrain |
+| `terrain.roughness` / `mountainWeight` | .35 / .5, `[0,1]` | Relief / native hilliness |
+| `terrain.fieldKind` | omitted = `Waves`; optional `Waves` / `Rock` | Field kind. `Waves` = existing 6-channel sinusoidal field (legacy semantics, byte-identical); `Rock` = rocky landforms (craters, ridges, dry channels, **drainage networks**) driven solely by the existing knobs above with **no new parameters**. `Rock` precomputes one deterministic cached 4096-point watershed map per body and carves channels/basins by nearest grid point; changing `Rock` numerical semantics requires `AlgorithmVersion` +1. Instances freeze `kind` into config; legacy payloads missing the field read back as `Waves` |
+| `terrain.seaLevelMeters` or `oceanCoverage` | both omitted; `[-200000,200000]` m or `[0,1]`; mutually exclusive | Sea level or stable elevation-rank ocean selection; coverage rounds by tile count |
+| `terrain.allowRivers` / `allowLakes` / `oceanBiome` | `false` / `false` / `Ocean`, typed | Enabling water steps requires native `Ocean`; `allowRivers`/`allowLakes` must match `Rivers`/`Lakes` steps in `worldGenSteps`; rivers also require the entire temperature/elevation interval to sit inside `[-100,100]` °C rather than checking only the sampled value |
+| `terrain.biomeRules/li.minimumMoisture` / `maximumMoisture` | optional, `0..1`; omitted/null = unconstrained (omitted from frozen JSON) | Selects biomes by terrain moisture (`Rock` field uses this to identify dry riverbeds/lake basins instead of painting entire lowlands as channels) |
+| `terrain.biomeRules/li.key` / `biome` / `priority` / `fallback` / `weight` / `hilliness` | required stable key / native `BiomeDef`, 0 / false / 1; weight `(0,1e6]`; `hilliness=Undefined` (default, null) or `Flat..Impassable` (1..5) | Weighted choice among same-priority eligible biomes; one fallback; explicit `hilliness` overrides elevation/roughness derivation (oceans remain `Flat`); weight and the conditions below use `terrain.biomeRules.KEY.FIELD` |
+| `minimum`/`maximumTemperatureCelsius` | -273.15 / 10000, `[-273.15,10000]` °C | Inclusive filter |
+| `minimum`/`maximumRainfallMillimeters` | 0 / 1e6, `[0,1e6]` mm | Same |
+| `minimum`/`maximumElevationMeters` | -200000 / 200000, `[-200000,200000]` m | Same |
+| `minimum`/`maximumAbsoluteLatitude` | 0 / 90, `[0,90]` degrees | Same |
+| `minimum`/`maximumRoughness` | 0 / 1, `[0,1]` | Same; full min/max intervals must remain ordered; fallback conditions must be completely unconstrained |
+| `terrain.landmarks/li.mutator` / `weight` | typed existing `TileMutatorDef`+worker / 1, `(0,1e6]`; `terrain.landmarks.DEFNAME.weight` | Native `Mutators`/`Landmarks` step; DLC-specific references need `MayRequire` |
+| `diversity.mineralAbundance` / `soilFertility` / `plantDensity` / `animalDensity` | 1, `[0,10]`; `diversity.FIELD` | Native mineral count / effective soil fertility / wild plant and animal spawning |
+| `diversity.geologyVariation` / `allowCaves` | 0, `[0,1]` / `true` bool | Shared geology factor `1+variation*(2*Geology-1)`; cave allowance alone does not generate caves |
+| `diversity.rocks` / `minerals` / `plants` | empty list; typed `ThingDef`+weight | Non-resource natural rock / mineable building / `Plant`; native rock, mineral, and plant candidates |
+| `diversity.soils` / `animals` | empty list; typed `TerrainDef` / `PawnKindDef`+weight | Non-water, non-rock finite-fertility soil / native Animal race candidates |
+| `diversity.weather` / `conditions` / `incidents` | empty list; typed `WeatherDef` / `GameConditionDef` / `IncidentDef`+weight | Native weather and incident candidates; native eligibility checks for conditional/coastal events still run; empty eligibility keeps vanilla fallback rules |
+
+See [Local Map Generation API](../../MapGeneration/API/README.md) for local map recipes and initial-input projection. Candidate lists require unique IDs, default `weight=1`, weight in `(0,1e6]`, and override path `diversity.GROUP.DEFNAME.weight`; empty lists keep native candidates. Shared fields come from the same frozen instance and tile context, never from shared Defs or tile-index state. No new resource, plant, animal, or incident Defs are added.
+
+For appearance profiles, `visualVersion=2` and `appearance` must be paired. v1 and the original 11-parameter public constructor are preserved. Each visual component independently overrides numbers via `appearance.FIELD`, with its list at `appearance.parameters`; `style` is a typed enum.
+
+| Field | Default / Supported Domain | Consumer |
+| --- | --- | --- |
+| `appearance.style` | `Descriptive`; `GasBands` is `Surface` slot only | Existing PFView sphere shader; does not grant `surface` capability |
+| `red`/`green`/`blue` / `alpha` | corresponding channel of `profile.color`, typically 1; `[0,1]` | RGB tint; `alpha` applies only to `Clouds`/`Atmosphere`, `Surface` must be opaque 1 |
+| `shellHeightMeters` | 0, `[0,1e9]` m | **Visual shell height** for `Clouds`/`Atmosphere` (`Atmosphere` shell thickness = height × 2, shell radius = R + height); independent of physical atmosphere top `air.topAltitude`, see below |
+| `fadeRangeMeters` | 5000, `[1e-6,1e9]` m | Altitude fade for `Clouds` only |
+| `driftPeriodTicks` / `distortionPeriodTicks` | 600000 / 6000, `[1,1e15]` | Drift/noise timing for `Clouds` only |
+| `cloudCoverage` | 1, `[0,1]` | Procedural cloud-map contribution multiplier for `Clouds` only; not a guaranteed geographic area ratio |
+| `bandFrequency` / `bandContrast` | 12 / .25, `[1,128]` latitude cycles / `[0,1]` | `GasBands` only; native shader parameters |
+
+The unprefixed XML scalar fallback for the `appearance` numbers above lives in `appearance` or the original `profile` fields; inactive parameter lists/overrides are rejected even when equal to defaults. `Surface` does not support v2 texture/biome, `Atmosphere` does not support texture/biome, `Clouds` may use original `World/CloudMap`, and v2 rejects `backgroundBiome`. `Stellar` remains v1. Generated surface patches take priority; distant views without patches use descriptive/banded spheres. Caches invalidate by world session, instance, descriptor revision, layer, config, and patch revision, without affecting other instances or implicitly creating layers.
+
+**Physical atmosphere top and visual shell thickness are two separate fields whose semantic boundaries are not interchangeable** (2026-11-03 P2):
+
+- **Physical atmosphere top** = `air.topAltitude` (host projection field `CelestialBodyInfo.atmosphereThickness`): read by drag, flight envelope, entry clearance, **sky alpha, low-altitude threshold, and top-of-atmosphere checks**. Changing it moves the physical atmospheric boundary.
+- **Visual shell thickness** = `atmosphereVisual.shellHeightMeters × 2` (host projection field `CelestialBodyInfo.atmosphereVisualThickness`): read by **shell rendering, shell radius (R + shell height), shell mesh, and shell offset**. Changing it changes only the appearance shell size.
+- The two may differ (for example, a thick-atmosphere planet may have a visual shell larger or smaller than its physical atmosphere top); authors must not assume they stay in sync or use shell size to imply physical atmosphere height. Without an atmosphere visual component, visual shell thickness is 0 (no shell rendered), regardless of whether a physical atmosphere exists.
+
+## Compatibility and Manual Acceptance
+
+Default Sun and Earth definitions and shared profile inputs remain unchanged; since 2026-11-07 the default Moon explicitly enables `climate`/`exposure` (environment config v2) and binds its Parameterized terrain to that same frozen climate (`useEnvironmentClimate=true`), giving the lunar surface extreme day/night swings of roughly -170..+120 °C plus vacuum hypoxia/low-pressure exposure. The six optional templates are explicitly upgraded; historical instances restore from original bytes, and map configuration accepts only the current maps config version 4 (v1/v2/v3 maps payloads inside older v4 saves are explicitly rejected without migration). The outer save format is v4, and old v1/v2/v3 saves are explicitly rejected. Legacy v1 motion/air/visual/environment/biomes decoding and old public signatures are preserved; frozen fixtures are untouched. All DLC-specific Defs use `MayRequire`/native conditional patches; lacking Odyssey does not block loading. Only natively supported temperature, weather, candidate, biome, and map generation behaviors carry the results.
+
+All items below are currently **UNCHECKED (require live in-game observation)**:
+
+- [ ] Barren airless & ThinAir: vacuum branch, hypoxia, wind, landable map.
+- [ ] Temperate Ocean/Arid: land/sea ratio, ecology/mineral/weather differences, dual instances of the same Def, and same-tile-index isolation.
+- [ ] Greenhouse: high-temperature/high-pressure/CO2 hazards, protective gear/mechanoids, and each native damage channel.
+- [ ] Frozen airless/Atmospheric: ice sheets and exposed rock; non-vacuum nitrogen still causes hypoxia.
+- [ ] Synchronous: target facing, axial tilt/retrograde, illumination and solar power, pause/fast-forward.
+- [ ] Both gas/ice giants: actual bands/clouds/atmosphere shells; surface/map buttons disabled.
+- [ ] Native regulator sealed/filtered rooms safe; unpowered/open-door/unroofed rooms dangerous; alerts and safe destinations; no double damage with Odyssey vacuum.
+- [ ] Panel text/scrolling/close-reopen, pending continuation, GUI state; inspecting does not create layers/maps.
+- [ ] Old instances unchanged after save/reload and XML edits; removal/cache reopen does not affect other instances.
+- [ ] GPU visuals/resource disposal, full map generation, actual device feel, and full playthroughs with/without Odyssey. Extended performance matrices and new benchmarks were not run this round.

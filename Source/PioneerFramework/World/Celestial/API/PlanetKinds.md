@@ -1,3 +1,5 @@
+> [English Translation](#english-translation)
+
 # 通用行星种类
 
 适用 RimWorld 1.7 / 天体框架存档 v4（v1/v2/v3 旧档明确拒绝为 UnsupportedSaveVersion，不迁移，需新建世界）。六类均为可以反复实例化的 `CelestialBodyDef`，已随主 Mod 加载。默认 `PF_DefaultCelestialSystem` 仍只生成太阳、地球和月球。
@@ -117,3 +119,127 @@ public static CelestialOperation CreateBarrenPlanet(
 面板在原有请求/地表导航下显示当前实例半径、密度、GM、重力、逃逸速度、运动、组分、冻结气候、地形、地图候选、视觉与未防护每日风险；查询样本显示坐标、群落、显示tick和物理时刻。缺能力明确标未知。当前Def半径范围仅作作者参考，修改XML不能更改已保存实例的展示值。查询只读取ready能力与现有层；不自动建层或地图。
 
 详细的全部字段、固定/范围/权重语法、ParameterOverrides、完整列表/组件替换、DLC条件、滤毒室内模型和人工验收清单见 [PlanetAuthoring.md](PlanetAuthoring.md)。GPU画面、完整地图、设备手感和真实存读档仍为UNCHECKED。
+
+---
+
+## English Translation
+
+# Generic Planet Kinds
+
+Applies to RimWorld 1.7 / celestial framework save format v4 (old v1/v2/v3 saves are explicitly rejected as `UnsupportedSaveVersion` without migration and require a new world). All six kinds are repeatedly instantiable `CelestialBodyDef`s loaded with the main mod. The default `PF_DefaultCelestialSystem` still generates only the Sun, Earth, and Moon.
+
+| DefName | Kind | Coverage Examples | Default Surface |
+| --- | --- | --- | --- |
+| `PF_BarrenPlanet` | Barren planet | Mercury-, Mars-like barren surfaces; also suitable for moons | Rock plains, dust plains, polar ice; vacuum by default |
+| `PF_TemperatePlanet` | Temperate planet | Earth-like rocky bodies with multiple climate zones | Vanilla terrain, ecology, and colony maps |
+| `PF_GreenhousePlanet` | Greenhouse planet | Venus-like thick-atmosphere bodies | Scorching arid surface, representative temperature 460 °C |
+| `PF_FrozenPlanet` | Frozen planet | Icy moons and outer-system small icy bodies | Ice sheets and rocky outcrops, vacuum by default, representative temperature -160 °C |
+| `PF_GasGiant` | Gas giant | Jupiter-, Saturn-like bodies | No ordinary landable surface |
+| `PF_IceGiant` | Ice giant | Uranus-, Neptune-like bodies | No ordinary landable surface |
+
+The table shows broad gameplay content categories. The "temperate" template includes tropical, desert, and polar zones; `IceGiant` describes composition, not a landable ice surface. Orbital or astronomical identities such as star, moon, or dwarf planet are independent of these environment categories. Moons can reuse the barren or frozen templates; `bodyType` and parent-child relationships are configured explicitly by authors.
+
+## Entry Points
+
+### Dev Menu Testing
+
+Restart the game to load the current DLL, enable Dev Mode, and use **PFL 测试 → 77 场景 · 行星种类** in the debug menu:
+
+- **行星种类测试面板** (Planet Kind Test Panel): pick a single template to create and inspect its surface, map, atmosphere capabilities, and request outcomes.
+- **创建六类测试天体** (Create Six Test Bodies): opens the panel and creates all six kinds at once. Test instances are placed on separated Keplerian circular orbits around the **primary light star** (default Earth-Moon system = Sun), starting outside the root body's orbital edge (outside Earth's orbit by default) and extending outward on repeated creation; original templates and default bodies remain unchanged.
+  - Behavioral change since 2026-11-09: older builds parented test instances to the **root body** (default Earth-Moon system = Earth), so although the six had distinct periods relative to Earth (246,389–3,884,436 s), their absolute state was `Earth(t) + local orbit`, where Earth's 12,910.7 m/s around the Sun dominated (local speed only 686–1,721 m/s)—making all six appear to orbit the star at Earth's angular rate in PFView. Now the parent is the star, so each orbits under the star's GM (default 2e16) at its own angular velocity. Instances created by older builds remain under their old parent; use **清理测试天体** (Clean Up Test Bodies) and recreate.
+- **天体实例** (Celestial Instances): the existing generic inspector window showing all instances in the world.
+
+If the game is paused after creation, click **在当前时刻处理挂起请求** (Process Pending Requests at Current Time). This commits requests without advancing physics time. Each instance supports **在 PFView 中查看** (View in PFView), **生成地表** (Generate Surface), **生成地面地图** (Generate Surface Map), and **移除天体** (Remove Body). Generating a surface switches to the world view; select a tile on that surface, then reopen the panel to generate a 250×250 map. Both giant planet kinds display "无可登陆地表" (No landable surface) with the surface and map buttons disabled.
+
+The test panel displays the actual **PlanetLayer #ID**; the world map's **查看天体** (View Body) menu uses the same number. The menu refreshes the currently generated layers on every click, allowing direct selection of existing layers. If generation fails, the panel keeps the error code and full reason and writes them to the game log so an older creation receipt's `Applied` does not mask the subsequent failure. Showing an instance in PFView and actually generating its surface remain two separate explicit steps.
+
+**清理测试天体** handles only instances created by this panel with its dedicated marker, while still enforcing framework reference protection. Instances holding maps, ships, or other references are kept with the reason displayed. Closing and reopening the panel in the same world continues observing pending requests without automatically recreating anything; completed requests release their dedicated epochs. Test bodies enter normal saves, so use a test world.
+
+This entry point provides manual acceptance actions; actual UI, appearance, and live map/save behavior must still be verified in-game.
+
+### XML and API
+
+The dev celestial window's create menu lists all six Defs. Creation produces only the celestial instance; the four solid kinds generate surfaces on demand via explicit requests, and colony maps require a separate request. The two giant planet kinds lack `surface`, `biomes`, and `map.generation` capabilities, so surface requests are rejected.
+
+Third-party systems can reference templates like `<bodyDef>PF_BarrenPlanet</bodyDef>` directly. Each system entry can use `compOverrides` to replace or add components by stable component key, specifying parent entries and initialization references explicitly. When creating multiple entries, configure distinct orbits so they do not share the preset phase and overlap. For the full system structure, see [Public API](README.md) and the live `1.7/Defs/CelestialFramework/CelestialSystems.xml`.
+
+Dynamic creation uses the existing data API, for example:
+
+```csharp
+public static CelestialOperation CreateBarrenPlanet(
+    string operationId, long epoch, CelestialInstanceId parent,
+    CelestialInstanceId frameOrigin, CelestialInstanceId primaryLight)
+{
+    var services = CelestialWorldServices.TryGetCurrent()
+        ?? throw new InvalidOperationException("Celestial services unavailable.");
+    var query = services.Query;
+    var scope = new CelestialOperationScope(operationId, query.WorldSessionId,
+        query.CaptureCatalog().Revision, epoch);
+    // ⚠ 必须显式给轨道：模板默认运动是"地球日心轨道"（r=120,000,000 m / T=58,400 s / φ=0）。
+    //   不覆盖 motion 的 radius/period/phase ⇒ 多个实例轨道完全相同、角速度相同，甚至彼此重合。
+    //   下面的圆轨按父体 GM 自洽：T = 2π√(r³/GM)。真实系统里 r、T、φ 应由系统编排器决定。
+    const double orbitRadius = 150000000.0;
+    const double parentGm = 2e16;                       // 例：太阳 GM；绕行星时换成该行星的 GM
+    double orbitPeriod = 2 * Math.PI * Math.Sqrt(orbitRadius * orbitRadius * orbitRadius / parentGm);
+    return services.Bodies.Create(new(scope, "PF_BarrenPlanet", "barren",
+        ParentId: parent,
+        InitializationReferences: new Dictionary<string, CelestialInstanceId> {
+            ["frameOrigin"] = frameOrigin, ["primaryLight"] = primaryLight },
+        ParameterOverrides: new[] {
+            new CelestialParameterOverride("shape", "radiusMeters", Value: 2500000),
+            new CelestialParameterOverride("motion", "gravitationalParameter", Value: 4e12),
+            new CelestialParameterOverride("motion", "motion.orbitRadiusMeters", Value: orbitRadius),
+            new CelestialParameterOverride("motion", "motion.orbitPeriodSeconds", Value: orbitPeriod),
+            new CelestialParameterOverride("motion", "motion.orbitPhaseRadians", Value: 0.0) }));
+}
+```
+
+Callers first call `Bodies.OpenEpoch` to obtain an open epoch, retain the receipt ID and poll until terminal state, and explicitly close the epoch only after it has no pending operations. `frameOrigin` must match the current system's existing provider configuration; `primaryLight` must point to an instance with `light.source` capability. Do not guess identity from display labels or replay under a new epoch when the outcome is ambiguous.
+
+## Representative Parameters and Overrides
+
+| Template | Radius m | GM m³/s² | Rotation Period (motion `rotation.periodSeconds`) |
+| --- | ---: | ---: | ---: |
+| Barren | 2,500,000 | 4e12 | 60,000 |
+| Temperate | 5,000,000 | 2e14 | 60,000 |
+| Greenhouse | 5,000,000 | 2e14 | 1,200,000 |
+| Frozen | 1,200,000 | 8e11 | 60,000 |
+| Gas giant | 12,000,000 | 2e15 | 25,000 |
+| Ice giant | 8,000,000 | 5e14 | 40,000 |
+
+These are representative presets at framework scale. To model a specific real-world body accurately, override its physical parameters and motion initialization. The default circular orbit has radius 120,000,000 m, period 58,400 s, and phase 0; the eight solar-system planets are not placed on real orbits, nor are they added to the default world automatically. All six optional templates now use readable motion v2 on the same provider while retaining legacy circular-orbit compatibility.
+
+Note: this default motion was copied from **Earth's heliocentric orbit around the Sun** (back-solving central GM ≈ 2.00022e16 ≈ Sun 2e16; under Earth's GM = 2e14, the proper period at the same radius is 584,032 s). Therefore, **any instantiation path that omits motion overrides** (the generic window's "Create Body from Template", data API overriding only radius/GM, or XML system entries specifying only `<bodyDef>`) produces the exact same orbit: as a child of the root planet it sits on the same circle outside the root planet and stays radially locked to it; as a child of the star it co-orbits with Earth; multiple instances overlap at the same angular speed. **The Planet Kind Test Panel recomputes Keplerian orbits per instance from parent GM and is exempt from this.** When creating multiple bodies via API/XML, explicitly override `motion.orbitRadiusMeters` / `motion.orbitPeriodSeconds` / `motion.orbitPhaseRadians` (see example above), or use the test panel instead.
+
+In the table above, **rotation period takes motion's `rotation.periodSeconds` as authoritative** (shared by physics instance table, visual cache, and projection); the `environment` profile's `dayLengthTicks` is only a compatibility fallback for bodies without a physics binding, not a second source of truth. Shipped templates keep the two consistent when both are declared (content-consistency tests only lock template XML); at runtime `motion` wins, and procedural generation may rewrite spin, so generated instances do not need to match the template's environment value. Change `motion` to change rotation period on new templates. Likewise, atmosphere splits into two fields: **physical atmosphere top** `air.topAltitude` (drag, sky alpha, altitude thresholds, top-of-atmosphere checks) and **visual shell height** `atmosphereVisual.shellHeightMeters` (shell radius = R + shell height, shell thickness = height × 2); the two are independent and may differ. See [Authoring Table](PlanetAuthoring.md) for per-field domains and override paths.
+
+Component keys: `shape`, `motion`, `surface`, `biomes`, `maps`, `environment`, `air`, `visual`, `atmosphereVisual`, `clouds`. Only capabilities actually possessed get corresponding components. `ParameterOverrides` can modify explicitly supported numeric parameters; readable motion numbers support `motion.FIELD` / `motion.rotation.FIELD` ranges and overrides; strings, booleans, and references are replaced via a full typed motion component. See [Authoring Table](PlanetAuthoring.md) for exact fields, units, valid intervals, and codec versions.
+
+Each template also defines `Name="PF_<KindDefSuffix>Base"` as an XML inheritance base, such as `PF_BarrenPlanetBase` and `PF_IceGiantBase`. Derived Defs may override `label`, `category`, and `tags`; to replace the XML `comps` list, use `Inherit="False"` and supply the full list (lists are not auto-merged by key). System-entry `compOverrides` are processed by key by the framework. Derived Defs must add their own Chinese/English `DefInjected` text.
+
+## Environment Capabilities and Boundaries
+
+- Barren and frozen presets use dedicated vacuum biomes. To create a barren planet with a thin atmosphere, pick an appropriate biome/environment profile and add an atmosphere component; adding air-drag parameters alone does not change native vacuum rules.
+- The greenhouse preset provides a fixed hot surface, exponential atmospheric drag, and cloud layers. This template explicitly configures pressure/composition and exposure for high-pressure, hypoxic, and CO2-toxicity hazards; the cloud map itself is purely visual.
+- All four new dedicated biomes set `generatesNaturally=false`, so vanilla Earth never selects them naturally. Map configs filter plants, animals, rivers, and selected artificial ruin steps, replacing soil and gravel; minerals and rock continue to follow existing map generation rules.
+- `category`/`tags` are open metadata only; capabilities come from components. Tags like vacuum, cold, and thick atmosphere describe the current preset—update tags when overriding components. Volcanism, subsurface oceans, planetary rings, and tidal locking can be composed by extensions and do not activate from tags alone.
+- Visuals reuse existing colors, atmosphere shells, and vanilla cloud maps; both giant planets explicitly select procedural banding without generating dedicated textures. Real in-game visuals, landings, and save/reload still require separate acceptance.
+
+## Files
+
+- `1.7/Defs/CelestialBodies/CelestialBodies_PlanetKinds.xml`: six creatable, inheritable templates.
+- `1.7/Defs/CelestialFramework/CelestialPlanetKindProfiles.xml`: four alien surface/map/environment bundles (barren, frozen, greenhouse, temperate).
+- `1.7/Defs/CelestialFramework/CelestialPlanetKindVisuals.xml`: surface, atmosphere, and cloud visuals.
+- `1.7/Defs/BiomesDefs/Biome_PlanetKinds.xml`: dedicated biomes and native XML inheritance bases.
+- `1.7/Languages/{ChineseSimplified,English}/DefInjected/*/PlanetKinds.xml`: matching localization.
+
+## Parameterized Content and Live Debug Variants
+
+All six Def identities are unchanged, and the default system still creates only Sun, Earth, and Moon. The four solid templates explicitly enable frozen `climate`/`exposure`, Parameterized terrain, and map diversity; Temperate uses its own profile while leaving the original Earth profile untouched. Temperate ocean coverage spans 0.45–0.7, with roughness and mineral abundance resolved independently per instance. Greenhouse is at 9.2 MPa, 733 K, 0.965 CO2; Temperate is at 101325 Pa, 288 K, 0.21 O2. Both giant planets carry pressure/composition and v2 banded/cloud visuals, and never gain ordinary `surface`/`biomes`/`maps` capabilities.
+
+The create menu in the existing window provides `Default`, `ThinAir` (Barren 600 Pa nitrogen), `Synchronous` (Barren tidally locked to parent), `Ocean` (Temperate 0.8 ocean / 1500 mm rainfall), `Arid` (Temperate 0.02 ocean / 100 mm rainfall), and `Atmospheric` (Frozen 150 kPa nitrogen). Gas/ice giants and Greenhouse each have their own `Default`. Variants that change atmosphere presence explicitly compose components and select a non-vacuum native biome without modifying shared Defs. Nitrogen does not supply oxygen. The synchronous variant explicitly carries its target initialization reference, and the real provider preserves v2 north-axis, phase, and direction settings.
+
+Under the existing request/surface navigation, the panel shows the current instance's radius, density, GM, gravity, escape velocity, motion, composition, frozen climate, terrain, map candidates, visuals, and unprotected daily risks; sample queries display coordinates, biome, display tick, and physics time. Missing capabilities are explicitly labeled unknown. The current Def radius range is shown for author reference only—editing XML cannot change displayed values of saved instances. Queries read only ready capabilities and existing layers and never auto-create layers or maps.
+
+For all fields, fixed/range/weight syntax, `ParameterOverrides`, full list/component replacement, DLC conditions, indoor filtration model, and manual acceptance checklist, see [PlanetAuthoring.md](PlanetAuthoring.md). GPU visuals, full maps, device feel, and real save/reload remain UNCHECKED.

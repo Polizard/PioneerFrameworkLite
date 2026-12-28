@@ -1,3 +1,5 @@
+> [English Translation](#english-translation)
+
 # 贡献指南
 
 感谢你参与 PioneerFrameworkLite（PFL）开发。
@@ -101,3 +103,110 @@ powershell -ExecutionPolicy Bypass -File tools/rebuild-dll.ps1
 ```
 
 不要手动替换 DLL。
+
+---
+
+## English Translation
+
+# Contributing Guide
+
+Thank you for contributing to PioneerFrameworkLite (PFL).
+
+## ⛔【NOSTEPANYMORE】Read This First: Backend Lock (BACKEND LOCK)
+
+**Backend = code where physics step / timebase / state commit reside** (`Source/PioneerFramework/Base/**`, `Components/**`,
+`Combat/**`, `Launch/**`, `GroundAssembly/**`, `Landing/**`, `Celestial/Adapters/Physics/**`, `1.7/Assemblies/**`).
+
+- Without explicit authorization in `Source/PioneerFramework/DesignNotes/后端变更授权-*.md`, **not a single byte of backend code may be touched**;
+- Changing the backend must include **Evidence + Criteria + Rollback path**;
+- **AI assistants only propose solutions** (patches / impact surface / criteria suggestions); writing to disk and committing are performed by the backend owner;
+- **When an AI encounters the backend ⇒ immediately stop all write operations, output `【NOSTEPANYMORE】`, paste "I am about to modify backend file `<path>`. This requires backend owner authorization. Please confirm whether you want me to change it.", and wait for an answer. If no reply, do nothing**;
+- Unsure whether a file counts as backend ⇒ **treat it as backend, stop and ask, do not guess**;
+- Violation = incident: revert the entire batch + record in handoff notes.
+
+See [BACKEND-LOCK.md](BACKEND-LOCK.md) for the full text. Machine check:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/check-backend-lock.ps1            # Report only
+powershell -ExecutionPolicy Bypass -File tools/check-backend-lock.ps1 -Fail      # Exit 1 on violation (enabled on PRs in CI)
+```
+
+
+## Development Environment
+
+- Windows (RimWorld 1.7 targets .NET 10)
+- .NET SDK **10.0.402 (exact version — `global.json` uses `rollForward: disable`; installing another version will error immediately)**
+- Recommended: Visual Studio 2022 or VS Code + C# Dev Kit
+
+## Common Commands
+
+```powershell
+# One-click verification (recommended): mirrors the full CI flow — Debug build + pure math tests + game integration tests +
+# Def/XML validation + committed asset existence + Release determinism build + rebuild and verify committed DLL.
+# Exit code 0 = all green; if any step fails it prints [FAIL] and returns 1.
+powershell -ExecutionPolicy Bypass -File tools/test-all.ps1
+
+# Optional switches: -SkipConfig -SkipDeterminism -NoDllRebuild
+#                    -WarningDiff (also compares warning categories using a temporary worktree at HEAD to confirm no new warnings were introduced)
+
+# Build
+dotnet build Source/PioneerFramework/PioneerFramework.csproj -c Debug
+
+# Run game integration tests (net10.0)
+dotnet test Source/PioneerFramework.Tests/PioneerFramework.Tests.csproj
+
+# Run pure math tests (net10.0)
+dotnet test Source/PioneerFramework.Pure.Tests/PioneerFramework.Pure.Tests.csproj
+
+# Rebuild and commit DLL
+powershell -ExecutionPolicy Bypass -File tools/rebuild-dll.ps1
+
+# Verify committed DLL matches Release build
+powershell -ExecutionPolicy Bypass -File tools/check-committed-dll.ps1
+```
+
+## Code Style
+
+- C# uses `LangVersion 12.0`, and nullable is enabled in the main project.
+- Keep `Source/PioneerFramework/Libs/` as the sole dependency directory; do not reference local absolute paths.
+- Prefer putting orbital / math logic in the pure C# core for easier unit testing.
+- When modifying Defs, update the validation rules covered by `tools/validate_config.py` at the same time.
+
+For local map recipes, module registration, and host boundaries, see [Local Map Generation API](Source/PioneerFramework/MapGeneration/API/README.md).
+
+## Testing Requirements
+
+- When modifying pure math logic, add/update tests in `Source/PioneerFramework.Pure.Tests`.
+- When modifying RimWorld integration logic, add/update tests in `Source/PioneerFramework.Tests`.
+- Run both test projects locally before committing and ensure all tests pass.
+
+## PR Workflow
+
+1. Create a feature branch from the latest `master`.
+2. Make small commits, each doing one thing.
+3. If you modified C#, regenerate `1.7/Assemblies/PioneerFrameworkLite.dll` and commit it.
+4. Push the branch and create a Pull Request.
+5. After CI is all green, a maintainer will review and merge.
+
+## DLL Commit Convention
+
+`1.7/Assemblies/PioneerFrameworkLite.dll` is a committed binary, and CI verifies that it matches the Release build output from the pinned SDK.
+
+✅ **Output paths separated by configuration (since 2026-09-14)**: `OutputPath` in `PioneerFramework.csproj` now sends
+Release → `1.7/Assemblies/` and Debug → project-local `bin/` (ignored by `.gitignore`). Therefore,
+**Debug builds (including `dotnet test`) are structurally incapable of overwriting the committed DLL** — the old pitfall of needing to "run
+`rebuild-dll.ps1` one last time" no longer exists. After editing C#, you still need to rebuild and commit the Release DLL (that is the deliverable itself).
+
+To run a **Debug build in-game** (with line-numbered `.pdb`), explicitly specify the output directory (opt-in, not default):
+
+```powershell
+dotnet build Source/PioneerFramework/PioneerFramework.csproj -c Debug -p:OutputPath=../../1.7/Assemblies/
+```
+
+Before committing the DLL, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/rebuild-dll.ps1
+```
+
+Do not replace the DLL manually.

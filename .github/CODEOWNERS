@@ -1,5 +1,5 @@
 # 后端锁（见 BACKEND-LOCK.md）：物理步 / 时间基 / 状态提交由后端负责人 review。
-# 规则：未经 Source/PioneerFramework/DesignNotes/后端变更授权-*.md 授权，不得修改下列路径。
+# 规则：未经 Source/PioneerFramework/DesignNotes/backend-change-auth-*.md (或 后端变更授权-*.md) 授权，不得修改下列路径。
 # 命中即停机：输出【NOSTEPANYMORE】并询问用户。
 
 # ── 后端（必须 @Polizard review）──────────────────────────────────────────────
