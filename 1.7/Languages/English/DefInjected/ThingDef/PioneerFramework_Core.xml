@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_ShipDeployer.label>PF debug console (legacy, deprecated)</PF_ShipDeployer.label>
+  <PF_ShipDeployer.description>Deprecated debug building: test entrypoints moved to dev mode Debug menu → PFL Tests tab. Non-functional, retained for save compatibility.</PF_ShipDeployer.description>
+  <PF_Mote_PreciseStrike.label>Precision strike marker</PF_Mote_PreciseStrike.label>
+  <PF_Building_ActiveRadar.label>Active radar</PF_Building_ActiveRadar.label>
+  <PF_Building_ActiveRadar.description>Large active phased-array radar. Dramatically boosts detection range when active, at the cost of a higher self-signature making you detectable sooner (W1). Beam can track targets, point at a bearing, or auto-sweep.</PF_Building_ActiveRadar.description>
+  <PF_Building_Tank_IntakeAir.label>Air tank</PF_Building_Tank_IntakeAir.label>
+  <PF_Building_Tank_IntakeAir.description>Stores air for air-breathing engines. Automatically refilled in flight by air intakes (rate ∝ intake area × air density × airspeed), stopping when full.</PF_Building_Tank_IntakeAir.description>
+  <PF_Building_IntakeAir.label>Air intake</PF_Building_IntakeAir.label>
+  <PF_Building_IntakeAir.description>Compresses atmospheric air into the ship's air tanks. Fill rate = coefficient × intake area × air density × airspeed — no intake while hovering (airspeed ≈ 0) or in vacuum.</PF_Building_IntakeAir.description>
+  <PF_Building_Thruster_AirBreathing.label>Air-breathing engine</PF_Building_Thruster_AirBreathing.label>
+  <PF_Building_Thruster_AirBreathing.description>Liquid-hydrogen/air (15:1) air-breathing engine: thrust scales with air density (fades with altitude). Flames out if air runs out or in vacuum without burning fuel. Good for atmospheric cruise and boost; cannot reach orbit.</PF_Building_Thruster_AirBreathing.description>
+  <PF_Building_Thruster_TestSuper.label>Test super vector engine (debug)</PF_Building_Thruster_TestSuper.label>
+  <PF_Building_Thruster_TestSuper.description>Debug part: omnidirectional (RCS) thrust, 300 MN per unit — used to hold 10,000-ton map stations aloft. Not a gameplay part; hidden from build menus.</PF_Building_Thruster_TestSuper.description>
+  <PF_Building_Jammer.label>Jammer</PF_Building_Jammer.label>
+  <PF_Building_Jammer.description>Large barrage jammer. When active, raises enemy sensor detection thresholds (attenuates with distance), at the cost of a much higher signature and vulnerability to anti-radiation weapons.</PF_Building_Jammer.description>
+  <PF_Building_Tank_Hydrogen.label>Liquid hydrogen tank</PF_Building_Tank_Hydrogen.label>
+  <PF_Building_Tank_Hydrogen.description>Large tank storing liquid hydrogen propellant. Contents are counted in the vessel's propellant account for engine use.</PF_Building_Tank_Hydrogen.description>
+  <PF_Building_Tank_Chemical.label>Chemical propellant tank</PF_Building_Tank_Chemical.label>
+  <PF_Building_Tank_Chemical.description>Large tank storing chemical propellant. Contents are counted in the vessel's propellant account for engine use.</PF_Building_Tank_Chemical.description>
+  <PF_Building_Tank_Xenon.label>Xenon tank</PF_Building_Tank_Xenon.label>
+  <PF_Building_Tank_Xenon.description>Tank storing xenon propellant. Contents are counted in the vessel's propellant account for electric thrusters.</PF_Building_Tank_Xenon.description>
+  <PF_Building_SensorArray.label>Sensor array</PF_Building_SensorArray.label>
+  <PF_Building_SensorArray.description>Large passive sensor array. Its sensitivity contributes to the ship/station's detection capability and degrades when damaged.</PF_Building_SensorArray.description>
+  <PF_Building_Shuttle.label>Odyssey shuttle</PF_Building_Shuttle.label>
+  <PF_Building_Shuttle.description>General-purpose space⇄station transport shuttle. Acts as a 3×3 landing pad building when docked and can launch with passengers for boarding raids or transport (ShuttleId persists across docked and flight states). Destruction in flight kills all passengers.</PF_Building_Shuttle.description>
+  <PF_Building_SteeringConsole.label>Steering console</PF_Building_SteeringConsole.label>
+  <PF_Building_SteeringConsole.description>Ship steering terminal. An intact steering console unlocks manual steering: translation/rotation controls, action groups, and attitude alignment (KSP-style).</PF_Building_SteeringConsole.description>
+  <PF_Building_Thruster_Chemical.label>Chemical thruster</PF_Building_Thruster_Chemical.label>
+  <PF_Building_Thruster_Chemical.description>High-thrust chemical thruster burning chemical propellant. Thrust F = ve·ṁ.</PF_Building_Thruster_Chemical.description>
+  <PF_Building_Thruster_NuclearThermal.label>Nuclear thermal thruster</PF_Building_Thruster_NuclearThermal.label>
+  <PF_Building_Thruster_NuclearThermal.description>High-Isp nuclear thermal thruster using liquid hydrogen. Suitable for long-range maneuvers.</PF_Building_Thruster_NuclearThermal.description>
+  <PF_Building_Thruster_Ion.label>Ion thruster</PF_Building_Thruster_Ion.label>
+  <PF_Building_Thruster_Ion.description>Very high-Isp electric thruster using xenon. Low thrust, suitable for fine orbital adjustments.</PF_Building_Thruster_Ion.description>
+  <PF_Building_Thruster_Side.label>Lateral thruster</PF_Building_Thruster_Side.label>
+  <PF_Building_Thruster_Side.description>Small lateral attitude thruster fixed to hull-left (rotates with Rot4). Used for manual translation.</PF_Building_Thruster_Side.description>
+  <PF_Building_Thruster_Vertical.label>Vertical thruster</PF_Building_Thruster_Vertical.label>
+  <PF_Building_Thruster_Vertical.description>Small vertical attitude thruster fixed to hull-up (Up/Down independent of building rotation). Used for manual ascent/descent.</PF_Building_Thruster_Vertical.description>
+  <PF_Building_Thruster_Rcs.label>Vector RCS thruster</PF_Building_Thruster_Rcs.label>
+  <PF_Building_Thruster_Rcs.description>Vector RCS: low-thrust omnidirectional thruster with unrestricted thrust vector (no slew or cone limit). Used for rendezvous fine-tuning and manual translation.</PF_Building_Thruster_Rcs.description>
+  <PF_Building_Turret_Cannon.label>Cannon turret</PF_Building_Turret_Cannon.label>
+  <PF_Building_Turret_Cannon.description>Integrated cannon turret with full 360° firing arc and no blind spots. Requires a bound target designator to acquire targets and fire.</PF_Building_Turret_Cannon.description>
+  <PF_Building_Turret_Laser.label>Laser turret</PF_Building_Turret_Laser.label>
+  <PF_Building_Turret_Laser.description>Integrated laser turret with instant hitscan beam requiring no lead. Requires a bound target designator to acquire targets and fire.</PF_Building_Turret_Laser.description>
+  <PF_Building_TargetDesignator.label>Target designator</PF_Building_TargetDesignator.label>
+  <PF_Building_TargetDesignator.description>Centralized fire-control building. Bound turrets share unified targeting and salvo fire. Integrated turrets have unrestricted 360° arcs.</PF_Building_TargetDesignator.description>
+  <PF_Building_MissileLauncher.label>Missile launcher</PF_Building_MissileLauncher.label>
+  <PF_Building_MissileLauncher.description>Standalone missile launcher: automatically targets the nearest hostile or fires at a manually designated target; switch between Auto-fire and Manual-fire (single shot). Launched missiles loiter near the launcher's target as normal spacecraft; 'Order all missiles' commands all airborne missiles to strike, loiter, or self-destruct. Select the launcher to open the per-missile control panel.</PF_Building_MissileLauncher.description>
+  <PF_Building_RocketAssembler.label>Rocket assembler</PF_Building_RocketAssembler.label>
+  <PF_Building_RocketAssembler.description>Workshop that assembles parts into a complete rocket according to a design. Design, construction, and progress are all managed here; initial step has no material cost or tech gate.</PF_Building_RocketAssembler.description>
+  <PF_Building_RocketFrame_Basic.label>Basic rocket frame</PF_Building_RocketFrame_Basic.label>
+  <PF_Building_RocketFrame_Basic.description>Unfinished rocket frame. Reaching 100% construction means the rocket hull and parts are complete.</PF_Building_RocketFrame_Basic.description>
+  <PF_Building_RocketFrame_Basic_NonRecoverable.label>Basic expendable rocket frame</PF_Building_RocketFrame_Basic_NonRecoverable.label>
+  <PF_Building_RocketFrame_Basic_NonRecoverable.description>Unfinished expendable rocket frame. Reaching 100% construction means the rocket hull and parts are complete.</PF_Building_RocketFrame_Basic_NonRecoverable.description>
+  <PF_Building_Rocket_Basic.label>Basic rocket</PF_Building_Rocket_Basic.label>
+  <PF_Building_Rocket_Basic.description>Basic expendable PFL rocket for testing ground assembly and orbital launch.</PF_Building_Rocket_Basic.description>
+  <PF_Building_Rocket_Recoverable_Basic.label>Basic recoverable rocket</PF_Building_Rocket_Recoverable_Basic.label>
+  <PF_Building_Rocket_Recoverable_Basic.description>Basic recoverable PFL rocket for testing launch, first-stage recovery, and rebuilding.</PF_Building_Rocket_Recoverable_Basic.description>
+  <PF_Building_Booster_Returned_Basic.label>Recovered basic booster</PF_Building_Booster_Returned_Basic.label>
+  <PF_Building_Booster_Returned_Basic.description>Recovered basic first-stage booster that can be returned to the assembly pad for rebuilding.</PF_Building_Booster_Returned_Basic.description>
+  <PF_Building_Launchpad_Small.label>Small assembly launchpad</PF_Building_Launchpad_Small.label>
+  <PF_Building_Launchpad_Small.description>PFL test asset ported from the DMS:NF small launchpad.</PF_Building_Launchpad_Small.description>
+  <PF_Building_Rocket_CVOne.label>CV-1 basic rocket</PF_Building_Rocket_CVOne.label>
+  <PF_Building_Rocket_CVOne.description>CV-1 rocket for PFL testing.</PF_Building_Rocket_CVOne.description>
+  <PF_Building_Rocket_CVThree.label>CV-3 basic rocket</PF_Building_Rocket_CVThree.label>
+  <PF_Building_Rocket_CVThree.description>CV-3 rocket for PFL testing.</PF_Building_Rocket_CVThree.description>
+  <PF_Building_Control_Terminal.label>Orbital facility control terminal</PF_Building_Control_Terminal.label>
+  <PF_Building_Control_Terminal.description>Control terminal for PFL testing. Satisfies the pre-launch 'manned console' check.</PF_Building_Control_Terminal.description>
+  <PF_Building_Rocket_CabinExit.label>Rocket cabin hatch</PF_Building_Rocket_CabinExit.label>
+  <PF_Building_Rocket_CabinExit.description>Hatch connecting the rocket interior with the ground boarding gate.</PF_Building_Rocket_CabinExit.description>
+  <PF_Building_Rocket_UmbilicalTower.label>Umbilical tower</PF_Building_Rocket_UmbilicalTower.label>
+  <PF_Building_Rocket_UmbilicalTower.description>Boarding structure connecting the ground launchpad to the rocket interior.</PF_Building_Rocket_UmbilicalTower.description>
+</LanguageData>

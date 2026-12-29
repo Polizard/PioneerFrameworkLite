@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Vaccum.label>真空环境</PF_Vaccum.label>
+  <PF_Vaccum.description>真空环境不存在天气。</PF_Vaccum.description>
+</LanguageData>

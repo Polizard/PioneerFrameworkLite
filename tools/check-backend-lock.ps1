@@ -1,4 +1,4 @@
-﻿# check-backend-lock.ps1 -- guard for BACKEND-LOCK.md (ASCII-only on purpose:
+# check-backend-lock.ps1 -- guard for BACKEND-LOCK.md (ASCII-only on purpose:
 # Windows PowerShell 5.1 reads BOM-less files as ANSI).
 #
 # Usage:
@@ -72,7 +72,7 @@ try {
     }
 
     Write-Host "VIOLATION: backend changed without an authorization note." -ForegroundColor Red
-    Write-Host "  Required: Source/PioneerFramework/DesignNotes/后端变更授权-<date>-<topic>.md"
+    Write-Host "  Required: Source/PioneerFramework/DesignNotes/backend-change-auth-<date>-<topic>.md (or legacy Chinese prefix)"
     Write-Host "  See BACKEND-LOCK.md (rules 1-3). AI must propose, owner commits."
     Write-Host "  AI ASSISTANT: STOP NOW. Print this marker, then ask the user:" -ForegroundColor Red
     Write-Host "    NOSTEPANYMORE" -ForegroundColor Red

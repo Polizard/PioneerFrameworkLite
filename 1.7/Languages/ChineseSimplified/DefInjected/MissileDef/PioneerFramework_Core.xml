@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Missile_Standard.label>标准导弹</PF_Missile_Standard.label>
+  <PF_Missile_Standard.description>标准制导导弹弹体：8m 长主推方向型（液氢主网 + 肼 RCS），撞击式弹头。</PF_Missile_Standard.description>
+  <PF_Missile_TestCruise.label>标准导弹（巡航测试）</PF_Missile_TestCruise.label>
+  <PF_Missile_TestCruise.description>巡航测试专用：homingEngageDistance=500m，其余同 PF_Missile_Standard。</PF_Missile_TestCruise.description>
+</LanguageData>

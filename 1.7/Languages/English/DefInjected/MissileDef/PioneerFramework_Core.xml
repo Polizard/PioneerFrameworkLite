@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Missile_Standard.label>Standard missile</PF_Missile_Standard.label>
+  <PF_Missile_Standard.description>Standard guided missile body: 8 m main-thrust type (LH2 main network + hydrazine RCS) with impact warhead.</PF_Missile_Standard.description>
+  <PF_Missile_TestCruise.label>Standard missile (cruise test)</PF_Missile_TestCruise.label>
+  <PF_Missile_TestCruise.description>For cruise testing only: homingEngageDistance=500m, otherwise identical to PF_Missile_Standard.</PF_Missile_TestCruise.description>
+</LanguageData>

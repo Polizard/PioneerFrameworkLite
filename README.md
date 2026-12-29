@@ -1,3 +1,5 @@
+> [English Translation](#english-translation)
+
 # PioneerFrameworkLite（PFL）
 
 先驱框架 Lite 是 RimWorld 1.7 的地月系太空框架前置 Mod，提供：
@@ -89,9 +91,111 @@ dotnet test Source/PioneerFramework.Pure.Tests/PioneerFramework.Pure.Tests.cspro
 
 ## 行星框架扩展
 
-公开契约以 [通用天体 API](Source/PioneerFramework/Celestial/API/README.md) 为准（存档 v4，旧 v1/v2/v3 明确拒绝，要求新建测试世界）。地图配方与模块扩展见 [本地地图生成 API](Source/PioneerFramework/MapGeneration/API/README.md)。从 [CelestialCompSample 使用说明](Examples/CelestialCompSample/README.md) 开始：示例包含可加载的固定/范围 XML、独立 C# 组件、保存 codec、生成配置 patch 和开发者检查动作。按说明构建并作为独立 Mod 启用后，可检查多个实例的计数与保存恢复。
+公开契约以 [通用天体 API](Source/PioneerFramework/World/Celestial/API/README.md) 为准（存档 v4，旧 v1/v2/v3 明确拒绝，要求新建测试世界）。地图配方与模块扩展见 [本地地图生成 API](Source/PioneerFramework/MapGeneration/API/README.md)。从 [CelestialCompSample 使用说明](Examples/CelestialCompSample/README.md) 开始：示例包含可加载的固定/范围 XML、独立 C# 组件、保存 codec、生成配置 patch 和开发者检查动作。按说明构建并作为独立 Mod 启用后，可检查多个实例的计数与保存恢复。
 
 ## 许可证
 
 PioneerFrameworkLite 使用 **GNU General Public License v3.0（GPL v3）** 授权。
 完整文本见 [LICENSE](./LICENSE)。
+
+---
+
+## English Translation
+
+# PioneerFrameworkLite (PFL)
+
+PioneerFrameworkLite is a Cislunar space framework prerequisite Mod for RimWorld 1.7, providing:
+
+- Earth-Moon system orbital mechanics and N-body gravitational integration
+- Orbital maneuver planning, Lambert transfer, and rendezvous planning
+- Single-Part space station / spacecraft structures
+- Space station gunfire exchanges and 3D combat
+- Dynamic lunar surface generation and runtime PlanetLayer service
+- XML fixed/ranged celestial body templates, standalone Comps, dynamic creation/removal, and versioned instance saving
+- PFView 3D view and a reserved standalone outline module (Waylith backend migration pending)
+
+## Installation
+
+1. Place this repository as a Mod in RimWorld's `Mods` directory; the recommended folder name is `PioneerFrameworkLite`.
+2. Ensure **Harmony** (`brrainz.harmony`) is installed before launching the game.
+3. Enable `先驱框架Lite` in the Mod list.
+
+## Directory Structure
+
+```text
+About/                 Mod metadata
+1.7/                   Runtime data (Assemblies / Defs / Patches / AssetBundles / Textures)
+Shaders/               PFView outline Shader source files
+Source/PioneerFramework/ Main C# project
+Source/PioneerFramework.Tests/ Game integration xUnit tests (net10.0)
+Source/PioneerFramework.Pure.Tests/ Pure math xUnit tests (net10.0)
+tools/                 Build / validation / CI helper scripts
+```
+
+## 1.7 Dependency Migration
+
+The current target is RimWorld 1.7, Waylith, and .NET 10. `Source/GameReferences.props` unifies references for the main project and integration tests.
+Game DLLs use `Assembly-CSharp`, `UnityStubs`, `Waylith`, etc., and Harmony uses the 1.7 version (assembly 3.0.0.0).
+After refreshing local dependencies, version and SHA256 are recorded:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/update-game-dependencies.ps1
+powershell -ExecutionPolicy Bypass -File tools/check-game-dependencies.ps1
+```
+
+If a portable SDK is already prepared locally in `.zcode/dotnet10/`, build/check scripts will use it automatically; before invoking `dotnet` manually, you can run
+`. ./tools/Use-ProjectDotnet.ps1`. For fresh clones, install the exact SDK below.
+
+The retained standalone screen outline module depends on Unity CommandBuffer, and the current 1.7 compatibility layer only provides a placeholder implementation.
+This reserved module now explicitly returns an unavailable status; the main PFView pipeline is not wired to it. Custom rendering, Shaders, and in-game features still require actual in-game acceptance testing.
+
+## Build
+
+Requirements:
+
+- .NET SDK **10.0.402 (exact version)** — the repository's `global.json` sets `"rollForward": "disable"`, so installing any other version will **error immediately**.
+  This is intentional: the deliverable `1.7/Assemblies/PioneerFrameworkLite.dll` uses a **byte-for-byte** check, and the bytes are determined by the **compiler version**
+  (CI also pins 10.0.402). To change the SDK version, `global.json` and `.github/workflows/ci.yml` must be updated **together**, and the deliverable must be rebuilt.
+  Install (Administrator, into the standard dotnet root, side-by-side with existing versions):
+  ```powershell
+  Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:TEMP\dotnet-install.ps1"
+  & "$env:TEMP\dotnet-install.ps1" -Version 10.0.402 -InstallDir "C:\Program Files\dotnet"
+  ```
+  After installation, `dotnet --list-sdks` should also list `10.0.402`; inside the repository, `dotnet --version` must return `10.0.402`.
+- RimWorld 1.7 dependency DLLs placed in `Source/PioneerFramework/Libs/`
+
+```powershell
+dotnet build Source/PioneerFramework/PioneerFramework.csproj -c Release
+```
+
+Output DLL:
+
+```text
+1.7/Assemblies/PioneerFrameworkLite.dll
+```
+
+## Tests
+
+```powershell
+dotnet test Source/PioneerFramework.Tests/PioneerFramework.Tests.csproj
+dotnet test Source/PioneerFramework.Pure.Tests/PioneerFramework.Pure.Tests.csproj
+```
+
+## CI
+
+The repository includes GitHub Actions workflow `.github/workflows/ci.yml`, which executes:
+
+- Debug / Release builds
+- Deterministic build hash verification
+- Consistency check between the committed DLL and the CI Release build
+- xUnit tests
+- Defs / DefOf / runtime asset validation
+
+## Planetary Framework Extensions
+
+The public contract is governed by [Generic Celestial API](Source/PioneerFramework/World/Celestial/API/README.md) (save format v4; legacy v1/v2/v3 are explicitly rejected, requiring a new test world). For map recipes and module extensions, see [Local Map Generation API](Source/PioneerFramework/MapGeneration/API/README.md). Start with [CelestialCompSample Usage Guide](Examples/CelestialCompSample/README.md): the sample includes loadable fixed/ranged XML, a standalone C# component, a save codec, a generation config patch, and developer inspection actions. After building as instructed and enabling it as a standalone Mod, you can inspect counts and save/restore behavior across multiple instances.
+
+## License
+
+PioneerFrameworkLite is licensed under the **GNU General Public License v3.0 (GPL v3)**.
+See [LICENSE](./LICENSE) for the full text.

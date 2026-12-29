@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Armor_Steel.label>Rolled steel armor</PF_Armor_Steel.label>
+  <PF_Armor_Steel.description>Cheap and versatile. Protection 1.0 per mm (baseline).</PF_Armor_Steel.description>
+  <PF_Armor_Ceramic.label>Ceramic armor</PF_Armor_Ceramic.label>
+  <PF_Armor_Ceramic.description>More effective against kinetic rounds, but brittle. Protection 1.8 per mm.</PF_Armor_Ceramic.description>
+  <PF_Armor_Composite.label>Composite armor</PF_Armor_Composite.label>
+  <PF_Armor_Composite.description>Expensive. Protection 2.6 per mm.</PF_Armor_Composite.description>
+</LanguageData>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Armor_Steel.label>轧钢装甲</PF_Armor_Steel.label>
+  <PF_Armor_Steel.description>便宜、通用。每毫米防护 1.0（基准）。</PF_Armor_Steel.description>
+  <PF_Armor_Ceramic.label>陶瓷装甲</PF_Armor_Ceramic.label>
+  <PF_Armor_Ceramic.description>对动能弹更有效，但脆。每毫米防护 1.8。</PF_Armor_Ceramic.description>
+  <PF_Armor_Composite.label>复合装甲</PF_Armor_Composite.label>
+  <PF_Armor_Composite.description>贵。每毫米防护 2.6。</PF_Armor_Composite.description>
+</LanguageData>

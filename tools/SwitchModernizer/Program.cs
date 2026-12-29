@@ -21,7 +21,7 @@ void Bump(string k) => stats[k] = stats.GetValueOrDefault(k) + 1;
 
 foreach (var file in Directory.EnumerateFiles(rootDir, "*.cs", SearchOption.AllDirectories))
 {
-    if (file.Contains("ThirdParty") || file.Contains("已弃置") || file.Contains("/obj/") || file.Contains("/bin/")) continue;
+    if (file.Contains("ThirdParty") || file.Contains("Deprecated") || file.Contains("已弃置") || file.Contains("/obj/") || file.Contains("/bin/")) continue;
     var text = File.ReadAllText(file);
     if (!text.Contains("switch (")) continue;
     var tree = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Latest), file);

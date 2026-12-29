@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_BarrenRiverbed.label>Barren riverbed</PF_BarrenRiverbed.label>
+  <PF_BarrenRiverbed.description>Dried riverbeds and lake basins left by ancient waterways, exposing dark bedrock; no liquid water, only lower terrain and finer sediment.</PF_BarrenRiverbed.description>
+  <PF_BarrenRiverbed.settleWarning>There is no breathable atmosphere here. Prepare sealed living quarters, EVA gear, and thermal protection before landing.</PF_BarrenRiverbed.settleWarning>
+</LanguageData>

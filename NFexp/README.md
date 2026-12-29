@@ -1,3 +1,5 @@
+> [English Translation](#english-translation)
+
 # NFexp — PFL 的内容附属包
 
 > 2026-11-17：从空壳转为 **PFL 默认天体内容** 的持有者。PFL 的 `1.7/Defs` 已不再包含任何星系/天体。
@@ -77,3 +79,87 @@ powershell -ExecutionPolicy Bypass -File tools/Deploy-NFexpToGame.ps1
 ## 8. 已知的临时状态
 
 - `CelestialSystems.xml` 里的 `<populationPolicy>` 被注释掉了（2026-11-17，为测试方便只保留地月系与赭砂）；恢复 = 取消注释，`PF_DefaultCelestialPopulation` 定义仍在。
+
+---
+
+## English Translation
+
+# NFexp — Content Add-on Pack for PFL
+
+> 2026-11-17: Converted from an empty shell into the holder of **PFL's default celestial body content**. PFL's `1.7/Defs` no longer contains any star systems/celestial bodies.
+
+## 1. One-Sentence Summary
+
+PFL handles only mechanisms and skeletons, while NFexp holds the concrete filler that "should not be stuffed into the framework": star systems and celestial bodies, planet kinds, ecological/visual profiles, map recipes, and future payloads / parts / buildings / research / recipes.
+
+## 2. Why It Is a Separate Mod
+
+| Reason | Explanation |
+|---|---|
+| Framework carries no content | PFL's deliverables and determinism gates should not be perturbed by "adding a planet" |
+| Debugging cost | DMS:NF is large and its mechanics are nearly unrelated to PFL; NFexp depends only on PFL and is minimally runnable |
+| Future convergence | The target state is merging into DMS:NF as the content layer of the full version; for now, keep it independently evolvable |
+
+## 3. Boundaries (Hard Constraints)
+
+1. **Do not modify PFL's mechanisms or backend**—use only its public APIs and Defs; PFL's backend lock does not apply here, but "do not overstep boundaries" applies equally;
+2. **Do not work around missing hooks here**—when a new API is needed on the PFL side, go through an authorization document in PFL first; NFexp must not invent shadow mechanisms;
+3. **Independent packageId**: `NewFrontierTeam.NFexp`; save prefixes must not mix with PFL / DMS:NF.
+
+## 4. Directory Structure
+
+```
+NFexp/
+├── About/About.xml                    Depends on PFL, loadAfter PFL, 1.7 only
+├── LoadFolders.xml                    Declares only v1.7 → 1.7/
+└── 1.7/
+    ├── Defs/
+    │   ├── CelestialBodies/
+    │   │   ├── CelestialBodies_SolarSystem.xml     Sun / Earth / Moon / ZheSha
+    │   │   └── CelestialBodies_PlanetKinds.xml     6 planet kind presets
+    │   └── CelestialFramework/
+    │       ├── CelestialSystems.xml                Default star system PF_DefaultCelestialSystem
+    │       ├── CelestialPopulation.xml             Procedural star system policy (currently commented out in the system Def)
+    │       ├── CelestialProfiles.xml               Earth/Moon ecological profiles
+    │       ├── CelestialPlanetKindProfiles.xml     Planet kind ecological profiles
+    │       ├── CelestialVisualProfiles.xml         Earth/Moon/ZheSha/star visuals
+    │       ├── CelestialPlanetKindVisuals.xml      Planet kind visuals
+    │       └── LocalMapRecipes.xml                 Local map recipes
+    ├── Patches/                       (empty)
+    ├── Languages/{ChineseSimplified,English}/Keyed/   (empty)
+    └── Textures/                      (empty)
+```
+
+No `Assemblies/` for now: pure content, no DLL. When C# code needs to be written, create a `Source/NFexp/` project and output its artifact to `1.7/Assemblies/`.
+
+## 5. Load Order and Dependencies
+
+```
+Harmony → PioneerFrameworkLite → NFexp
+```
+
+**NFexp is now required at game start**: PFL's `CelestialWorldBootstrap.DefaultSystem` still points to `PF_DefaultCelestialSystem`, and that Def now lives in this pack.
+
+- With NFexp installed: the celestial framework is enabled during world generation;
+- With only PFL installed: `CelestialWorldBootstrapHooks.BeginFreshWorld` cannot find the system definition, logs a warning, and **skips the celestial framework** (no longer interrupts vanilla world generation).
+
+## 6. Deployment
+
+```powershell
+# 先 PFL（构建 + 同步 1.7 包），再 NFexp
+powershell -ExecutionPolicy Bypass -File tools/Deploy-LiteToGame.ps1 -Version 1.7
+powershell -ExecutionPolicy Bypass -File tools/Deploy-NFexpToGame.ps1
+```
+
+Target directories: `Mods\PioneerFrameworkLite` and `Mods\NFexp`. Both must be present for the celestial system to appear in-game.
+
+## 7. Path Conventions for Tests and Validation
+
+- C# tests copy Def XMLs from both trees into `Defs\` in the output directory (two `<None Include>` entries in `PioneerFramework.Tests.csproj`), so test code continues reading from `Defs\<relative-path>`;
+- `CelestialDefaultContentTests.DataPath` checks `1.7/Defs` first, then falls back to `NFexp/1.7/Defs`;
+- `tools/validate_config.py` adds `NFexp/1.7/Defs` to its scan list (body validation still runs; package-level checks like About/Assemblies still apply only to PFL's 1.6/1.7);
+- Python tool tests (`test_celestial_payload.py` / `test_map_generation_config.py`) use the same "PFL first, then NFexp" lookup.
+
+## 8. Known Temporary State
+
+- `<populationPolicy>` in `CelestialSystems.xml` is commented out (2026-11-17, keeping only Earth-Moon system and ZheSha for testing convenience); to restore, uncomment it—the `PF_DefaultCelestialPopulation` definition is still present.

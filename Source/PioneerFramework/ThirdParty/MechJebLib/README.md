@@ -1,3 +1,5 @@
+> [English Translation](#english-translation)
+
 # ThirdParty/MechJebLib —— 逐字移植的 MechJebLib 数值底座
 
 **本目录下的 `.cs` 文件不是我们的代码。** 它们是从 MechJeb2 逐字复制的上游文件，
@@ -220,3 +222,229 @@ for f in $(cd "$DST" && find . -name '*.cs' | sed 's|^\./||'); do diff -q "$SRC/
 `Statics` 无法在 net8 下编译。**该前提已消失** —— 同日用户裁定 `Pure.Tests` 由 net8.0 改为 **net48**，
 移植面整份 `Compile Include`，net8/net48 分裂不复存在。
 ⇒ 本项**不再是待办**；若日后有人把 `Pure.Tests` 改回 net8，这条会立刻复活。
+
+---
+
+## English Translation
+
+# ThirdParty/MechJebLib — Verbatim-Ported MechJebLib Numerical Foundation
+
+**The `.cs` files in this directory are not our code.** They are upstream files copied verbatim from MechJeb2
+to replace our in-house numerical utilities that relied on manual guardrails (rootfinding / minimization / propagation / anomaly conversion / orbital geometry and events).
+
+## Source
+
+| Item | Value |
+|---|---|
+| Upstream Repository | `https://github.com/MuMech/MechJeb2` (local reference clone `D:\tmp\MechJeb2`) |
+| Branch / Commit | `dev` @ `c5a6d8f` |
+| Upstream Path | `MechJebLib/` |
+| Original Authors | Lamont Granquist, Sebastien Gaggini, and MechJeb contributors |
+| License | See next section |
+
+## License
+
+The header of every file preserves the upstream SPDX identifier verbatim:
+
+```
+SPDX-License-Identifier: LicenseRef-PD-hp OR Unlicense OR CC0-1.0 OR 0BSD OR MIT-0 OR MIT OR LGPL-2.1+
+```
+
+This is a **disjunction of permissive licenses** ("OR" = the user may choose any one). This project selects **MIT**,
+because MIT is a standard SPDX license (`LicenseRef-PD-hp` is a custom upstream reference identifier whose meaning requires self-interpretation)
+and is compatible with this project's GPL-3.0.
+
+> ⚠ **Do not confuse this with `LICENSE.md` at the root of the MechJeb2 repository**: that file declares **GPL-3.0**,
+> which governs `MechJeb2/` (the KSP mod itself, including host-layer code such as `OrbitExtensions.cs`).
+> `MechJebLib/` is an independently licensed pure numerical library — all 90 files under `MechJebLib/` carry the SPDX line above without exception.
+>
+> Therefore, the compliance obligation for "porting MechJebLib's numerical code" is **preserving file-header attribution + this document**;
+> whereas "porting `MechJeb2/OrbitExtensions.cs`" (host layer) falls on the GPL-3.0 side.
+
+## Porting Scope (P0)
+
+Only the **self-contained, no-alglib, no-Unity/KSP** subset is taken. Total of **35 files** (verified by on-disk inventory on 2026-09-22),
+arranged following the upstream directory structure verbatim:
+
+```
+Primitives/     V3  M3  Q3  Dual  DualV3  Scale  Vec  VecOps
+Utils/          Statics  Check  Logger  MechJebLibException  ObjectPool
+Rootfinding/    Bisection  BrentRoot  Newton
+Minimization/   BrentMin
+TwoBody/        Shepperd  Farnocchia
+Functions/      Angles  Astro  SingleImpulseHyperbolicBurn
+Lambert/        Izzo
+Maneuvers/      Simple
+FunctionImpls/  RealDeltaVToChangeApoapsisPrograde
+ODE/            AbstractIVP  AbstractRungeKutta  BS3  DP5  DP8  DenseNode  DenseOutput  Event  Tsit5
+Interpolants/   IInterpolant
+```
+
+> ⚠ **The authoritative count and list come from `find . -name '*.cs'`**: this list previously omitted `Lambert/Izzo.cs` and therefore long read "34 files";
+> corrected during verification on 2026-09-22. Re-inventory after adding new ported files instead of reusing old counts.
+
+**`ODE/` was added on 2026-09-18 by user ruling** (original quote: *"Add it right away, stop hand-rolling it"*). See the "hand-written RK4" item below for the reason —
+without it, upstream `TwoBodyTests` (acceptance tests for `Shepperd`/`Farnocchia`) could not be brought over, leaving the P0 core without upstream verification.
+
+**`Maneuvers/Simple.cs` + `FunctionImpls/RealDeltaVToChangeApoapsisPrograde.cs`** were added on the same day for **A4 (1 end-to-end Operation)**:
+`OperationCircularize` / `OperationInclination` / `OperationEllipticize` depend only on them
+(**these three have no alglib dependency and are portable**), whereas most functions in `OrbitalManeuverCalculator` depend on `ChangeOrbitalElement`
+— **which depends on alglib and belongs to P1**. The upstream test `ManeuversTests/Simple.cs` was brought over alongside them.
+
+> ⚠ **`ODE/` is positioned as a "numerical reference for the verification layer", not a production propagator.**
+> The production propagation authority is **`NBodyIntegrator.ThirdOrderTaylorStep`** (our multi-body 3rd-order Taylor).
+> **Do not wire the ported integrators into the game's physics step or planning path** — that would create a second propagation chain parallel to Taylor,
+> which is exactly the "two authorities for one concept" failure mode. See the ruling block in §14.3 of the *MechJeb Reference Overhaul Plan*.
+
+**Deliberately excluded** (with reasons):
+
+| Excluded | Reason |
+|---|---|
+| All of `Maneuvers/` **except `Simple.cs`**, all of `PSG/`, `Utils/AutoDiff.cs` | Depend on vendored `alglib` (separate license). Belongs to P1, with plans to replace `minbleic` with "grid scan + Brent" |
+| `OrbitPool` / `PatchedConics` / `SOI_intercept` | Dead code with zero callers across the entire upstream repository |
+| `Primitives/H1` `H3` `HBase` `Hn` | Referenced only by `FuelFlowSimulation` and each other; unrelated to this closure |
+| `Utils/NullableAttributes.cs` | BCL polyfill for net48/netstandard; causes duplicate definitions with the BCL on net8 targets |
+| `FuelFlowSimulation/` `Control/` `HoverslamSimulation/` | Outside the P0 closure (host/landing/ascent related) |
+| `Functions/Interpolants.cs` | `ODE/DenseOutput.cs` requires `Interpolants/IInterpolant.cs` (a different file of the same name under the `Functions/` namespace) |
+
+> The closure was **measured** (traced layer-by-layer along `using`), not estimated. Along the way,
+> `Functions/SingleImpulseHyperbolicBurn.cs` (referenced by `Astro.cs:838`) was initially missed — the compiler caught it.
+> If adding ported files in the future, **re-run the closure the same way** instead of relying on memory.
+
+## Current Build Environment: RimWorld 1.7 / .NET 10
+
+Both the main project and the two numerical test projects now use `net10.0`. During the 2026-10-14 migration, only the
+`Asinh/Atanh/Acosh` calls in `Functions/Angles.cs`, `Lambert/Izzo.cs`, and `TwoBody/Farnocchia.cs` were explicitly qualified with `MechJebLib.Utils.Statics` to resolve name collisions with modern
+`System.Math`; the formulas, evaluation order, and implementations of those calls remain unchanged.
+`MechJebLibTest/StaticTests.cs` similarly qualifies `Statics.Clamp` explicitly, with assertions unchanged.
+
+Full acceptance also reproduced a cancellation error for extreme ellipses in `Maneuvers/Simple.cs`: the original angular-momentum expression
+subtracted two nearly equal squared terms. It is now computed using the mathematically equivalent `h² = 2 mu rp ra / (rp + ra)`,
+keeping the orbital model and minimum-delta-V branch selection unchanged. Added a deterministic regression test with `rp=1e4, ra=1e17`;
+it failed before the fix and passed after. The original randomized ellipse test was switched to two fixed seeds
+and independently verifies periapsis from state angular momentum and eccentricity, retaining the original 1e-4 error threshold and apoapsis assertion.
+This is an explicitly documented numerical-stability change.
+
+Both `Source/MechJebLibTest/` and `Source/PioneerFramework.Pure.Tests/` continue to link the same
+numerical source files with no RimWorld / Unity references. The net48 notes below are pre-migration history.
+
+### L1: What Was Ported and What Was Omitted
+
+Ported **40 test files** from `MechJebLibTest` (including 2 support files `AssertionExtensions` / `ApproximateEqualException`),
+covering `RootfindingTests`, `FunctionsTests` (including 4 `KeplerianFromStateVectors*`), **`TwoBodyTests` (`Shepperd`/`Farnocchia`)**,
+`Utils/StaticsTests/TrigonometryTests`, `StaticTests`, and all of `Primitives/{V3,M3,Q3}Tests`.
+
+**Not ported, and why**:
+
+| Omitted | Reason |
+|---|---|
+| `ODETests/` | Directly tests the upstream `ODE` integrators themselves. **We already have `TwoBodyTests` using `DP5` as a reference**, covering our use case; and `ODETests` depends on all of `Functions`/`Astro`. **Adding it later is a separate decision** |
+| `LambertTests/`, `ManeuversTests/` (**except `Simple.cs`**, which is ported), `PSGTests/`, `ControlTests/`, `HoverslamTests.cs` | **`Izzo` is ported** under `Lambert` (see table above), but its upstream tests are not yet ported; remaining modules are not ported (`Maneuvers` and `PSG` depend on alglib) |
+| `Primitives/HTests.cs`, `VecTests`, `VecOpsTests`, `Utils/ObjectPoolTests.cs` | The types were ported along with `ODE/`, but their tests are not yet ported — **candidates to add later** (currently covered indirectly by `TwoBodyTests`) |
+| `Utils/AutoDiffTests.cs` | Depends on alglib |
+| `TestInitialization.cs` | **Its behavior was merged into this project's own `TestCulture.cs`** (`ObjectPoolBase.UseGlobal = false`). Reason: an assembly may have only one `[assembly: TestFramework]`, and that hook is already occupied by `TestCulture`. **Behavior matches upstream** |
+| `Properties/AssemblyInfo.cs` | Pure assembly metadata (title/GUID/ComVisible), unrelated to tests |
+
+### ⚠ An Upstream Test Environment Assumption (We Added `TestCulture.cs`)
+
+Upstream `StaticTests.ToSITest` asserts `double.PositiveInfinity.ToSI() == "Infinity"`,
+whereas `Statics.ToSI` formats non-finite values with `d.ToString()` (**unformatted ⇒ uses current culture**).
+On zh-CN machines, `PositiveInfinitySymbol` is `"∞"` ⇒ **this upstream assertion necessarily fails on non-English machines**.
+This is an upstream test environment assumption, **not a porting defect** (the ported file diff is empty).
+Resolution = `Source/MechJebLibTest/TestCulture.cs` (**this project's infrastructure file, not a ported file**) pins the test process culture to
+`InvariantCulture`, matching `tools/test-all.ps1` forcing `DOTNET_CLI_UI_LANGUAGE=en`.
+
+### ✅ Resolved: The Hand-Written RK4 Debt
+
+The L3 cross-verification harness previously contained a **hand-written RK4** numerical propagator. It existed **only because `ODE/` had not yet been ported**,
+while this project's methodology explicitly opposes home-grown solvers (§11.3: the root cause of the §23–§29 seven-in-a-row failure streak was "deriving each solver from scratch and propping it up with manual guardrails").
+
+**Resolved on 2026-09-18**: User ruled to add `ODE/` ⇒ the hand-written RK4 **and its self-check test cases were deleted together**,
+and the numerical third party in the cross-verification harness was switched to **upstream `DP5`** (and states were nondimensionalized to μ=1, `|r|`=O(1)
+to align with the upstream test scale regime — `Hmin = EPS` is an absolute quantity, and without this the solver operates in a completely different regime).
+**`TwoBodyTests` was also brought over and is all green**, so upstream verification of `Shepperd`/`Farnocchia` is no longer absent.
+
+> **A note for the next person tempted to hand-roll a solver**: this piece existed for a few days, during which it "appeared to work".
+> Its replacement is an upstream integrator verified by ~5000 test cases. **There is no reason to write another one yourself.**
+
+
+## ⚠ Port Surface Modification Rules (**Rewritten after 2026-09-26 user ruling; original "verbatim invariant = not a single character may change" is deprecated**)
+
+> Original user quote: **"When necessary, we may modify the ported MJ parts so that as little conversion as possible is needed between ported MJ and our PFL."**
+> ⇒ The old guardrail "**diff must be empty**" is **no longer a ban**. Its real value is that "**the 6179 upstream test cases are our strongest verification asset**",
+> so the new rules divide changes into three tiers based on **"how much verification cost a change incurs"**:
+
+| Tier | Allowed Form | Upstream Tests | Criterion |
+|---|---|---|---|
+| **T-A ✅ Encouraged** | **Statement-level rewrites leaving formulas and evaluation order unchanged**: hoist loop invariants / extract locals / compute identical subexpressions once / add `AggressiveInlining` | **Still all green** ⇒ asset intact | Bitwise diff + **no reduction in ported test count** |
+| **T-B ⚠ Case-by-case Ruling** | **Add optional parameters whose default value = upstream behavior** (e.g., parameterize "polar axis", default `+z`) | Still green, but **the host path is not covered by upstream** | Requires **custom** differential test: host path vs upstream path (default args) compared bitwise |
+| **T-C ❌ Do Not Do** | **Change formulas / change conventions / change default tolerances / change iteration caps** | **Red** ⇒ asset invalidated | Requires building an entire replacement verification suite. **Not worth it** |
+
+**⚠ `Math.Pow(x,2.0) → x*x` is NOT T-A**: whether `pow` special-cases `y=2.0` is not guaranteed by the CLR/CRT,
+and the target runtime is Unity/Mono's libm ⇒ **pending measurement**. **Only `Statics.Powi(x,3)` is provable** (square-multiply order matches C# associativity).
+
+**Change Log (record each change here: file · why · whether upstream tests remain all green)**:
+
+### Batch 5 "Type Unification" (2026-09-28) — All **T-A** (assertions and evaluation order unchanged), upstream **6207/6207 still all green**
+
+| Change | Affected Files | Why | Upstream Tests |
+|---|---|---|---|
+| **Renamed 6 NED body constants**: `up/down/left/right/forward/back` → `bodyUp/bodyDown/bodyLeft/bodyRight/bodyForward/bodyBack` (**no values changed**) | Former `Primitives/V3.cs` + 9 upstream test files (`Q3Tests/*`, `M3Tests/*`, `V3Tests/*`), **139 occurrences total** | After type unification (U2/U3), these 6 NED constants collided with the **world-frame** constants of the same names on host `DVector3` (same names, orthogonal values) ⇒ one side had to be renamed; the side whose "names were lying" was renamed | Still all green |
+| **Deleted `Primitives/V3.cs`**, turning `V3` into an alias pointing to the host: `global using V3 = PioneerFramework.DVector3;` | Added `_PFL/GlobalAlias.cs` (**the only non-upstream file in this directory**, `_PFL` prefix + file-header declaration); `MechJebLibTest` `LangVersion` 8 → 12 (`global using` requires C# ≥ 10) | User ruled on 2026-09-26 to "unify `V3` and `DVector3`"; upstream test source therefore **required zero character changes** | Still all green |
+| **Adopted upstream semantics for 4 diverging members** | Merged `Base/Core/DVector3.cs`: `Equals` (NaN equals NaN) · `ToString` (`[G17]` invariant culture + `IFormattable`) · `normalized` (NaN→zero) · `Normalize()` (NaN→zero + assigns `this`) | Let upstream win ⇒ those assertions (`EqualityHashingTests` / `StringRepresentationTests`) remain valid | Still all green |
+| **Deleted two identity conversion functions** (the `OrbitView` pair + two forwarders in `OrbitAdapter`) | 39 host call sites + 27 sites across two test projects | After type unification they degenerated into "copy three components verbatim" ⇒ zero behavior change, pure subtraction (§12.4) | N/A (host / in-house files) |
+
+⇒ Net effect: **a single double-precision 3-vector type across the entire codebase**, and host `DVector3` is now covered by all 6207 upstream test cases (the "free gain" of §12.4).
+⚠ **File count note**: `find . -name '*.cs'` now includes the single extra **in-house** file `_PFL/GlobalAlias.cs` (not from upstream).
+
+**Verification command (changed to "report diffs" instead of "must be empty")**:
+
+```bash
+SRC=/path/to/MechJeb2/MechJebLib; DST=Source/PioneerFramework/ThirdParty/MechJebLib
+for f in $(cd "$DST" && find . -name '*.cs' | sed 's|^\./||'); do diff -q "$SRC/$f" "$DST/$f" || echo "DIFF: $f"; done
+```
+
+### U-4 "Azimuth Reference Unification" — ⛔ **Reverted after trial on 2026-10-01** (T-C tier; upstream tests **do fail**)
+
+**Conclusion: do not do (remains "logged, not unified").** The user initially ruled "do it" on 2026-10-01, but **measurement overturned the impact estimate made at the time**, so it was reverted under the T-C rule.
+
+| What Was Tried | Result | Why Reverted |
+|---|---|---|
+| Changed `LongitudeFromBCI` azimuth reference to host convention (`Atan2(-r.z, r.x)` → `Atan2(r.x, -r.z)`), synced `RhatFromLatLng`, and rewrote `ECIToENU`/`ENUToECI` matrices for the new λ | **Upstream tests failed ≥2** (gate measured `Failed: 2`; one confirmed = `FunctionsTests.ECIToPitchHeadingTest1` line 80, expected π/2, got 3π/2) | Belongs to **T-C (convention change)**: would require modifying **expected values in upstream tests**, and "keep expected values unchanged" is the red line of the port surface (by contrast, Batch 5 type unification was T-A precisely because not a single assertion changed) |
+
+**Why the original impact estimate was wrong (archived for next time)**: I only grepped the three **core symbols** `LongitudeFromBCI`/`ECIToENU`/`ENUToECI`,
+while what actually fed them into assertions were the **wrapper layers** (`ECIToPitchHeading` ← `ECIToENU`; `VelocityForInclination`/`HeadingForLaunchInclination` ← `Simple.cs`).
+⇒ Same family of lesson as P1: **before changing this family, count the wrapper layers together** ("whose output changes" must be counted by dependency closure, not by symbol name).
+
+### External Upstream Dependency: `JetBrains.Annotations` — Not Added, Provided Free by Unity
+
+`Functions/Angles.cs` has 6 `[UsedImplicitly]` attributes (pure ReSharper hints, **zero runtime semantics**),
+coming from `using JetBrains.Annotations;`.
+
+- **Main project (net48 + Unity)**: `UsedImplicitlyAttribute` **already exists in RimWorld's bundled
+  `UnityEngine.CoreModule`** (Unity includes this JetBrains annotation) ⇒ `using` resolves directly to it,
+  **requiring no package**. Verified: attempting to add `JetBrains.Annotations` via `PackageReference` immediately causes
+  **CS0433 (type exists in both Unity and the package)**.
+- Therefore **no package is added** and **no attributes are removed from the file** ⇒ verbatim invariant stays fully intact.
+- ⚠ This is also the second reason these files **cannot enter a net8 project**: net8 has no Unity, so `using JetBrains.Annotations;`
+  fails to compile because the namespace cannot be found.
+
+## Boundary with Our Code
+
+- This directory contains **only upstream code**. Our own adapter layer (`OrbitView` / `BodyView` / `ITargetView` / `PlanNode`)
+  and our own algorithms **must never be placed here**.
+- Ported files keep upstream namespaces (`MechJebLib.*`) and upstream type names ⇒
+  "which is upstream and which is ours" is mechanically decidable at both the filesystem and namespace levels.
+- **Single source of truth**: each concept introduced in this directory may have only one authority. If an existing implementation of ours overlaps with it,
+  delete ours per J2 of the *MechJeb Reference Overhaul Plan* §14.2 — never "port one and keep one".
+
+### ✅ Resolved: Duplicate Authority `Base/Core/MJStatics.cs` (noted 2026-09-22)
+
+`PioneerFramework.MJStatics` was a **hand-copied incomplete version** of upstream `MechJebLib.Utils.Statics` and had already drifted
+(`Asinh/Atanh/Acosh` were naive one-liners). **That file was deleted on 2026-09-18**, and `Base/Orbital/Gooding.cs`
+was changed to use `using static MechJebLib.Utils.Statics` directly (its file header keeps this history comment).
+
+The previous reason "cannot do this right now" was structural: `Gooding.cs` was linked into **net8** `Pure.Tests`, while the ported
+`Statics` could not compile under net8. **That premise has disappeared** — on the same day, the user ruled to change `Pure.Tests` from net8.0 to **net48**,
+so the entire port surface is included via `Compile Include`, and the net8/net48 split no longer exists.
+⇒ This item is **no longer pending**; if anyone ever reverts `Pure.Tests` back to net8, this issue will immediately return.

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Weapon_ProjectileCannon.label>Cannon</PF_Weapon_ProjectileCannon.label>
+  <PF_Weapon_ProjectileCannon.description>Standard space cannon firing high-velocity projectiles (default weapon part reference).</PF_Weapon_ProjectileCannon.description>
+  <PF_Weapon_Laser.label>Laser cannon</PF_Weapon_Laser.label>
+  <PF_Weapon_Laser.description>Rapid-fire directed-energy weapon with instant hitscan beam and no lead required. High accuracy, low per-shot damage.</PF_Weapon_Laser.description>
+  <PF_Weapon_MissileLauncher.label>Missile launcher</PF_Weapon_MissileLauncher.label>
+  <PF_Weapon_MissileLauncher.description>Launches guided missiles capable of bypassing obstacles.</PF_Weapon_MissileLauncher.description>
+  <PF_Weapon_MissileLauncher_CruiseTest.label>Missile launcher (cruise test)</PF_Weapon_MissileLauncher_CruiseTest.label>
+  <PF_Weapon_MissileLauncher_CruiseTest.description>For cruise testing only: projectile PF_Missile_TestCruise.</PF_Weapon_MissileLauncher_CruiseTest.description>
+  <PF_Weapon_DroneLauncher.label>Drone launcher</PF_Weapon_DroneLauncher.label>
+  <PF_Weapon_DroneLauncher.description>Launches armed drones that fire automatically upon entering the terminal phase.</PF_Weapon_DroneLauncher.description>
+  <PF_Weapon_DroneGun.label>Drone autocannon</PF_Weapon_DroneGun.label>
+  <PF_Weapon_DroneGun.description>Compact autocannon mounted on a drone.</PF_Weapon_DroneGun.description>
+</LanguageData>

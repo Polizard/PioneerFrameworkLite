@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Propellant_Hydrogen.label>液氢</PF_Propellant_Hydrogen.label>
+  <PF_Propellant_Hydrogen.description>核热引擎工质，高比冲。适合长航程机动与轨道转移。</PF_Propellant_Hydrogen.description>
+  <PF_Propellant_Chemical.label>化学推进剂</PF_Propellant_Chemical.label>
+  <PF_Propellant_Chemical.description>通用化学推进剂，大推力低比冲。适合大质量船与逃逸机动。</PF_Propellant_Chemical.description>
+  <PF_Propellant_Xenon.label>氙</PF_Propellant_Xenon.label>
+  <PF_Propellant_Xenon.description>电推进工质，极高比冲极低推力。适合精细轨道调整。</PF_Propellant_Xenon.description>
+  <PF_Propellant_Hydrazine.label>肼</PF_Propellant_Hydrazine.label>
+  <PF_Propellant_Hydrazine.description>单组元肼 RCS 工质，小推力中比冲。导弹/火箭的姿态与微调副网用；与主网异工质以区分消耗。</PF_Propellant_Hydrazine.description>
+  <PF_Propellant_IntakeAir.label>进气空气</PF_Propellant_IntakeAir.label>
+  <PF_Propellant_IntakeAir.description>进气道从大气中自动充填的工质（免费）。吸气式发动机按混合比同时消耗空气与燃料；空气抽干即熄火，熄火期间不烧燃料。真空里无法充填；悬浮（相对空气静止）同样充不进。</PF_Propellant_IntakeAir.description>
+</LanguageData>

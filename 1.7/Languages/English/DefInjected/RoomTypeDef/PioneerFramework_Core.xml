@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_RoomType_Living.label>Living quarters</PF_RoomType_Living.label>
+  <PF_RoomType_Living.description>Compartment for crew living and rest.</PF_RoomType_Living.description>
+  <PF_RoomType_Medical.label>Medical bay</PF_RoomType_Medical.label>
+  <PF_RoomType_Medical.description>Compartment equipped with medical facilities for treating the wounded.</PF_RoomType_Medical.description>
+  <PF_RoomType_Storage.label>Storage bay</PF_RoomType_Storage.label>
+  <PF_RoomType_Storage.description>Compartment for storing supplies.</PF_RoomType_Storage.description>
+</LanguageData>

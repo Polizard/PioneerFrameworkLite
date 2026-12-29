@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_ShipDeployer.label>PF 调试台（旧，已弃用）</PF_ShipDeployer.label>
+  <PF_ShipDeployer.description>已弃用的调试建筑：测试入口已迁到 dev mode 的 Debug 菜单 →「PFL 测试」页签。此建筑无功能，仅存档兼容。</PF_ShipDeployer.description>
+  <PF_Mote_PreciseStrike.label>精确炮击标记</PF_Mote_PreciseStrike.label>
+  <PF_Building_ActiveRadar.label>主动雷达</PF_Building_ActiveRadar.label>
+  <PF_Building_ActiveRadar.description>大型主动相控阵雷达。开机时探测距离显著提高，但自身信号也随之升高——被更早发现的代价（W1）。波束可跟踪目标、指定方位或自动扫掠。</PF_Building_ActiveRadar.description>
+  <PF_Building_Tank_IntakeAir.label>空气罐</PF_Building_Tank_IntakeAir.label>
+  <PF_Building_Tank_IntakeAir.description>为吸气式发动机储备空气。飞行中由进气道自动充填（充填量 ∝ 进气面积 × 空气密度 × 空速），罐满即停。</PF_Building_Tank_IntakeAir.description>
+  <PF_Building_IntakeAir.label>进气道</PF_Building_IntakeAir.label>
+  <PF_Building_IntakeAir.description>把大气里的空气压进本船的空气罐。充填速率 = 系数 × 进气面积 × 空气密度 × 空速 —— 悬停（空气相对速度≈0）与真空里都不进气。</PF_Building_IntakeAir.description>
+  <PF_Building_Thruster_AirBreathing.label>吸气式发动机</PF_Building_Thruster_AirBreathing.label>
+  <PF_Building_Thruster_AirBreathing.description>烧液氢、抽空气（15:1）的吸气式发动机：推力正比空气密度（升空即衰减），空气抽干或飞进真空会熄火 —— 熄火期间不耗燃料。适合大气内巡航与助推，不能入轨。</PF_Building_Thruster_AirBreathing.description>
+  <PF_Building_Thruster_TestSuper.label>测试用超级矢量引擎（调试）</PF_Building_Thruster_TestSuper.label>
+  <PF_Building_Thruster_TestSuper.description>调试件：全矢量（RCS）推进，单台 300 MN 级——用来把地图站这种万吨级目标吊在空中。不是玩法件，建造菜单里没有它。</PF_Building_Thruster_TestSuper.description>
+  <PF_Building_Jammer.label>干扰机</PF_Building_Jammer.label>
+  <PF_Building_Jammer.description>大型压制式干扰机。开机后抬高敌方传感器的探测阈值（作用范围随距离衰减），代价是自身信号显著升高、并成为反辐射武器的靶子。</PF_Building_Jammer.description>
+  <PF_Building_Tank_Hydrogen.label>液氢储罐</PF_Building_Tank_Hydrogen.label>
+  <PF_Building_Tank_Hydrogen.description>储存液氢工质的大型储罐。罐内工质会计入所属飞船的推进剂账户，供引擎消耗。</PF_Building_Tank_Hydrogen.description>
+  <PF_Building_Tank_Chemical.label>化学推进剂储罐</PF_Building_Tank_Chemical.label>
+  <PF_Building_Tank_Chemical.description>储存化学推进剂的大型储罐。罐内工质会计入所属飞船的推进剂账户，供引擎消耗。</PF_Building_Tank_Chemical.description>
+  <PF_Building_Tank_Xenon.label>氙储罐</PF_Building_Tank_Xenon.label>
+  <PF_Building_Tank_Xenon.description>储存氙气工质的储罐。罐内工质会计入所属飞船的推进剂账户，供电推引擎消耗。</PF_Building_Tank_Xenon.description>
+  <PF_Building_SensorArray.label>传感器阵列</PF_Building_SensorArray.label>
+  <PF_Building_SensorArray.description>大型被动传感器阵列。其灵敏度计入所属飞船/空间站的侦测技术；受创后效能随之下降。</PF_Building_SensorArray.description>
+  <PF_Building_Shuttle.label>奥德赛穿梭机</PF_Building_Shuttle.label>
+  <PF_Building_Shuttle.description>太空⇄空间站的通用运输穿梭机。停泊时作为站内建筑（3x3 着陆台），可装载乘客起飞执行跳帮突击或运输（ShuttleId 贯穿停泊与飞行两态）。飞行中被击毁 = 乘客全灭。</PF_Building_Shuttle.description>
+  <PF_Building_SteeringConsole.label>操舵台</PF_Building_SteeringConsole.label>
+  <PF_Building_SteeringConsole.description>舰船操舵终端。船上存在完好操舵台时解锁手动操舵：平移/旋转键控、动作组、姿态对准（KSP 式）。</PF_Building_SteeringConsole.description>
+  <PF_Building_Thruster_Chemical.label>化学推进器</PF_Building_Thruster_Chemical.label>
+  <PF_Building_Thruster_Chemical.description>大推力化学推进器，消耗化学推进剂。推力 F = ve·ṁ。</PF_Building_Thruster_Chemical.description>
+  <PF_Building_Thruster_NuclearThermal.label>核热推进器</PF_Building_Thruster_NuclearThermal.label>
+  <PF_Building_Thruster_NuclearThermal.description>高比冲核热推进器，消耗液氢工质。适合长航程机动。</PF_Building_Thruster_NuclearThermal.description>
+  <PF_Building_Thruster_Ion.label>离子推进器</PF_Building_Thruster_Ion.label>
+  <PF_Building_Thruster_Ion.description>极高比冲电推，消耗氙工质。推力小，适合精细轨道调整。</PF_Building_Thruster_Ion.description>
+  <PF_Building_Thruster_Side.label>横向推进器</PF_Building_Thruster_Side.label>
+  <PF_Building_Thruster_Side.description>小型横向姿态推进器，轴向固定为船体左（随 Rot4 旋转映射）。手动操舵平移用。</PF_Building_Thruster_Side.description>
+  <PF_Building_Thruster_Vertical.label>垂直推进器</PF_Building_Thruster_Vertical.label>
+  <PF_Building_Thruster_Vertical.description>小型垂直姿态推进器，轴向固定为船体上（Up/Down 不随建筑旋转）。手动操舵升降用。</PF_Building_Thruster_Vertical.description>
+  <PF_Building_Thruster_Rcs.label>矢量RCS推进器</PF_Building_Thruster_Rcs.label>
+  <PF_Building_Thruster_Rcs.description>矢量 RCS：低推力全矢量推进器，推进方向无限制（免对准/免锥）。用于交会微调与手动平移。</PF_Building_Thruster_Rcs.description>
+  <PF_Building_Turret_Cannon.label>加农炮塔</PF_Building_Turret_Cannon.label>
+  <PF_Building_Turret_Cannon.description>整体式加农炮塔，360° 全方位射界，无死角。需绑定定位机方可索敌开火。</PF_Building_Turret_Cannon.description>
+  <PF_Building_Turret_Laser.label>激光炮塔</PF_Building_Turret_Laser.label>
+  <PF_Building_Turret_Laser.description>整体式激光炮塔，光束即时命中、无需提前量。需绑定定位机方可索敌开火。</PF_Building_Turret_Laser.description>
+  <PF_Building_TargetDesignator.label>目标定位机</PF_Building_TargetDesignator.label>
+  <PF_Building_TargetDesignator.description>集中索敌的定位建筑。绑定炮塔后统一索敌并齐射。整体式炮塔 360° 无射界限制。</PF_Building_TargetDesignator.description>
+  <PF_Building_MissileLauncher.label>导弹发射器</PF_Building_MissileLauncher.label>
+  <PF_Building_MissileLauncher.description>独立导弹发射器：自动索敌最近敌对目标或手动指定打击目标；发射档位可切「自动发射 / 手动发射」（手动 = 手动开火单发）。释放的导弹跟随本发射器目标巡航待命（普通航天器）；「命令全体导弹」可对全部在飞导弹统一下令撞击当前目标/待命/自毁；选中本建筑打开导弹控制面板逐枚指挥。</PF_Building_MissileLauncher.description>
+  <PF_Building_RocketAssembler.label>火箭组装器</PF_Building_RocketAssembler.label>
+  <PF_Building_RocketAssembler.description>把零件按设计装配成整支火箭的车间。设计、建造、进度都在这一台机器上；第一步不消耗材料、无科技门槛。</PF_Building_RocketAssembler.description>
+  <PF_Building_RocketFrame_Basic.label>基础火箭框架</PF_Building_RocketFrame_Basic.label>
+  <PF_Building_RocketFrame_Basic.description>未完工火箭框架。施工到 100% 后代表火箭外壳和 Part 都已造好。</PF_Building_RocketFrame_Basic.description>
+  <PF_Building_RocketFrame_Basic_NonRecoverable.label>基础不可回收火箭框架</PF_Building_RocketFrame_Basic_NonRecoverable.label>
+  <PF_Building_RocketFrame_Basic_NonRecoverable.description>未完工不可回收火箭框架。施工到 100% 后代表火箭外壳和 Part 都已造好。</PF_Building_RocketFrame_Basic_NonRecoverable.description>
+  <PF_Building_Rocket_Basic.label>基础火箭</PF_Building_Rocket_Basic.label>
+  <PF_Building_Rocket_Basic.description>PFL 基础不可回收火箭，用于测试地面总装和发射入轨。</PF_Building_Rocket_Basic.description>
+  <PF_Building_Rocket_Recoverable_Basic.label>基础可回收火箭</PF_Building_Rocket_Recoverable_Basic.label>
+  <PF_Building_Rocket_Recoverable_Basic.description>PFL 基础可回收火箭，用于测试发射、第一级回收和重建。</PF_Building_Rocket_Recoverable_Basic.description>
+  <PF_Building_Booster_Returned_Basic.label>基础回收第一级</PF_Building_Booster_Returned_Basic.label>
+  <PF_Building_Booster_Returned_Basic.description>回收回来的基础第一级助推器，可运回总装发射台重建。</PF_Building_Booster_Returned_Basic.description>
+  <PF_Building_Launchpad_Small.label>小型总装发射台</PF_Building_Launchpad_Small.label>
+  <PF_Building_Launchpad_Small.description>迁移自 DMS:NF 小型发射台的 PFL 测试资产。</PF_Building_Launchpad_Small.description>
+  <PF_Building_Rocket_CVOne.label>CV-1 基础火箭</PF_Building_Rocket_CVOne.label>
+  <PF_Building_Rocket_CVOne.description>PFL 测试用 CV-1 火箭。</PF_Building_Rocket_CVOne.description>
+  <PF_Building_Rocket_CVThree.label>CV-3 基础火箭</PF_Building_Rocket_CVThree.label>
+  <PF_Building_Rocket_CVThree.description>PFL 测试用 CV-3 火箭。</PF_Building_Rocket_CVThree.description>
+  <PF_Building_Control_Terminal.label>轨道设施控制终端</PF_Building_Control_Terminal.label>
+  <PF_Building_Control_Terminal.description>PFL 测试用控制终端。用于满足发射前的“有人控制台”校验。</PF_Building_Control_Terminal.description>
+  <PF_Building_Rocket_CabinExit.label>火箭舱门</PF_Building_Rocket_CabinExit.label>
+  <PF_Building_Rocket_CabinExit.description>连接火箭舱内与地面登船口的舱门。</PF_Building_Rocket_CabinExit.description>
+  <PF_Building_Rocket_UmbilicalTower.label>脐带塔</PF_Building_Rocket_UmbilicalTower.label>
+  <PF_Building_Rocket_UmbilicalTower.description>连接地面发射台与火箭舱内的登船设施。</PF_Building_Rocket_UmbilicalTower.description>
+</LanguageData>

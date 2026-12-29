@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Weapon_ProjectileCannon.label>加农炮</PF_Weapon_ProjectileCannon.label>
+  <PF_Weapon_ProjectileCannon.description>标准的太空加农炮，发射高速射弹（默认武器部件引用）。</PF_Weapon_ProjectileCannon.description>
+  <PF_Weapon_Laser.label>激光炮</PF_Weapon_Laser.label>
+  <PF_Weapon_Laser.description>快速射击的定向能武器，光束即时命中、无需提前量，精度高但单发伤害低。</PF_Weapon_Laser.description>
+  <PF_Weapon_MissileLauncher.label>导弹发射器</PF_Weapon_MissileLauncher.label>
+  <PF_Weapon_MissileLauncher.description>发射制导导弹，可绕过障碍物。</PF_Weapon_MissileLauncher.description>
+  <PF_Weapon_MissileLauncher_CruiseTest.label>导弹发射器（巡航测试）</PF_Weapon_MissileLauncher_CruiseTest.label>
+  <PF_Weapon_MissileLauncher_CruiseTest.description>巡航测试专用：弹体 PF_Missile_TestCruise。</PF_Weapon_MissileLauncher_CruiseTest.description>
+  <PF_Weapon_DroneLauncher.label>无人机发射器</PF_Weapon_DroneLauncher.label>
+  <PF_Weapon_DroneLauncher.description>发射武装无人机，进入终末阶段后自动开火。</PF_Weapon_DroneLauncher.description>
+  <PF_Weapon_DroneGun.label>无人机机炮</PF_Weapon_DroneGun.label>
+  <PF_Weapon_DroneGun.description>无人机携带的小型机炮。</PF_Weapon_DroneGun.description>
+</LanguageData>

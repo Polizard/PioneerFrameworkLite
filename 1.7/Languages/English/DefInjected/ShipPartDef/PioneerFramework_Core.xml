@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_ShipPart_Thruster_Debug.label>Debug thruster</PF_ShipPart_Thruster_Debug.label>
+  <PF_ShipPart_Tank_Debug.label>Debug tank</PF_ShipPart_Tank_Debug.label>
+  <PF_ShipPart_Stage_Debug.label>Debug decoupler</PF_ShipPart_Stage_Debug.label>
+  <PF_ShipPart_Reactor_Debug.label>Debug reactor</PF_ShipPart_Reactor_Debug.label>
+  <PF_ShipPart_Battery_Debug.label>Debug battery bank</PF_ShipPart_Battery_Debug.label>
+  <PF_ShipPart_Radiator_Debug.label>Debug radiator</PF_ShipPart_Radiator_Debug.label>
+  <PF_ShipPart_Cargo_Debug.label>Debug cargo bay</PF_ShipPart_Cargo_Debug.label>
+  <PF_ShipPart_WeaponMount_Debug.label>Debug weapon mount</PF_ShipPart_WeaponMount_Debug.label>
+  <PF_ShipPart_ControlCore_Debug.label>Debug control core</PF_ShipPart_ControlCore_Debug.label>
+  <PF_ShipPart_RcsThruster_Debug.label>Debug RCS thruster</PF_ShipPart_RcsThruster_Debug.label>
+  <PF_ShipPart_RcsTank_Debug.label>Debug RCS tank (hydrazine)</PF_ShipPart_RcsTank_Debug.label>
+  <PF_ShipPart_PayloadBay_Debug.label>Debug payload bay</PF_ShipPart_PayloadBay_Debug.label>
+  <PF_ShipPart_Thruster_Electric_Debug.label>Debug electric thruster (requires 100 kW)</PF_ShipPart_Thruster_Electric_Debug.label>
+  <PF_ShipPart_Engine_Lifter_Small.label>Small kerolox lifter engine</PF_ShipPart_Engine_Lifter_Small.label>
+  <PF_ShipPart_Engine_Lifter_Small.description>Modeled after Merlin 1D Vacuum: ve 3000 m/s, 600 kN. Workhorse clustered first-stage engine.</PF_ShipPart_Engine_Lifter_Small.description>
+  <PF_ShipPart_Engine_Lifter_Heavy.label>Heavy kerolox lifter engine</PF_ShipPart_Engine_Lifter_Heavy.label>
+  <PF_ShipPart_Engine_Lifter_Heavy.description>Modeled after RD-180: ve 3300 m/s, 3795 kN. Single engine powers a first stage; dry mass 5.5 t.</PF_ShipPart_Engine_Lifter_Heavy.description>
+  <PF_ShipPart_Engine_Upper_Hydrolox.label>Hydrolox upper-stage engine</PF_ShipPart_Engine_Upper_Hydrolox.label>
+  <PF_ShipPart_Engine_Upper_Hydrolox.description>Modeled after RL10: ve 4500 m/s, 108 kN. Dry mass only 300 kg, for Centaur-class upper stages.</PF_ShipPart_Engine_Upper_Hydrolox.description>
+  <PF_ShipPart_Engine_Sustainer_Hydrolox.label>Hydrolox sustainer engine</PF_ShipPart_Engine_Sustainer_Hydrolox.label>
+  <PF_ShipPart_Engine_Sustainer_Hydrolox.description>Modeled after RS-25: ve 4400 m/s, 2288 kN. Staged combustion, dry mass 3.2 t.</PF_ShipPart_Engine_Sustainer_Hydrolox.description>
+  <PF_ShipPart_Tank_Kerolox_Heavy.label>First-stage kerolox tank</PF_ShipPart_Tank_Kerolox_Heavy.label>
+  <PF_ShipPart_Tank_Kerolox_Heavy.description>Modeled after Falcon first stage: 400 t capacity, 20 t dry mass (20:1 mass ratio). 420 t of dead weight if hauled to orbit full.</PF_ShipPart_Tank_Kerolox_Heavy.description>
+  <PF_ShipPart_Tank_Kerolox_Medium.label>Second-stage kerolox tank</PF_ShipPart_Tank_Kerolox_Medium.label>
+  <PF_ShipPart_Tank_Kerolox_Medium.description>Modeled after Falcon second stage: 100 t capacity, 5 t dry mass (20:1 mass ratio).</PF_ShipPart_Tank_Kerolox_Medium.description>
+  <PF_ShipPart_Tank_Hydrolox_Centaur.label>Hydrolox upper-stage tank</PF_ShipPart_Tank_Hydrolox_Centaur.label>
+  <PF_ShipPart_Tank_Hydrolox_Centaur.description>Modeled after Centaur: 20 t capacity, 2 t dry mass (10:1 mass ratio). Low LH2 density yields a larger, lighter tank for the same mass.</PF_ShipPart_Tank_Hydrolox_Centaur.description>
+  <PF_ShipPart_Tank_Xenon_Small.label>Xenon tank</PF_ShipPart_Tank_Xenon_Small.label>
+  <PF_ShipPart_Tank_Xenon_Small.description>Electric propulsion tank: 5 t capacity, 500 kg dry mass (high-pressure composite tank, 10:1 mass ratio).</PF_ShipPart_Tank_Xenon_Small.description>
+</LanguageData>

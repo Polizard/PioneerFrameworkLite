@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Propellant_Hydrogen.label>Liquid hydrogen</PF_Propellant_Hydrogen.label>
+  <PF_Propellant_Hydrogen.description>Nuclear thermal engine propellant with high specific impulse. Suitable for long-range maneuvers and orbital transfers.</PF_Propellant_Hydrogen.description>
+  <PF_Propellant_Chemical.label>Chemical propellant</PF_Propellant_Chemical.label>
+  <PF_Propellant_Chemical.description>General-purpose chemical propellant with high thrust and low specific impulse. Suitable for heavy vessels and escape burns.</PF_Propellant_Chemical.description>
+  <PF_Propellant_Xenon.label>Xenon</PF_Propellant_Xenon.label>
+  <PF_Propellant_Xenon.description>Electric propulsion propellant with very high specific impulse and very low thrust. Suitable for fine orbital adjustments.</PF_Propellant_Xenon.description>
+  <PF_Propellant_Hydrazine.label>Hydrazine</PF_Propellant_Hydrazine.label>
+  <PF_Propellant_Hydrazine.description>Monopropellant hydrazine RCS fuel with low thrust and medium specific impulse. Used by missile/rocket attitude and fine-adjustment secondary networks; distinct from the main network to separate consumption.</PF_Propellant_Hydrazine.description>
+  <PF_Propellant_IntakeAir.label>Intake air</PF_Propellant_IntakeAir.label>
+  <PF_Propellant_IntakeAir.description>Free propellant scooped automatically from the atmosphere by air intakes. Air-breathing engines consume air and fuel at a fixed mixture ratio; running out of air causes flameout without burning fuel. Cannot recharge in vacuum or while hovering stationary relative to the air.</PF_Propellant_IntakeAir.description>
+</LanguageData>

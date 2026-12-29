@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_ShipPart_Thruster_Debug.label>调试推进器</PF_ShipPart_Thruster_Debug.label>
+  <PF_ShipPart_Tank_Debug.label>调试储罐</PF_ShipPart_Tank_Debug.label>
+  <PF_ShipPart_Stage_Debug.label>调试分离环</PF_ShipPart_Stage_Debug.label>
+  <PF_ShipPart_Reactor_Debug.label>调试反应堆</PF_ShipPart_Reactor_Debug.label>
+  <PF_ShipPart_Battery_Debug.label>调试电池组</PF_ShipPart_Battery_Debug.label>
+  <PF_ShipPart_Radiator_Debug.label>调试散热器</PF_ShipPart_Radiator_Debug.label>
+  <PF_ShipPart_Cargo_Debug.label>调试货舱</PF_ShipPart_Cargo_Debug.label>
+  <PF_ShipPart_WeaponMount_Debug.label>调试武器挂点</PF_ShipPart_WeaponMount_Debug.label>
+  <PF_ShipPart_ControlCore_Debug.label>调试控制核心</PF_ShipPart_ControlCore_Debug.label>
+  <PF_ShipPart_RcsThruster_Debug.label>调试 RCS 推力器</PF_ShipPart_RcsThruster_Debug.label>
+  <PF_ShipPart_RcsTank_Debug.label>调试 RCS 小罐（肼）</PF_ShipPart_RcsTank_Debug.label>
+  <PF_ShipPart_PayloadBay_Debug.label>调试载荷舱</PF_ShipPart_PayloadBay_Debug.label>
+  <PF_ShipPart_Thruster_Electric_Debug.label>调试电推进器（需 100 kW 供电）</PF_ShipPart_Thruster_Electric_Debug.label>
+  <PF_ShipPart_Engine_Lifter_Small.label>小推力液氧煤油机</PF_ShipPart_Engine_Lifter_Small.label>
+  <PF_ShipPart_Engine_Lifter_Small.description>仿 Merlin 1D 真空版：ve 3000 m/s、600 kN。一级多机并联的主力小机。</PF_ShipPart_Engine_Lifter_Small.description>
+  <PF_ShipPart_Engine_Lifter_Heavy.label>大推力液氧煤油机</PF_ShipPart_Engine_Lifter_Heavy.label>
+  <PF_ShipPart_Engine_Lifter_Heavy.description>仿 RD-180：ve 3300 m/s、3795 kN。单台顶一级，干重 5.5 t。</PF_ShipPart_Engine_Lifter_Heavy.description>
+  <PF_ShipPart_Engine_Upper_Hydrolox.label>液氧液氢上面级机</PF_ShipPart_Engine_Upper_Hydrolox.label>
+  <PF_ShipPart_Engine_Upper_Hydrolox.description>仿 RL10：ve 4500 m/s、108 kN。干重仅 300 kg，半人马座类上面级用。</PF_ShipPart_Engine_Upper_Hydrolox.description>
+  <PF_ShipPart_Engine_Sustainer_Hydrolox.label>液氧液氢持续机</PF_ShipPart_Engine_Sustainer_Hydrolox.label>
+  <PF_ShipPart_Engine_Sustainer_Hydrolox.description>仿 RS-25：ve 4400 m/s、2288 kN。高压补燃，干重 3.2 t。</PF_ShipPart_Engine_Sustainer_Hydrolox.description>
+  <PF_ShipPart_Tank_Kerolox_Heavy.label>一级液氧煤油大罐</PF_ShipPart_Tank_Kerolox_Heavy.label>
+  <PF_ShipPart_Tank_Kerolox_Heavy.description>仿猎鹰一级：容量 400 t、干重 20 t（干质比 20:1）。满罐入轨前是 420 t 的死重。</PF_ShipPart_Tank_Kerolox_Heavy.description>
+  <PF_ShipPart_Tank_Kerolox_Medium.label>二级液氧煤油罐</PF_ShipPart_Tank_Kerolox_Medium.label>
+  <PF_ShipPart_Tank_Kerolox_Medium.description>仿猎鹰二级：容量 100 t、干重 5 t（干质比 20:1）。</PF_ShipPart_Tank_Kerolox_Medium.description>
+  <PF_ShipPart_Tank_Hydrolox_Centaur.label>液氧液氢上面级罐</PF_ShipPart_Tank_Hydrolox_Centaur.label>
+  <PF_ShipPart_Tank_Hydrolox_Centaur.description>仿半人马座：容量 20 t、干重 2 t（干质比 10:1）。液氢密度低 ⇒ 同容量罐体更大更轻。</PF_ShipPart_Tank_Hydrolox_Centaur.description>
+  <PF_ShipPart_Tank_Xenon_Small.label>氙罐</PF_ShipPart_Tank_Xenon_Small.label>
+  <PF_ShipPart_Tank_Xenon_Small.description>电推进工质罐：容量 5 t、干重 500 kg（高压复合材料罐，干质比 10:1）。</PF_ShipPart_Tank_Xenon_Small.description>
+</LanguageData>

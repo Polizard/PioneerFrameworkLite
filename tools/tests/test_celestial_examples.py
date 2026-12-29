@@ -64,6 +64,15 @@ public class CompProperties_Visual : CelestialCompProperties { public CelestialV
             (path / 'Keys.xml').write_text(f'<LanguageData><{key}>value</{key}></LanguageData>', encoding='utf-8')
         self.assertTrue(any('TranslationKeyMismatch' in error for error in validate_package_languages([package])))
 
+    def test_third_locale_is_auto_discovered_and_validated(self):
+        jp = self.root / 'Languages' / 'Japanese' / 'Keyed'
+        jp.mkdir(parents=True)
+        (jp / 'Sample.xml').write_text('<LanguageData><PF_Value>値 {0}</PF_Value></LanguageData>', encoding='utf-8')
+        self.assertEqual([], validate_example_content(self.root, self.index))
+        (jp / 'Sample.xml').write_text('<LanguageData><PF_Value>値 {9}</PF_Value></LanguageData>', encoding='utf-8')
+        errors = validate_example_content(self.root, self.index)
+        self.assertTrue(any('TranslationPlaceholderMismatch(Japanese)' in error for error in errors))
+
 
 if __name__ == '__main__':
     unittest.main()

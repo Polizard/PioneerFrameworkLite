@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <Moon.viewGizmoTooltip>View the lunar surface.</Moon.viewGizmoTooltip>
+  <Moon.gerundLabel>on the Moon</Moon.gerundLabel>
+  <PF_CelestialSurface.viewGizmoTooltip>View this celestial body's surface.</PF_CelestialSurface.viewGizmoTooltip>
+  <PF_CelestialSurface.gerundLabel>on the celestial surface</PF_CelestialSurface.gerundLabel>
+</LanguageData>

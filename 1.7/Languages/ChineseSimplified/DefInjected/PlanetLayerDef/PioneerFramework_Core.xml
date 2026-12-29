@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <Moon.viewGizmoTooltip>查看月球地表。</Moon.viewGizmoTooltip>
+  <Moon.gerundLabel>在月球</Moon.gerundLabel>
+  <PF_CelestialSurface.viewGizmoTooltip>查看这颗天体的地表。</PF_CelestialSurface.viewGizmoTooltip>
+  <PF_CelestialSurface.gerundLabel>在天体地表</PF_CelestialSurface.gerundLabel>
+</LanguageData>

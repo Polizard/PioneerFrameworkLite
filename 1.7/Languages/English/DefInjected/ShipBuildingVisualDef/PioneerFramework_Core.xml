@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Visual_DeckTurret.label>Ship turret visual</PF_Visual_DeckTurret.label>
+  <PF_Visual_ActiveRadar.label>Active phased-array radar visual</PF_Visual_ActiveRadar.label>
+  <PF_Visual_SensorAntenna.label>Sensor antenna visual</PF_Visual_SensorAntenna.label>
+</LanguageData>

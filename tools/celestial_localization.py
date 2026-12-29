@@ -1,7 +1,27 @@
-"""Language checks keep Keyed and each DefInjected type in separate namespaces."""
+"""Language checks keep Keyed and each DefInjected type in separate namespaces.
+
+Locales under each package's ``Languages/`` directory are discovered dynamically
+and validated against the canonical ``English`` baseline so adding a new locale
+requires no changes to this script.
+"""
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+BASE_LANGUAGE = 'English'
+REQUIRED_LANGUAGES = ('English', 'ChineseSimplified')
+PLACEHOLDER_RE = re.compile(r'\{([a-zA-Z_0-9]+)(?:[^{}]*)\}')
+
+
+def discover_languages(folder):
+    """Return sorted locale directory names under ``folder``."""
+    folder = Path(folder)
+    if not folder.exists():
+        return []
+    return sorted(
+        entry.name for entry in folder.iterdir()
+        if entry.is_dir() and not entry.name.startswith('.')
+    )
 
 
 def validate_package_languages(packages, known_definitions=None):
@@ -16,7 +36,9 @@ def validate_package_languages(packages, known_definitions=None):
 def validate_languages(folder, known_definitions=None):
     folder = Path(folder)
     errors = []
-    translations = {'English': {}, 'ChineseSimplified': {}}
+    discovered = discover_languages(folder)
+    languages = sorted(set(REQUIRED_LANGUAGES) | set(discovered))
+    translations = {language: {} for language in languages}
     for language, entries in translations.items():
         language_root = folder / language
         if not language_root.exists():
@@ -46,11 +68,18 @@ def validate_languages(folder, known_definitions=None):
                 if scope.startswith('DefInjected/') and known_definitions is not None and node.tag.split('.', 1)[0] not in known_definitions:
                     errors.append(str(path) + ': MissingTranslatedDefinition: ' + node.tag)
                 entries[key] = node.text or ''
-    english, chinese = translations.values()
-    if english.keys() != chinese.keys():
-        errors.append('TranslationKeyMismatch: ' + ', '.join(sorted(english.keys() ^ chinese.keys())))
-    for key in english.keys() & chinese.keys():
-        placeholders = lambda value: set(re.findall(r'\{([a-zA-Z_0-9]+)(?:[^{}]*)\}', value))
-        if placeholders(english[key]) != placeholders(chinese[key]):
-            errors.append('TranslationPlaceholderMismatch: ' + key)
+
+    baseline = translations.get(BASE_LANGUAGE, {})
+    for language in languages:
+        if language == BASE_LANGUAGE:
+            continue
+        target = translations[language]
+        if baseline.keys() != target.keys():
+            diff = ', '.join(sorted(baseline.keys() ^ target.keys()))
+            prefix = 'TranslationKeyMismatch' if language in REQUIRED_LANGUAGES else f'TranslationKeyMismatch({language})'
+            errors.append(prefix + ': ' + diff)
+        for key in baseline.keys() & target.keys():
+            if set(PLACEHOLDER_RE.findall(baseline[key])) != set(PLACEHOLDER_RE.findall(target[key])):
+                prefix = 'TranslationPlaceholderMismatch' if language in REQUIRED_LANGUAGES else f'TranslationPlaceholderMismatch({language})'
+                errors.append(prefix + ': ' + key)
     return errors
