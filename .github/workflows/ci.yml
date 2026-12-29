@@ -23,7 +23,7 @@ jobs:
 
       # BACKEND-LOCK.md：后端（物理步 / 时间基 / 状态提交）未经授权不得修改。
       # 只在 PR 上强制：给"顺手改后端"的 PR 一个快速红灯，红字正文即规则。
-      # 命中时输出【NOSTEPANYMORE】，要求提 PR 的人先拿到 DesignNotes/后端变更授权-*.md。
+      # 命中时输出【NOSTEPANYMORE】，要求提 PR 的人先拿到 DesignNotes/backend-change-auth-*.md (or 后端变更授权-*.md)。
       - name: Backend lock check (BACKEND-LOCK.md)
         if: github.event_name == 'pull_request'
         shell: pwsh

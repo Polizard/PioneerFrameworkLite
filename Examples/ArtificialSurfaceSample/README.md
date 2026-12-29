@@ -1,3 +1,5 @@
+> [English Translation](#english-translation)
+
 # 人工表面扩展样例
 
 这是独立程序集 `PFL.ArtificialSurfaceSample`，未自动装入主 Mod。样例采用 3×2 个四边形地块，用于验证公开契约及通用服务。
@@ -20,3 +22,30 @@
 | G10 动作权限 | manager.Actions / Query / Execute | 验证动作、过期修订和越权地图拒绝 |
 
 完整地图生成、商队动画、真实相机/材质绘制、保存退出重载与实机性能仍需在 RimWorld 中验收。头部序列化及宿主测试不覆盖这些完整游戏流程。
+
+---
+
+## English Translation
+
+# Artificial Surface Extension Sample
+
+This is a standalone assembly `PFL.ArtificialSurfaceSample` that is not automatically loaded into the main Mod. The sample uses 3×2 quadrilateral tiles to verify public contracts and general-purpose services.
+
+Build this project using the project-pinned SDK. For in-game verification, load the generated sample DLL and the `Defs` in this directory as a standalone test Mod depending on PFL; keep the main DLL of this Mod intact. This sample has no research, construction cost, or other new gameplay.
+
+The entry point is `RectangularBackend`, registered via `MegastructureRegistry.RegisterBackendProvider`. XML provides definitions and module composition; `RectangularLayer` implements the native surface and save-header contracts; `RectangularGeometry` is responsible only for geometry and 4-adjacency. The native save header is restored before the grid.
+
+| Responsibility | Actual Consumption Path | Automated Evidence |
+| --- | --- | --- |
+| G1 Lifecycle | RectangularBackend → StructureBackendService / manager.Create | RingWorldManagedLifecycleTests: standalone native rectangular layer import, detachment, and re-import |
+| G2 Surface and Addressing | RectangularGeometry → PlanetLayerGridBridge / SurfaceAddress | ArtificialSurfaceGridTests, ArtificialSurfaceReuseTests |
+| G3 Periodic Motion | descriptor.Motion → SurfaceMotionBridge / SurfaceSpatialMath | ArtificialSurfaceGeometryTests, camera-follow reuse tests |
+| G4 Query and Pathfinding | SurfacePathSearch / SurfaceQueryService | Rectangular 0→5 shortest path and distance filtering |
+| G5 Map Sites | manager.MapSites → SettlementMapSiteProvider | Reuse of the same real Map object, protection against parent-object changes |
+| G6 Environment | SurfaceEnvironmentBridge / ArtificialCycle | Initial temperature, rainfall, and day/night values |
+| G7 Presentation | RectangularDrawLayer → SurfaceMeshParts | Quad fan, main body picking, no mapping for decorations |
+| G8 View | RectangularView → SurfaceViewController / SurfaceCameraFollow | Compilation of common view constraints, absolute-time following, and Reset |
+| G9 Object Positioning | SurfaceWorldObjectBridge.CellPoint | Non-zero Origin added only once |
+| G10 Action Permissions | manager.Actions / Query / Execute | Verification of actions, stale revisions, and unauthorized map rejection |
+
+Full map generation, caravan animations, real camera/material rendering, save/exit/reload, and in-game performance still require acceptance testing in RimWorld. Header serialization and host tests do not cover these full game flows.

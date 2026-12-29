@@ -1,3 +1,5 @@
+> [English Translation](#english-translation)
+
 # 通用行星框架：独立 Comp 示例
 
 本目录展示一颗固定天体、一类范围天体，以及每个实例各自持有状态的 C# 组件。组件只响应 `SampleIncrement` 事件。示例提供几何、外观和运动绑定，地表与环境能力由其他组件按需配置。
@@ -103,7 +105,7 @@ var operation = SampleCreation.CreateProbe("create-probe-1", epoch.Value, parent
 // 保存 OperationId 并轮询 GetOperation；Applied 后才使用 InstanceIds。
 ```
 
-批量创建使用 `CelestialCreateBatchRequest` 与数据条目 `CelestialCreateItem`，指定模板、稳定 key、父实例及初始化引用。框架在内部解析模板和组件工厂。正式契约见 [API 正文](../../Source/PioneerFramework/Celestial/API/README.md)。
+批量创建使用 `CelestialCreateBatchRequest` 与数据条目 `CelestialCreateItem`，指定模板、稳定 key、父实例及初始化引用。框架在内部解析模板和组件工厂。正式契约见 [API 正文](../../Source/PioneerFramework/World/Celestial/API/README.md)。
 
 每世界最多 8 个开放代次（初始包含 0），每代次最多 4096 个 pending+终态回执、256 个 pending。任务组完成后用 `CloseEpoch(session, epoch)` 显式关闭。存在 pending 时拒绝关闭。关闭后旧请求永久返回 `OperationExpired`，读档后仍拒绝；不能换成新代次自动重放旧动作。新代次用于新发起的明确任务。创建通知阶段的默认命令使用创建代次；Ready 后的新动作必须显式调用 `Context.SubmitNewAction(actionEpoch, command)`。`SampleCreation.SubmitComponentAction` 展示完整调用，不自动换代重放旧动作。
 
@@ -176,3 +178,186 @@ python tools/celestial_payload.py encode orbit.json --output orbit.base64
 [SampleLandingModule.cs](SampleLandingModule.cs) 展示配置版本 1 和算法版本 1 的用途模块。样例 Mod 构造时注册验证器与工厂，以便游戏加载 [配方 Def](Defs/LocalMapRecipe.xml) 时可校验 handler。XML 字段 `eastOfCenter` 冻结为四字节整数，模块在 `Content` 阶段从实际 `Map.Center` 计算指定格，验证地图边界后写入本次生成的原生工作数据 `PFL.CelestialCompSample.landingCell`。工作数据在会话结束后清除，适合作为后续步骤的输入。样例不改变地图外观。
 
 样例的 [着陆配方 patch](Patches/LocalMapRecipe.xml) 仅在安装并启用独立样例 Mod 时，为 `PF_EarthMaps` 绑定 `Landing` 用途。要观察完整流程，可在新测试世界触发 PFL 舰船降落并用调试器检查该工作数据，或在集成测试中运行 `IndependentSampleLandingRecipeExecutesAgainstTheNativeMap`。完整扩展契约见 [本地地图生成 API](../../Source/PioneerFramework/MapGeneration/API/README.md)。
+
+---
+
+## English Translation
+
+# General Planetary Framework: Standalone Comp Sample
+
+This directory demonstrates a fixed celestial body, a ranged celestial body class, and a C# component where each instance holds its own state. The component responds only to the `SampleIncrement` event. The sample provides geometry, appearance, and motion bindings; surface and environment capabilities are configured by other components as needed.
+
+## 1. Build and Install the Sample
+
+Run at the root of the PioneerFrameworkLite repository:
+
+```powershell
+. ./tools/Use-ProjectDotnet.ps1
+dotnet build Examples/CelestialCompSample/CelestialCompSample.csproj -c Release
+```
+
+The Release output is `Examples/CelestialCompSample/Assemblies/PFL.CelestialCompSample.dll`. The Debug output is `Examples/CelestialCompSample/bin/Debug/`, which does not go into the loadable directory. The sample references the main project and uses the delivered PFL assembly at runtime. The sample project compiles separately and references only the framework's public contracts; its project reference is set to `Private="false"`, obtaining the framework assembly from the enabled PFL at runtime.
+
+Place `About`, `Assemblies`, `Defs`, `Patches`, and `Languages` from this directory into the game's `Mods/PFL_CelestialCompSample/`, order the sample after Harmony and PioneerFrameworkLite in the Mod list, restart the game, and create a new world. PFL itself should use the same-version source and Release DLL containing the general planetary framework.
+
+## 2. Copy Templates and Configure Parameters
+
+[SampleCelestialBodies.xml](Defs/SampleCelestialBodies.xml) is a complete loadable configuration:
+
+- `PF_CounterSampleBase` is an abstract XML template.
+- `PF_CounterSampleFixed` inherits a fixed radius of 500000 meters and an initial count of 3.
+- `PF_CounterSampleRanged` uses a closed-interval radius of 250000–650000 meters and an initial count of 1–9.
+
+Add the counter component inside an existing `<comps>`:
+
+```xml
+<li Class="PFL.CelestialCompSample.CompProperties_SampleCounter">
+  <key>counter</key>
+  <initialCount><value>3</value></initialCount>
+</li>
+```
+
+When configuring a class of instances, change it to:
+
+```xml
+<initialCount><min>1</min><max>9</max></initialCount>
+```
+
+Each parameter uses only one form: `value`, or both `min` and `max`. Mixing the two forms, missing bounds, inverted ranges, and negative counts are rejected. Both upper and lower sampling bounds are inclusive. The instance's generation seed, generation path, component key, and parameter name together determine the result; the resolved value is saved and restored directly on load.
+
+When replacing the complete component list, use `<comps Inherit="False">` to prevent XML inheritance from appending duplicate keys. Keys within each celestial body must be unique and should remain stable after release. `category` and `tags` are metadata only; required capabilities should be explicitly added via their corresponding comps.
+
+## 3. Add Templates to Generation Configuration
+
+[SampleSystem.xml](Patches/SampleSystem.xml) adds two entries to `PF_DefaultCelestialSystem`. `parentEntry` represents the parent celestial body relationship, and initialization references bind actual instances through explicit keys:
+
+```xml
+<li>
+  <key>z_counterFixed</key>
+  <bodyDef>PF_CounterSampleFixed</bodyDef>
+  <count><value>1</value></count>
+  <parentEntry>root</parentEntry>
+  <initializationReferences>
+    <li><key>frameOrigin</key><entry>root</entry><scope>Parent</scope></li>
+    <li><key>primaryLight</key><entry>primary</entry><scope>Global</scope></li>
+  </initializationReferences>
+</li>
+```
+
+Entry `count` also supports a fixed value or a closed interval. When a parent entry produces multiple instances, child entries expand under each parent instance respectively. `Global`, `Parent`, `Self`, and `Siblings` control the lookup scope for references; when multiple candidates exist, `index` must be specified. The system's `rootSurfaceEntry` selects the unique primary surface instance, and the selected template must have the `surface` capability.
+
+The primary surface is generated during native world initialization. Other surfaces choose `OnDemand` or `Creation` via `CompProperties_Surface.generationMode`; surfaces generated on access require explicitly calling `RequestSurface`. Colony maps are requested separately via `RequestMap`.
+
+## 4. Inspect In-Game
+
+1. Enable Developer Mode, create a new world with the sample Mod, open PFView, and inspect the two entries "Fixed Counter Body" (`定值计数天体`) and "Ranged Counter Body" (`范围计数天体`).
+2. Open the developer actions menu, search category `PFL Celestial Sample`, and run `Report counters` to view the actual instance IDs, component keys, and counts in the log. The fixed instance should be 3.
+3. Run `Increment first counter`, unpause and advance briefly, then run `Report counters` again. The first counter component selected by handle order increases by 1, while the other instances retain their original values.
+4. Save, exit, reload, and report counters again. The counts should remain at the values saved. Counter updates are triggered only by explicit events.
+
+Loading a save containing its components after disabling the sample Mod retains the unknown configuration and state payloads and reports missing handlers for affected celestial bodies. Re-enabling the same version of the sample, restarting, and loading the save that preserved the payloads allows restoration to continue. Legacy framework save formats are not compatible with this version.
+
+## 5. C# Component Lifecycle and Saving
+
+| File | Responsibility |
+| --- | --- |
+| [SampleCounterComp.cs](SampleCounterComp.cs) | XML properties, generation-time sampling, immutable configuration, instance state, and event handling |
+| [SampleCounterCodec.cs](SampleCounterCodec.cs) | Public factory, configuration decoding, state restoration, and startup registration |
+| [SampleCounterDebugActions.cs](SampleCounterDebugActions.cs) | Queuing events and reading actual counts using real services |
+
+Properties inherit `CelestialCompProperties`; components inherit `CelestialBodyComp`. `Resolve` receives a `CelestialGenerationContext` already scoped to the component key, samples via `SampleInt` / `SampleDouble`, and returns an independent `ICelestialResolvedProperties`.
+
+`OnInitialized` initializes only new instances; restoration first creates components and restores state, then uses `OnAttached` to bind resources and context, and finally notifies `OnRestored` once. `OnReady` runs after physical registration is confirmed. `Handle` processes explicit events; `Advance` receives committed intervals. `CanRemove` can provide additional removal blockers, and `OnRelease` should release resources exclusively owned by the component.
+
+This sample provides capability `sample.counter` and uses `EventsOnly`. Use `requires` to declare capability dependencies and `before` / `after` to declare execution order of component keys. Missing capabilities, duplicate keys, dependency cycles, and exclusive slot conflicts are rejected. The framework assembles components according to the declarations.
+
+Registration uses the stable handler name `PFL.Sample.Counter`. Both the configuration version and state schema version are 1, and the two payloads store `InitialCount` and `Counter` respectively. When adding incompatible fields, handle versioning explicitly; unknown or unsupported payloads are preserved by the framework, and components must not overwrite them with default values.
+
+Third-party extensions should register into `CelestialBuiltinCompRegistry.Global` before the first world initialization or save restoration. After the registry is sealed, new handlers are rejected; save restoration creates actual components through handler factories without re-sampling XML.
+
+## 6. Services, Identity, and Dynamic Creation
+
+```csharp
+var services = CelestialWorldServices.TryGetCurrent();
+if (services == null) return;
+var query = services.Query;
+var epoch = services.Bodies.OpenEpoch(query.WorldSessionId);
+if (!epoch.Success) return;
+// parent, light are explicitly selected by business logic. SampleCreation.cs provides a compilable full creation function.
+var operation = SampleCreation.CreateProbe("create-probe-1", epoch.Value, parent, light);
+// Save OperationId and poll GetOperation; only use InstanceIds after Applied.
+```
+
+Batch creation uses `CelestialCreateBatchRequest` and data entries `CelestialCreateItem`, specifying the template, stable key, parent instance, and initialization references. The framework resolves templates and component factories internally. For the formal contract, see the [API Documentation](../../Source/PioneerFramework/World/Celestial/API/README.md).
+
+Each world allows up to 8 open epochs (initially including 0), and each epoch allows up to 4096 pending+terminal receipts and 256 pending receipts. Explicitly close an epoch with `CloseEpoch(session, epoch)` after the task group completes. Closing is rejected while pending operations exist. After closing, old requests permanently return `OperationExpired` and remain rejected even after reloading; do not swap to a new epoch to automatically replay old actions. New epochs are for newly initiated explicit tasks. Default commands during creation notification phases use the creation epoch; new actions after Ready must explicitly call `Context.SubmitNewAction(actionEpoch, command)`. `SampleCreation.SubmitComponentAction` demonstrates the complete call without automatically changing epochs to replay old actions.
+
+Associate celestial bodies using `CelestialInstanceId`; compatibility handles are only for existing business adapters in the current world. A template `defName` can be shared by multiple instances. Both instance IDs and handles retain occupancy history after removal. `WorldSessionId` changes after reloading, so delayed actions should re-validate the session, target ID, and description revision.
+
+An operation ID corresponds to one explicit request. Same ID and same content return the original receipt; same ID with different content reports `OperationConflict`. Reading descriptions, receipts, and physical snapshots does not actively advance simulation.
+
+A map address consists of an instance ID, layer ID, tile ID, and optional MapParent ID. When a known map or parent object is missing, an identity error is returned to avoid replacing existing content. Before removal, query `CanRemove`: primary surface, child bodies, maps, ships, transport tasks, megastructure anchors, and extension references all block removal.
+
+When an extension holds an external association, call `RegisterReference` to register a stable reference name, actual instance ID, reference kind, and owner. Keep the returned session release token and call `ReleaseReference` when releasing the association; a token from an old session cannot release a new association.
+
+## 7. Built-In Components and Boundaries
+
+| XML Property Class | Purpose |
+| --- | --- |
+| `CompProperties_SphericalBody` | Metric physical radius; supports fixed/ranged values |
+| `CompProperties_ExternalPhysicsBinding` | Physics provider, mode, version, initialization payload, and GM parameter |
+| `CompProperties_Surface` | Spherical surface layer, subdivision, scale, and generation timing |
+| `CompProperties_BiomeGeneration` / `CompProperties_MapGeneration` | World generation and ground map profiles |
+| `CompProperties_Atmosphere` / `CompProperties_LightSource` / `CompProperties_ExistingEnvironment` | Existing atmosphere, light source, and day/night/vacuum rules |
+| `CompProperties_CelestialVisual` / `CompProperties_AtmosphereVisual` / `CompProperties_CloudsVisual` / `CompProperties_StellarVisual` | Explicit visual capabilities |
+
+The classes in the table above reside in `PioneerFramework.Celestial`. Dimensions use meters, GM uses m³/s², and atmospheric density uses kg/m³; the current physics model retains 1 physics tick = 1 second. Native surface display radius, map cell count, and physical radius are saved separately; display scale does not write back to the physical description.
+
+The physics mode in this sample is `PFL.ExistingEphemeris` / `existing.circular.v1`, reusing the original PFL analytical model. `initializationPayload` is a Base64-encoded string of provider-defined versioned UTF-8 JSON; in the sample, the two celestial bodies use different orbital initializations, and GM is explicitly 0. Other providers interpret their own payloads and submit position, velocity, attitude, and angular velocity in the same reference frame via `ICelestialPhysicsBridge`. Components sample motion states through services.
+
+Payloads for the default provider can be converted using the authoring tool at the repository root:
+
+```powershell
+python tools/celestial_payload.py decode orbit.base64 --output orbit.json
+python tools/celestial_payload.py encode orbit.json --output orbit.base64
+```
+
+Copy the contents of `initializationPayload` from the XML into `orbit.base64`; edit the decoded JSON, then place the encoded result back into that element. By default, the tool validates `orbitRadius`, `orbitPeriod`, `initialPhase`, 3D non-zero `orbitNormal`, and positive `dayLengthTicks` for `existing.circular.v1`; optional `bodyType` and `frameOriginReference` are preserved as provider strings. Errors include the specific field name; unknown fields, duplicate fields, non-finite numbers, and invalid combinations are rejected. Radius is in meters, period is in seconds, and phase is in radians. JSON whitespace, field order, and original UTF-8 bytes are preserved; conversion does not automatically rewrite XML or update other files; only the file specified by `--output` is written, omitting it outputs to stdout, and input `-` reads from stdin.
+
+Payloads for other providers keep independent formats. Use `--mode opaque` to run the same `encode` / `decode` conversion on arbitrary binary files; the tool does not interpret or validate their contents, and this option does not replace the provider's own validation.
+
+Surface landability, environment capabilities, and visual capabilities are configured separately. The current framework retains existing environment rules; megastructures such as Ringworlds continue to use their independent framework.
+
+Planners requiring future ephemeris can query the provider's optional `ICelestialPhysicsForecastProvider`, or call `CelestialBodyManager.ForecastBody(handle, seconds)`. The returned `CelestialBodyForecast.BasedOn` identifies the committed version on which the forecast is based; forecasts remain separate from formal state sampling and cannot be used to commit physics time or settle fuel. Missing forecast capability returns `ForecastUnavailable`. The default adapter reuses existing analytical formulas; pending registrations and private candidate members do not enter public forecasts.
+
+## 8. Validation and Common Errors
+
+Run `python tools/validate_config.py` at the repository root to validate runtime content and samples, build the sample with the pinned SDK, and run `CelestialExternalCompTests`. Automation covers public assemblies, native XML inheritance, fixed/ranged values, independent state, and payload restoration; PFView visuals, developer menu actions, and actual save reloads still require in-game checks.
+
+`python -m unittest discover -s tools/tests -v` runs Python tooling regression tests; both local `tools/test-all.ps1` and CI invoke this command. When Python is missing locally or `-SkipConfig` is used, this gate is explicitly recorded as WARN / UNCHECKED.
+
+| Error Code | Troubleshooting |
+| --- | --- |
+| `MissingCompKey` / `DuplicateCompKey` | Check component keys within each celestial body and XML inheritance results |
+| `InvalidCounterInitialRange` | Check value or min/max form, bounds, and non-negative integer requirements |
+| `MissingCapability` / `CompDependencyCycle` | Add missing explicit components and dependency ordering |
+| `ProviderUnavailable` | Check whether the physics provider was registered before initialization |
+| `RevisionConflict` / `StaleSession` | Retrieve the current session and revision, then retry the still-valid original logical request using the original ID; allocate a new ID only for a new explicit action |
+| `HandlerMissing` / `UnsupportedStateVersion` | Enable the matching extension or provide explicit version migration while preserving the original payload |
+| `MapIdentityMismatch` / `SurfaceIdentityMismatch` | Check associations among actual instances, native layers, and saved objects |
+
+For main project gates, Release DLLs, and frozen 1.6 rules, see the build instructions at the repository root.
+
+Normal retirement of a native map leaves an explicit identity retirement record, so old map requests cannot bind to subsequent replacement maps. Missing objects discovered during save or load are still treated as identity mismatches and are not automatically generated. `Blocked` caused by a missing module additionally preserves the pre-blocked lifecycle state; after the module is restored, that state is restored once native binding, physics checkpoint, and component restoration finish. `Blocked` caused by business failure preserves its original diagnostics.
+
+When selecting a latitude-band celestial body as the primary surface, the biome profile's `rootOnlySteps` can explicitly list native global steps such as Factions/Roads/Features; these steps execute only on the primary surface, and additional bodies using the same template will not re-execute them.
+
+The framework save format is now v4; old v1/v2/v3 saves are explicitly rejected (`UnsupportedSaveVersion`, no migration, no rewriting of old saves); the default analytical provider checkpoint payload is v2. `failurePolicy` defaults to `BlockBody`, and explicit `DisableOptional` isolates only safe non-critical closures; disabled states and raw payloads are preserved on save and do not automatically reactivate. Forecasts carry `Source` in addition to `BasedOn`; callers must verify `ProviderId`, contract version, and `PredictionSchemaVersion` (currently 1).
+
+The optional `radiusMeters` parameter of `SampleCreation.CreateProbe` demonstrates pure-data `ParameterOverrides`. You can also use `new CelestialParameterOverride("shape", "radiusMeters", Min: 250000, Max: 650000)` to override a range; parameter names must correspond to explicit sampling keys on the component. Built-in known configuration versions strictly reject missing, misspelled, and duplicate fields while preserving the original erroneous payload.
+
+## 8. Local Map Module
+
+[SampleLandingModule.cs](SampleLandingModule.cs) demonstrates a purpose module with configuration version 1 and algorithm version 1. The sample Mod registers the validator and factory in its constructor so the game can validate the handler when loading the [recipe Def](Defs/LocalMapRecipe.xml). The XML field `eastOfCenter` is frozen as a 4-byte integer; in the `Content` phase, the module computes the specified cell from the actual `Map.Center`, validates map bounds, and writes the native working data `PFL.CelestialCompSample.landingCell` for this generation. Working data is cleared after the session ends, making it suitable as input for subsequent steps. The sample does not alter map appearance.
+
+The sample's [landing recipe patch](Patches/LocalMapRecipe.xml) binds the `Landing` purpose to `PF_EarthMaps` only when the standalone sample Mod is installed and enabled. To observe the full flow, trigger a PFL ship landing in a new test world and inspect that working data with a debugger, or run `IndependentSampleLandingRecipeExecutesAgainstTheNativeMap` in integration tests. For the full extension contract, see the [Local Map Generation API](../../Source/PioneerFramework/MapGeneration/API/README.md).
