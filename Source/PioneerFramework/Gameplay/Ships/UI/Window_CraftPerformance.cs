@@ -189,6 +189,25 @@ namespace PioneerFramework.Ships
 
         public override void DoWindowContents(Rect inRect)
         {
+            // Text.* 是全局静态状态：本窗口画完必须还原，否则帧末会触发
+            // “Word wrap was false at end of frame.”（Text.StartOfOnGUI 的检查）。
+            bool previousWordWrap = Text.WordWrap;
+            GameFont previousFont = Text.Font;
+            TextAnchor previousAnchor = Text.Anchor;
+            try
+            {
+                DoWindowContentsCore(inRect);
+            }
+            finally
+            {
+                Text.WordWrap = previousWordWrap;
+                Text.Font = previousFont;
+                Text.Anchor = previousAnchor;
+            }
+        }
+
+        private void DoWindowContentsCore(Rect inRect)
+        {
             if (!hasLoaded || !ReferenceEquals(boundGame, Current.Game)) Refresh();
             Text.Font = GameFont.Small;
             Text.Anchor = TextAnchor.UpperLeft;
@@ -221,7 +240,7 @@ namespace PioneerFramework.Ships
                 float wrapW = Mathf.Max(120f, inRect.width - 16f);
                 DrawWrapped(new Rect(0f, y, inRect.width, 0f), ref y, statusMessage, ErrorColor, wrapW);
                 DrawWrapped(new Rect(0f, y, inRect.width, 0f), ref y,
-                    "请确认该舰船已入图（CraftRecord.mapId 指向已加载地图），或稍后点「刷新」。", MutedColor, wrapW);
+                    "舰船尚未进入已加载的地图。入图后可刷新。", MutedColor, wrapW);
                 return;
             }
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_SimpleLaunchPad.label>简易火箭组装发射台</DMSNF_SimpleLaunchPad.label>
+  <DMSNF_SimpleLaunchPad.description>组装和发射探空火箭。可直接使用附近 30 格的化合燃料和科学实验载荷。</DMSNF_SimpleLaunchPad.description>
+  <DMSNF_AssemblyCenter.label>航天器装配中心</DMSNF_AssemblyCenter.label>
+  <DMSNF_AssemblyCenter.description>设计火箭，向 120 格内的工位下单。建造工在工位施工。</DMSNF_AssemblyCenter.description>
+  <DMSNF_LaunchPad.label>运载火箭发射工位</DMSNF_LaunchPad.label>
+  <DMSNF_LaunchPad.description>在此组装并发射轨道火箭。储罐放在 30 格内，发射控制台放在 40 格内。需通电。</DMSNF_LaunchPad.description>
+  <DMSNF_PropellantStore.label>推进剂储罐</DMSNF_PropellantStore.label>
+  <DMSNF_PropellantStore.description>开启收料后，自动收取 30 格内允许使用的化合燃料，供应同范围内的运载火箭工位。</DMSNF_PropellantStore.description>
+  <DMSNF_LaunchConsole.label>发射控制台</DMSNF_LaunchConsole.label>
+  <DMSNF_LaunchConsole.description>关联 40 格内的一座运载火箭工位。操作员到岗后开始倒计时。需通电。</DMSNF_LaunchConsole.description>
+</LanguageData>

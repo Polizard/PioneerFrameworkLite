@@ -21,6 +21,7 @@ namespace PioneerFramework.Ships.Presentation
     /// 不创建 Thing、不扩 Map、不生成可走格，也不持有任何地图/存档引用。
     /// 颜色用顶点色烘焙（沿用原型验证过的 ShaderDatabase.VertexColor + 透明队列），不要求外部贴图齐全。
     /// </summary>
+    [StaticConstructorOnStartup]
     internal static class ShipExteriorGeometry
     {
         private static Material? baseMaterial;

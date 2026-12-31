@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <NFexp_UI_Abort>Abort countdown</NFexp_UI_Abort>
+  <NFexp_UI_All>Maximum</NFexp_UI_All>
+  <NFexp_UI_Altitude>Altitude</NFexp_UI_Altitude>
+  <NFexp_UI_Ascend>Ascending</NFexp_UI_Ascend>
+  <NFexp_UI_Auto>Automatic</NFexp_UI_Auto>
+  <NFexp_UI_AutoAfterBuild>Auto-fill when built</NFexp_UI_AutoAfterBuild>
+  <NFexp_UI_Available>Free pads</NFexp_UI_Available>
+  <NFexp_UI_AvailableItem>Available</NFexp_UI_AvailableItem>
+  <NFexp_UI_AwaitFlight>Previous flight still active</NFexp_UI_AwaitFlight>
+  <NFexp_UI_Back>Back</NFexp_UI_Back>
+  <NFexp_UI_Bind>Link pad</NFexp_UI_Bind>
+  <NFexp_UI_Build>Start construction</NFexp_UI_Build>
+  <NFexp_UI_Building>Building</NFexp_UI_Building>
+  <NFexp_UI_Burning>Firing</NFexp_UI_Burning>
+  <NFexp_UI_Cancel>Cancel</NFexp_UI_Cancel>
+  <NFexp_UI_CancelBuild>Cancel build</NFexp_UI_CancelBuild>
+  <NFexp_UI_CancelTest>Cancel test</NFexp_UI_CancelTest>
+  <NFexp_UI_Cancelled>Cancelled</NFexp_UI_Cancelled>
+  <NFexp_UI_Cargo>Payload</NFexp_UI_Cargo>
+  <NFexp_UI_CargoLost>Payload transfer failed</NFexp_UI_CargoLost>
+  <NFexp_UI_Ceiling>Left atmosphere</NFexp_UI_Ceiling>
+  <NFexp_UI_Cells>cells</NFexp_UI_Cells>
+  <NFexp_UI_ChangeHost>Change</NFexp_UI_ChangeHost>
+  <NFexp_UI_Changed>State changed. Select again.</NFexp_UI_Changed>
+  <NFexp_UI_Charge>Charge</NFexp_UI_Charge>
+  <NFexp_UI_Chemical>Chemical</NFexp_UI_Chemical>
+  <NFexp_UI_Clear>Requirements met</NFexp_UI_Clear>
+  <NFexp_UI_Close>Close</NFexp_UI_Close>
+  <NFexp_UI_Coast>Coasting</NFexp_UI_Coast>
+  <NFexp_UI_Confirm>Confirm launch? Ignition cannot be undone.</NFexp_UI_Confirm>
+  <NFexp_UI_Console>Console</NFexp_UI_Console>
+  <NFexp_UI_Countdown>Countdown</NFexp_UI_Countdown>
+  <NFexp_UI_CraftAt>Craft at a machining table</NFexp_UI_CraftAt>
+  <NFexp_UI_Crew>An available researcher must be able to reach the console</NFexp_UI_Crew>
+  <NFexp_UI_Custom>Custom rocket</NFexp_UI_Custom>
+  <NFexp_UI_Danger>Danger radius</NFexp_UI_Danger>
+  <NFexp_UI_Data>Space data</NFexp_UI_Data>
+  <NFexp_UI_Deorbit>Deorbiting</NFexp_UI_Deorbit>
+  <NFexp_UI_Design>Design &amp; build</NFexp_UI_Design>
+  <NFexp_UI_DockFar>Too far (needs ≤10 km)</NFexp_UI_DockFar>
+  <NFexp_UI_DockGoal>Launch two vehicles with docking ports</NFexp_UI_DockGoal>
+  <NFexp_UI_DockHint>Needs two in-orbit, undocked docking test craft with docking interfaces within 10 km; use PFL rendezvous/maneuvers to bring them close</NFexp_UI_DockHint>
+  <NFexp_UI_DockNone>No docking test craft yet: load the Docking test preset in the Assembly Center and launch one from each of two orbital pads</NFexp_UI_DockNone>
+  <NFexp_UI_DockNow>Dock</NFexp_UI_DockNow>
+  <NFexp_UI_DockTest>Docking vehicle</NFexp_UI_DockTest>
+  <NFexp_UI_Docked>Docking complete</NFexp_UI_Docked>
+  <NFexp_UI_Docking>Docking and supply</NFexp_UI_Docking>
+  <NFexp_UI_Done>Completed</NFexp_UI_Done>
+  <NFexp_UI_Draft>Current design</NFexp_UI_Draft>
+  <NFexp_UI_Drain>Stop &amp; return…</NFexp_UI_Drain>
+  <NFexp_UI_Edit>Action</NFexp_UI_Edit>
+  <NFexp_UI_Editor>3D editor</NFexp_UI_Editor>
+  <NFexp_UI_Electric>Electric</NFexp_UI_Electric>
+  <NFexp_UI_Empty>No active projects</NFexp_UI_Empty>
+  <NFexp_UI_Engineering>Engineering</NFexp_UI_Engineering>
+  <NFexp_UI_Expand>Show</NFexp_UI_Expand>
+  <NFexp_UI_Facilities>Facilities</NFexp_UI_Facilities>
+  <NFexp_UI_Failed>Failed</NFexp_UI_Failed>
+  <NFexp_UI_Fill>Fill to capacity</NFexp_UI_Fill>
+  <NFexp_UI_FindItem>Locate payload</NFexp_UI_FindItem>
+  <NFexp_UI_FinishOnce>Stop after this test</NFexp_UI_FinishOnce>
+  <NFexp_UI_Flight>Flight log</NFexp_UI_Flight>
+  <NFexp_UI_Flying>In flight</NFexp_UI_Flying>
+  <NFexp_UI_Forbidden>Forbidden</NFexp_UI_Forbidden>
+  <NFexp_UI_Fuel>Propellant</NFexp_UI_Fuel>
+  <NFexp_UI_Gain>Expected data</NFexp_UI_Gain>
+  <NFexp_UI_Go>Preflight passed</NFexp_UI_Go>
+  <NFexp_UI_GoTo>Go to</NFexp_UI_GoTo>
+  <NFexp_UI_Goal>Carry a science experiment into orbit</NFexp_UI_Goal>
+  <NFexp_UI_Gone>Target no longer available</NFexp_UI_Gone>
+  <NFexp_UI_Hide>Hide</NFexp_UI_Hide>
+  <NFexp_UI_History>History</NFexp_UI_History>
+  <NFexp_UI_Host>Host</NFexp_UI_Host>
+  <NFexp_UI_Idle>Idle</NFexp_UI_Idle>
+  <NFexp_UI_Ignition>Researcher ignites when supplied</NFexp_UI_Ignition>
+  <NFexp_UI_Inspect>View</NFexp_UI_Inspect>
+  <NFexp_UI_IntakeOff>Intake off</NFexp_UI_IntakeOff>
+  <NFexp_UI_IntakeOn>Intake on</NFexp_UI_IntakeOn>
+  <NFexp_UI_Keep>Rocket, payload and fuel retained</NFexp_UI_Keep>
+  <NFexp_UI_Landing>Landing</NFexp_UI_Landing>
+  <NFexp_UI_Launch>Prepare launch</NFexp_UI_Launch>
+  <NFexp_UI_Launched>Lifted off</NFexp_UI_Launched>
+  <NFexp_UI_LinkLost>Link lost</NFexp_UI_LinkLost>
+  <NFexp_UI_Live>Active</NFexp_UI_Live>
+  <NFexp_UI_Load>Load</NFexp_UI_Load>
+  <NFexp_UI_Loaded>Loaded</NFexp_UI_Loaded>
+  <NFexp_UI_Locate>Locate</NFexp_UI_Locate>
+  <NFexp_UI_ManualAfterBuild>Fill manually</NFexp_UI_ManualAfterBuild>
+  <NFexp_UI_Mass>Dry mass</NFexp_UI_Mass>
+  <NFexp_UI_Materials>Materials</NFexp_UI_Materials>
+  <NFexp_UI_Missing>Requirements</NFexp_UI_Missing>
+  <NFexp_UI_MoreFuel>More fuel required</NFexp_UI_MoreFuel>
+  <NFexp_UI_MoveCloser>Move into range</NFexp_UI_MoveCloser>
+  <NFexp_UI_NE>NE</NFexp_UI_NE>
+  <NFexp_UI_NW>NW</NFexp_UI_NW>
+  <NFexp_UI_NeedCargo>Science experiment required</NFexp_UI_NeedCargo>
+  <NFexp_UI_NeedCenter>Assembly center required</NFexp_UI_NeedCenter>
+  <NFexp_UI_NeedConsole>Link a test console within range</NFexp_UI_NeedConsole>
+  <NFexp_UI_NeedControl>A launch console must be in range</NFexp_UI_NeedControl>
+  <NFexp_UI_NeedCraft>Check the completed rocket on the pad</NFexp_UI_NeedCraft>
+  <NFexp_UI_NeedPair>Two undocked test vehicles must be in orbit.</NFexp_UI_NeedPair>
+  <NFexp_UI_NeedStand>No test stand in range</NFexp_UI_NeedStand>
+  <NFexp_UI_NoAir>Sounding requires an atmosphere</NFexp_UI_NoAir>
+  <NFexp_UI_NoCargo>No cargo</NFexp_UI_NoCargo>
+  <NFexp_UI_NoFlight>No active vehicle to locate</NFexp_UI_NoFlight>
+  <NFexp_UI_NoHistory>No records yet</NFexp_UI_NoHistory>
+  <NFexp_UI_NoMove>No fuel transferred</NFexp_UI_NoMove>
+  <NFexp_UI_NoPads>No orbital pad within range</NFexp_UI_NoPads>
+  <NFexp_UI_NoPower>No power</NFexp_UI_NoPower>
+  <NFexp_UI_NoProof>Payload not verified in orbit</NFexp_UI_NoProof>
+  <NFexp_UI_NoRange>Range unavailable</NFexp_UI_NoRange>
+  <NFexp_UI_NoReentry>Reentry test unavailable</NFexp_UI_NoReentry>
+  <NFexp_UI_NoReward>No data awarded</NFexp_UI_NoReward>
+  <NFexp_UI_NoSounding>Sounding flight or vehicle unavailable. No record can be earned.</NFexp_UI_NoSounding>
+  <NFexp_UI_NoSpare>Unavailable</NFexp_UI_NoSpare>
+  <NFexp_UI_NoTank>No tank</NFexp_UI_NoTank>
+  <NFexp_UI_NoTanks>No usable onboard tanks</NFexp_UI_NoTanks>
+  <NFexp_UI_Occupied>Busy</NFexp_UI_Occupied>
+  <NFexp_UI_OffConsole>Launch console unpowered</NFexp_UI_OffConsole>
+  <NFexp_UI_OffPad>Launch pad unpowered</NFexp_UI_OffPad>
+  <NFexp_UI_Onboard>Experiment aboard in orbit</NFexp_UI_Onboard>
+  <NFexp_UI_Once>One test</NFexp_UI_Once>
+  <NFexp_UI_Open>Open</NFexp_UI_Open>
+  <NFexp_UI_Operator>Operator</NFexp_UI_Operator>
+  <NFexp_UI_OptionalCargo>Optional payload</NFexp_UI_OptionalCargo>
+  <NFexp_UI_Orbit>Target orbit confirmed</NFexp_UI_Orbit>
+  <NFexp_UI_OrbitLost>Target orbit not confirmed</NFexp_UI_OrbitLost>
+  <NFexp_UI_OrbitalSupply>Propellant transfer</NFexp_UI_OrbitalSupply>
+  <NFexp_UI_Overwrite>Replace the current draft with the first flight preset?</NFexp_UI_Overwrite>
+  <NFexp_UI_PairChanged>Docking conditions changed. Choose again.</NFexp_UI_PairChanged>
+  <NFexp_UI_Pause>Pause</NFexp_UI_Pause>
+  <NFexp_UI_Paused>Paused</NFexp_UI_Paused>
+  <NFexp_UI_PickHost>Choose a host</NFexp_UI_PickHost>
+  <NFexp_UI_PickPad>Pick pad</NFexp_UI_PickPad>
+  <NFexp_UI_Pickup>Available for intake</NFexp_UI_Pickup>
+  <NFexp_UI_PickupNote>Only permitted chemfuel is collected</NFexp_UI_PickupNote>
+  <NFexp_UI_PlanTest>Plan test</NFexp_UI_PlanTest>
+  <NFexp_UI_Powered>Powered</NFexp_UI_Powered>
+  <NFexp_UI_Preparing>Preparing</NFexp_UI_Preparing>
+  <NFexp_UI_Presets>Select design</NFexp_UI_Presets>
+  <NFexp_UI_Previous>Last result</NFexp_UI_Previous>
+  <NFexp_UI_Project>Project</NFexp_UI_Project>
+  <NFexp_UI_Projects>Space program</NFexp_UI_Projects>
+  <NFexp_UI_PumpOff>Auto-fill off</NFexp_UI_PumpOff>
+  <NFexp_UI_PumpOn>Auto-fill on</NFexp_UI_PumpOn>
+  <NFexp_UI_Ready>Preflight</NFexp_UI_Ready>
+  <NFexp_UI_Recent>Last flight</NFexp_UI_Recent>
+  <NFexp_UI_Recorded>Experiment recorded</NFexp_UI_Recorded>
+  <NFexp_UI_Reentry>Reentry vehicle</NFexp_UI_Reentry>
+  <NFexp_UI_ReentryGoal>Orbit and return the experiment</NFexp_UI_ReentryGoal>
+  <NFexp_UI_Refresh>Refresh</NFexp_UI_Refresh>
+  <NFexp_UI_Refund>Cancel the test and return delivered materials?</NFexp_UI_Refund>
+  <NFexp_UI_RefundBuild>Cancel construction? Normal material refund rules apply. Work will be lost.</NFexp_UI_RefundBuild>
+  <NFexp_UI_Repeat>Repeat</NFexp_UI_Repeat>
+  <NFexp_UI_RepeatAsk>Keep consuming materials and firing until stopped?</NFexp_UI_RepeatAsk>
+  <NFexp_UI_Research>Research</NFexp_UI_Research>
+  <NFexp_UI_ResearchInfo>Space research</NFexp_UI_ResearchInfo>
+  <NFexp_UI_ResearchLocked>Research required</NFexp_UI_ResearchLocked>
+  <NFexp_UI_Restore>Restore</NFexp_UI_Restore>
+  <NFexp_UI_Resume>Resume</NFexp_UI_Resume>
+  <NFexp_UI_Return>Returning</NFexp_UI_Return>
+  <NFexp_UI_ReturnGoal>Take a science experiment above the atmosphere and return safely</NFexp_UI_ReturnGoal>
+  <NFexp_UI_Returned>Returned and recorded</NFexp_UI_Returned>
+  <NFexp_UI_Review>Check the rocket and launch site</NFexp_UI_Review>
+  <NFexp_UI_Risk>Accident risk</NFexp_UI_Risk>
+  <NFexp_UI_RunLoop>Start repeating</NFexp_UI_RunLoop>
+  <NFexp_UI_RunOne>Schedule one test</NFexp_UI_RunOne>
+  <NFexp_UI_SE>SE</NFexp_UI_SE>
+  <NFexp_UI_SW>SW</NFexp_UI_SW>
+  <NFexp_UI_SceneChange>Changes researcher skills and priorities. Cleanup does not restore personnel.</NFexp_UI_SceneChange>
+  <NFexp_UI_Select>Select</NFexp_UI_Select>
+  <NFexp_UI_Short>Short of full</NFexp_UI_Short>
+  <NFexp_UI_Shuttle>Shuttle vehicle</NFexp_UI_Shuttle>
+  <NFexp_UI_ShuttleGoal>Orbit and return. Payload optional.</NFexp_UI_ShuttleGoal>
+  <NFexp_UI_Sim>Sim</NFexp_UI_Sim>
+  <NFexp_UI_Sounding>Sounding rocket</NFexp_UI_Sounding>
+  <NFexp_UI_SoundingOnly>Use the sounding vehicle</NFexp_UI_SoundingOnly>
+  <NFexp_UI_Spent>Cancel this test? Burned materials cannot be recovered.</NFexp_UI_Spent>
+  <NFexp_UI_StartIn>Allow intake</NFexp_UI_StartIn>
+  <NFexp_UI_StartPump>Auto-fill</NFexp_UI_StartPump>
+  <NFexp_UI_StopIn>Stop intake</NFexp_UI_StopIn>
+  <NFexp_UI_StopPump>Stop filling</NFexp_UI_StopPump>
+  <NFexp_UI_Storage>Tank stock</NFexp_UI_Storage>
+  <NFexp_UI_Supply>Fuel supply</NFexp_UI_Supply>
+  <NFexp_UI_SupplyAction>Deliver supply</NFexp_UI_SupplyAction>
+  <NFexp_UI_SupplyHint>Transfer 5 t propellant between docked craft (A8 routine operation; each delivery settles once)</NFexp_UI_SupplyHint>
+  <NFexp_UI_SupplyNone>No docked NF docking test craft yet; complete A6 docking first</NFexp_UI_SupplyNone>
+  <NFexp_UI_SupplyTo>Pads in range</NFexp_UI_SupplyTo>
+  <NFexp_UI_Swap>Replace the current draft?</NFexp_UI_Swap>
+  <NFexp_UI_Target>Target altitude</NFexp_UI_Target>
+  <NFexp_UI_Test>Engine test</NFexp_UI_Test>
+  <NFexp_UI_Thrust>Check mass and engine thrust</NFexp_UI_Thrust>
+  <NFexp_UI_TooFar>Out of range</NFexp_UI_TooFar>
+  <NFexp_UI_TransferFuel>Transfer</NFexp_UI_TransferFuel>
+  <NFexp_UI_Twin>First flight · twin engines</NFexp_UI_Twin>
+  <NFexp_UI_Unbind>Unlink</NFexp_UI_Unbind>
+  <NFexp_UI_Unlinked>No pad linked</NFexp_UI_Unlinked>
+  <NFexp_UI_Unload>Unload</NFexp_UI_Unload>
+  <NFexp_UI_UnloadAt>Unload beside pad</NFexp_UI_UnloadAt>
+  <NFexp_UI_Use>Use preset</NFexp_UI_Use>
+  <NFexp_UI_UseCenter>Place this order at an assembly center.</NFexp_UI_UseCenter>
+  <NFexp_UI_ViewAll>Facilities, projects and flights on this map</NFexp_UI_ViewAll>
+  <NFexp_UI_ViewFlight>View flight</NFexp_UI_ViewFlight>
+  <NFexp_UI_Visitor>Visiting craft</NFexp_UI_Visitor>
+  <NFexp_UI_WaitScientist>Waiting for researcher</NFexp_UI_WaitScientist>
+  <NFexp_UI_Waiting>Waiting for operator</NFexp_UI_Waiting>
+  <NFexp_UI_SafeReturn>Landed safely</NFexp_UI_SafeReturn>
+  <NFexp_UI_FlightFailed>Flight incomplete</NFexp_UI_FlightFailed>
+  <NFexp_UI_ReturnedNoData>Landed without a research award</NFexp_UI_ReturnedNoData>
+  <NFexp_UI_Aborted>Countdown stopped</NFexp_UI_Aborted>
+  <NFexp_UI_LaunchDenied>Ignition failed. Check the project.</NFexp_UI_LaunchDenied>
+  <NFexp_UI_LinkOff>No launch console linked</NFexp_UI_LinkOff>
+  <NFexp_UI_MissingStation>Station unavailable</NFexp_UI_MissingStation>
+  <NFexp_UI_Change>Change</NFexp_UI_Change>
+  <NFexp_UI_UnavailableCrew>Assigned operator unavailable</NFexp_UI_UnavailableCrew>
+  <NFexp_UI_FreeChoice>Assign automatically</NFexp_UI_FreeChoice>
+  <NFexp_UI_KeepPreset>Restore previous draft</NFexp_UI_KeepPreset>
+  <NFexp_UI_RestoreDraft>Restore the previous draft and replace your edits?</NFexp_UI_RestoreDraft>
+  <NFexp_UI_NotInRange>Out of range or removed</NFexp_UI_NotInRange>
+  <NFexp_UI_WrongPad>Use a simple pad for a sounding rocket</NFexp_UI_WrongPad>
+  <NFexp_UI_NeedBay>Add a payload bay</NFexp_UI_NeedBay>
+  <NFexp_UI_NeedEngine>Add an engine</NFexp_UI_NeedEngine>
+  <NFexp_UI_NeedCore>Add a control core</NFexp_UI_NeedCore>
+  <NFexp_UI_PartMissing>Missing part. Check the design.</NFexp_UI_PartMissing>
+  <NFexp_UI_PartChanged>Part mismatch. Reselect a design.</NFexp_UI_PartChanged>
+  <NFexp_UI_ChemicalOnly>This pad supplies chemical propellant only</NFexp_UI_ChemicalOnly>
+  <NFexp_UI_MaxFill>Maximum available</NFexp_UI_MaxFill>
+  <NFexp_UI_Partial>Partial fill. Orbit may be out of reach.</NFexp_UI_Partial>
+  <NFexp_UI_SetAmount>Fill by amount</NFexp_UI_SetAmount>
+  <NFexp_UI_Delivered>Supply delivered</NFexp_UI_Delivered>
+  <NFexp_UI_FlightSpeed>Normal speed during sounding flight. Speed resumes after landing.</NFexp_UI_FlightSpeed>
+</LanguageData>

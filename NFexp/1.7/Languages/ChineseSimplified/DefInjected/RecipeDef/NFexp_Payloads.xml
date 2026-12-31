@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_Make_ScienceExperimentPayload.label>制作科学实验载荷</DMSNF_Make_ScienceExperimentPayload.label>
+  <DMSNF_Make_ScienceExperimentPayload.description>制作一件可装入火箭的科学实验载荷。</DMSNF_Make_ScienceExperimentPayload.description>
+  <DMSNF_Make_ScienceExperimentPayload.jobString>正在制作科学实验载荷。</DMSNF_Make_ScienceExperimentPayload.jobString>
+  <DMSNF_Make_CommsNavPayload.label>制作通导一体化载荷</DMSNF_Make_CommsNavPayload.label>
+  <DMSNF_Make_CommsNavPayload.description>制作一件通导一体化载荷。</DMSNF_Make_CommsNavPayload.description>
+  <DMSNF_Make_CommsNavPayload.jobString>正在制作通导一体化载荷。</DMSNF_Make_CommsNavPayload.jobString>
+  <DMSNF_Make_RemoteSensingPayload.label>制作遥感载荷</DMSNF_Make_RemoteSensingPayload.label>
+  <DMSNF_Make_RemoteSensingPayload.description>制作一件遥感载荷。</DMSNF_Make_RemoteSensingPayload.description>
+  <DMSNF_Make_RemoteSensingPayload.jobString>正在制作遥感载荷。</DMSNF_Make_RemoteSensingPayload.jobString>
+</LanguageData>

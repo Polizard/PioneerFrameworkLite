@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_Node_RocketPropulsion.label>Launch Sites &amp; Launch Complex Systems · requirements</DMSNF_Node_RocketPropulsion.label>
+  <DMSNF_Node_SuborbitalSounding.label>Suborbital Flight Systems · requirements</DMSNF_Node_SuborbitalSounding.label>
+  <DMSNF_Node_OrbitalLaunch.label>Orbital Launch · requirements</DMSNF_Node_OrbitalLaunch.label>
+  <DMSNF_Node_ReentryThermalProtection.label>Reentry Aerodynamic Control &amp; Thermal Protection Systems · requirements</DMSNF_Node_ReentryThermalProtection.label>
+  <DMSNF_Node_SatellitePlatform.label>General Satellite Platform · requirements</DMSNF_Node_SatellitePlatform.label>
+  <DMSNF_Node_OrbitalCommsNavigation.label>Integrated Comms/Navigation Constellation · requirements</DMSNF_Node_OrbitalCommsNavigation.label>
+  <DMSNF_Node_OrbitalSensingScience.label>Remote Sensing Satellite Constellation · requirements</DMSNF_Node_OrbitalSensingScience.label>
+  <DMSNF_Node_OrbitalLogisticsHabitation.label>LEO Habitation Infrastructure · requirements</DMSNF_Node_OrbitalLogisticsHabitation.label>
+  <DMSNF_Node_ElectricPropulsion.label>Ion Electric Propulsion Systems · requirements</DMSNF_Node_ElectricPropulsion.label>
+  <DMSNF_Node_KineticWeapons.label>Kinetic Projectile Weapons · requirements</DMSNF_Node_KineticWeapons.label>
+  <DMSNF_Node_OrbitalMissile.label>Missile Weapons · requirements</DMSNF_Node_OrbitalMissile.label>
+  <DMSNF_Node_DirectedEnergy.label>Directed Energy Weapons · requirements</DMSNF_Node_DirectedEnergy.label>
+</LanguageData>

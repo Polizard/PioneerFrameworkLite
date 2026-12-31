@@ -444,7 +444,7 @@ namespace PioneerFramework.Ships
             }
 
             var deleteRect = new Rect(0f, y, w, 28f);
-            if (Button(deleteRect, "删除零件（含子件）")) controller.DeleteSelected();
+            if (Button(deleteRect, "删除零件（含子件）")) RequestDeleteSelected();
             TooltipHandler.TipRegion(deleteRect, "级联删除该零件及其全部子件；可用撤销恢复（Delete）");
             y += 34f;
 

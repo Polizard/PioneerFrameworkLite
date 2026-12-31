@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+
+  <!-- NFexp 发动机试车作业（A1/A7）。研究人员在测控控制台工作；搬运工把材料送到试车台。 -->
+  <JobDef>
+    <defName>NFexp_EngineTest</defName>
+    <driverClass>NFexp.Testing.JobDriver_EngineTest</driverClass>
+    <reportString>在测控控制台执行发动机试车。</reportString>
+    <allowOpportunisticPrefix>true</allowOpportunisticPrefix>
+  </JobDef>
+
+  <JobDef>
+    <defName>NFexp_DeliverEngineTestMaterials</defName>
+    <driverClass>NFexp.Testing.JobDriver_DeliverEngineTestMaterials</driverClass>
+    <reportString>把试车材料送到 TargetA。</reportString>
+  </JobDef>
+
+</Defs>

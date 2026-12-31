@@ -51,7 +51,7 @@
     <thingClass>Building</thingClass>
     <graphicData>
       <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
-      <graphicClass>Graphic_Single</graphicClass>
+      <graphicClass>Graphic_Multi</graphicClass>
       <drawSize>(2,2)</drawSize>
     </graphicData>
     <altitudeLayer>Building</altitudeLayer>
@@ -83,7 +83,7 @@
     <thingClass>Building</thingClass>
     <graphicData>
       <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
-      <graphicClass>Graphic_Single</graphicClass>
+      <graphicClass>Graphic_Multi</graphicClass>
       <drawSize>(1,1)</drawSize>
     </graphicData>
     <altitudeLayer>Building</altitudeLayer>
@@ -116,7 +116,7 @@
     <thingClass>Building</thingClass>
     <graphicData>
       <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
-      <graphicClass>Graphic_Single</graphicClass>
+      <graphicClass>Graphic_Multi</graphicClass>
       <drawSize>(2,2)</drawSize>
     </graphicData>
     <altitudeLayer>Building</altitudeLayer>

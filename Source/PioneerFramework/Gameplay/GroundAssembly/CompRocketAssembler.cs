@@ -7,6 +7,9 @@ using PioneerFramework.Launch;
 
 namespace PioneerFramework.GroundAssembly
 {
+    /// <summary>子模组接管其建筑的设计指令和检查栏。施工和报价仍由组装器处理。</summary>
+    public interface IAssemblyCommandHost { }
+
     /// <summary>组装器状态机（**一个 comp 同时管设计与建造**，2026-10-28 用户令简化）。</summary>
     public enum AssemblerState
     {
@@ -1333,8 +1336,11 @@ namespace PioneerFramework.GroundAssembly
             _ => "未知",
         };
 
+        public bool HasCommandHost => parent?.AllComps?.Exists(c => c is IAssemblyCommandHost) == true;
+
         public override string CompInspectStringExtra()
         {
+            if (HasCommandHost) return "";
             var s = RocketSchematicBuilder.Build(Design,
                 stageGapMeters: RocketDesignRules.StageGapMeters);
             string head = $"组装器：{StateText}";
@@ -1360,7 +1366,7 @@ namespace PioneerFramework.GroundAssembly
             foreach (Gizmo g in base.CompGetGizmosExtra())
                 yield return g;
 
-            if (parent?.Faction != Faction.OfPlayer) yield break;
+            if (HasCommandHost || parent?.Faction != Faction.OfPlayer) yield break;
 
             yield return new Command_Action
             {

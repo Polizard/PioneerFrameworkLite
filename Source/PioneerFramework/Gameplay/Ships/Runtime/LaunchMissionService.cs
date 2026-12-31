@@ -96,6 +96,7 @@ namespace PioneerFramework.Ships
         public Map? groundMap;
         public IntVec3 launchCell;
         public RocketDesignSpec? rocketSpec;
+        public GroundLaunchLoad? actualLoad;
         public bool debug = true;
         /// <summary>true = 不发射，只挂接外部（如地面发射流程）已经创建好的编队/实体。</summary>
         public bool attachOnly;
@@ -153,7 +154,7 @@ namespace PioneerFramework.Ships
                 outcome.message = "缺少发射地图或火箭设计规格（RocketDesignSpec）；请先在地面总装/发射台完成发射准备，或使用 attachOnly 挂接已有编队。";
                 return outcome;
             }
-            SpaceEntity? entity = LaunchService.LaunchFromGround(request.groundMap, request.launchCell, request.rocketSpec, request.debug);
+            SpaceEntity? entity = LaunchService.LaunchFromGround(request.groundMap, request.launchCell, request.rocketSpec, request.debug, request.actualLoad);
             if (entity == null)
             {
                 outcome.message = "LaunchService.LaunchFromGround 拒绝发射（站点/安全高度/推进/控制/TWR 等条件未过；详见游戏提示与日志）。";

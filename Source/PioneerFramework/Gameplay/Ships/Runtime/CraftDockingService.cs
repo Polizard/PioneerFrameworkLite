@@ -234,6 +234,57 @@ namespace PioneerFramework.Ships
         // ── 设计合成 ─────────────────────────────────────────────────────────
 
         /// <summary>
+        /// **通用对接接口登记**（2026-12-28）：给 CraftRecord 添加/替换一个 Docking 接口（不要求船有地图/designId）。
+        /// 只写公开的 `craft.dockingInterfaces`；不改船体其它字段。位置/法线为船体局部米制坐标（+Y 为船体上向，
+        /// 法线为接口朝外方向；无地图的机械对接用 hullBounds + 这些接口即可被 `BuildDockingDesign` 合成）。
+        /// 调用方负责先给 `craft.hullBounds` 一个能包住接口的包围盒（接口位置应落在表面附近）。
+        /// 返回实际写入的接口（找不到/参数非法返回 null；不静默用默认值）。
+        /// </summary>
+        public static CraftPartInterfaceDef? AddDockingInterface(CraftRecord craft, string id,
+            System.Numerics.Vector3 localPosition, System.Numerics.Vector3 normal, System.Numerics.Vector3 up,
+            float width = 2f, float height = 2f,
+            float channelMinLength = 0.5f, float channelMaxLength = 6f,
+            bool supportsTraversable = false, bool supportsMechanical = true,
+            bool sharePower = false, bool shareFuel = false, bool shareCargo = false)
+        {
+            if (craft == null || string.IsNullOrWhiteSpace(id)) return null;
+            if (!(width > 0f) || !(height > 0f) || !(channelMinLength > 0f) || !(channelMaxLength >= channelMinLength)) return null;
+            if (normal.LengthSquared() < 1e-8f || up.LengthSquared() < 1e-8f) return null;
+            if (craft.dockingInterfaces == null) craft.dockingInterfaces = new List<CraftPartInterfaceDef>();
+            craft.dockingInterfaces.RemoveAll(x => x == null || x.id == id);
+            System.Numerics.Vector3 n = System.Numerics.Vector3.Normalize(normal);
+            System.Numerics.Vector3 u = up - n * System.Numerics.Vector3.Dot(up, n);
+            if (u.LengthSquared() < 1e-8f) u = System.Numerics.Vector3.Cross(n, System.Numerics.Vector3.UnitY);
+            if (u.LengthSquared() < 1e-8f) u = System.Numerics.Vector3.UnitZ;
+            u = System.Numerics.Vector3.Normalize(u);
+            var iface = new CraftPartInterfaceDef
+            {
+                id = id,
+                kind = CraftMountKind.Docking,
+                x = localPosition.X, y = localPosition.Y, z = localPosition.Z,
+                normalX = n.X, normalY = n.Y, normalZ = n.Z,
+                upX = u.X, upY = u.Y, upZ = u.Z,
+                width = width, height = height,
+                channelMinLength = channelMinLength, channelMaxLength = channelMaxLength,
+                supportsTraversable = supportsTraversable, supportsMechanical = supportsMechanical,
+                sharePower = sharePower, shareFuel = shareFuel, shareCargo = shareCargo
+            };
+            craft.dockingInterfaces.Add(iface);
+            return iface;
+        }
+
+        /// <summary>
+        /// **机械对接便捷入口**（2026-12-28）：明确以 `DockMode.Mechanical`（不迁移、不共享地图、不开放跨图步行）
+        /// 调用既有 `Dock`；不静默降级/升级模式。返回 `Dock` 原始结果（成功/拒绝原因/operationId 可追溯）。
+        /// 两艘无地图编队只要 `hullBounds` 与双方 Docking 接口满足几何条件即可对接（记录关系由 `CraftDockingLedger` 持久化）。
+        /// </summary>
+        public static CraftDockResult DockMechanical(int hostCraftId, int visitorCraftId, string? operationId = null)
+        {
+            var request = new DockRequest { mode = DockMode.Mechanical, allowMechanicalFallback = false };
+            return Dock(hostCraftId, visitorCraftId, request, allowJointMap: false, operationId: operationId);
+        }
+
+        /// <summary>
         /// 合成对接用 CraftDesign：优先 craft.designId 的保存设计（hull/Part 接口）；缺设计/站体时用
         /// record.hullBounds + record.dockingInterfaces + record.installedParts 构造临时设计。
         /// 已安装外部 Part（installedParts）是实际物理状态，存在时覆盖设计草稿里的 Part 列表。

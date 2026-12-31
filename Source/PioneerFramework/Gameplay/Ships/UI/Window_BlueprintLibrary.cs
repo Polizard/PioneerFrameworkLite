@@ -59,7 +59,7 @@ namespace PioneerFramework.Ships
             absorbInputAroundWindow = false;
         }
 
-        public override Vector2 InitialSize => new(1080f, 760f);
+        public override Vector2 InitialSize => new(Mathf.Min(1080f, UI.screenWidth - 24f), Mathf.Min(760f, UI.screenHeight - 24f));
 
         private void SetMessage(string text, bool error)
         {
@@ -97,6 +97,25 @@ namespace PioneerFramework.Ships
         }
 
         public override void DoWindowContents(Rect inRect)
+        {
+            // Text.* 是全局静态状态：本窗口画完必须还原，否则帧末会触发
+            // “Word wrap was false at end of frame.”（Text.StartOfOnGUI 的检查）。
+            bool previousWordWrap = Text.WordWrap;
+            GameFont previousFont = Text.Font;
+            TextAnchor previousAnchor = Text.Anchor;
+            try
+            {
+                DoWindowContentsCore(inRect);
+            }
+            finally
+            {
+                Text.WordWrap = previousWordWrap;
+                Text.Font = previousFont;
+                Text.Anchor = previousAnchor;
+            }
+        }
+
+        private void DoWindowContentsCore(Rect inRect)
         {
             Text.Font = GameFont.Small;
             Text.Anchor = TextAnchor.UpperLeft;
@@ -212,7 +231,11 @@ namespace PioneerFramework.Ships
                 else
                 {
                     string deletedName = library.Get(selectedId)?.name ?? selectedId;
-                    BlueprintOperationResult r = BlueprintService.DeleteBlueprint(selectedId);
+                    string target = selectedId;
+                    Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation($"删除本存档中的蓝图「{deletedName}」？", () =>
+                    {
+                    if (target != selectedId) return;
+                    BlueprintOperationResult r = BlueprintService.DeleteBlueprint(target);
                     SetMessage(r.message, !r.success);
                     if (r.success)
                     {
@@ -221,6 +244,7 @@ namespace PioneerFramework.Ships
                         RefreshSelected();
                         SetMessage("已删除蓝图：" + deletedName, false);
                     }
+                    }, true));
                 }
             }
         }
@@ -266,9 +290,14 @@ namespace PioneerFramework.Ships
             }
             if (Widgets.ButtonText(new Rect(x + (bw + 4f), y, bw, BtnH), "自动替换缺件"))
             {
-                BlueprintBatchEditResult r = BlueprintService.ReplaceMissing(selectedId);
-                RefreshSelected();
-                SetMessage(r.message, !r.success);
+                string target = selectedId;
+                Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation($"替换「{library.Get(target)?.name}」中的缺失部件？", () =>
+                {
+                    if (target != selectedId) return;
+                    BlueprintBatchEditResult r = BlueprintService.ReplaceMissing(target);
+                    RefreshSelected();
+                    SetMessage(r.message, !r.success);
+                }));
             }
             if (Widgets.ButtonText(new Rect(x + 2f * (bw + 4f), y, bw, BtnH), "恢复依赖"))
             {

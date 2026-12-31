@@ -838,6 +838,21 @@ namespace PioneerFramework
         /// <summary>落点的**固连坐标**（自转系，米）；解析档每步用它算出 ECI 位置。</summary>
         public double landedFixedX, landedFixedY, landedFixedZ;
 
+        // ── 通用飞行历史与接地结果（2026-12-28；供 A2 探空 / A5 再入 / 子模组结果判据消费）────────
+        // 由 SpaceGameComp 每物理步在 `UpdateFlightHistory` 更新；随存档持久化。
+        /// <summary>本编队自创建以来达到的最高高度（m，相对当前中心天体表面；负值按 0 处理）。</summary>
+        public double flightMaxAltitudeMeters;
+        /// <summary>是否曾达到当前中心天体物理大气顶（atmosphereThickness &gt; 0 且高度 ≥ 它）。</summary>
+        public bool flightHasExitedAtmosphere;
+        /// <summary>最近一次接地结果（None = 尚无/未接地；SafelyLanded/Crashed 见 GroupLanding.cs）。</summary>
+        public GroupLandingOutcome lastLandingOutcome = GroupLandingOutcome.None;
+        /// <summary>最近一次接地的地表相对速度（m/s）；未接地 = -1。</summary>
+        public double lastLandingGroundSpeedMps = -1.0;
+        /// <summary>最近一次接地的物理 tick；未接地 = -1。</summary>
+        public double lastLandingPhysicsTick = -1.0;
+        /// <summary>最近一次接地的天体 ID；未接地 = -1。</summary>
+        public int lastLandingBodyId = -1;
+
         // ── 地表锚点（星座组网：为地表据点合成的不动 group，见《星座组网系统设计-20260828.md》§5 D11）──
         /// <summary>
         /// 地表据点的合成锚点 group：仅作星座成员载体（成员类型统一为 groupId），不是飞船。
@@ -2952,6 +2967,14 @@ namespace PioneerFramework
             Scribe_Values.Look(ref landedFixedX, "landedFixedX", 0.0);
             Scribe_Values.Look(ref landedFixedY, "landedFixedY", 0.0);
             Scribe_Values.Look(ref landedFixedZ, "landedFixedZ", 0.0);
+
+            // 2026-12-28：通用飞行历史/接地结果（旧存档无节点 → 0/false/None/-1，行为不变）。
+            Scribe_Values.Look(ref flightMaxAltitudeMeters, "flightMaxAltitudeMeters", 0.0);
+            Scribe_Values.Look(ref flightHasExitedAtmosphere, "flightHasExitedAtmosphere", false);
+            Scribe_Values.Look(ref lastLandingOutcome, "lastLandingOutcome", GroupLandingOutcome.None);
+            Scribe_Values.Look(ref lastLandingGroundSpeedMps, "lastLandingGroundSpeedMps", -1.0);
+            Scribe_Values.Look(ref lastLandingPhysicsTick, "lastLandingPhysicsTick", -1.0);
+            Scribe_Values.Look(ref lastLandingBodyId, "lastLandingBodyId", -1);
             // 地表锚点（星座成员载体）：旧存档无此节点 → 默认非锚点
             Scribe_Values.Look(ref IsSurfaceAnchor, "isSurfaceAnchor", false);
             Scribe_Values.Look(ref anchorWorldObjectId, "anchorWorldObjectId", -1);

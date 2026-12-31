@@ -8,6 +8,7 @@ namespace PioneerFramework.Launch
     /// </summary>
     public class CompProperties_RocketConsole : CompProperties
     {
+        public bool showStatus = true;
         public CompProperties_RocketConsole()
         {
             compClass = typeof(CompRocketConsole);
@@ -25,6 +26,7 @@ namespace PioneerFramework.Launch
 
         public override string CompInspectStringExtra()
         {
+            if (props is CompProperties_RocketConsole { showStatus: false }) return "";
             return IsOperational ? "火箭控制台：可用" : "火箭控制台：不可用";
         }
     }

@@ -219,7 +219,7 @@ namespace PioneerFramework.Ships
             {
                 ProgramManagementCommand command = commands[i];
                 if (command == null) continue;
-                if (Widgets.ButtonText(new Rect(0f, ry, 210f, 26f), command.label + (command.available ? "" : "（不可用）")))
+                if (Widgets.ButtonText(new Rect(0f, ry, 210f, 26f), command.label, true, true, command.available))
                 {
                     if (command.available) RunCommand(command);
                     else status = $"指令 `{command.id}` 不可用：{command.reason}";

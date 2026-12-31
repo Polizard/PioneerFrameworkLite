@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <!-- 发动机试车台（A1/A7）玩家可见文本。 -->
+  <NFexp_EngineTest_Project_Chemical>化学热试车（A1）</NFexp_EngineTest_Project_Chemical>
+  <NFexp_EngineTest_Project_Electric>电推进试车（A7）</NFexp_EngineTest_Project_Electric>
+
+  <NFexp_EngineTest_Material_Chemfuel>化合燃料</NFexp_EngineTest_Material_Chemfuel>
+  <NFexp_EngineTest_Material_Steel>钢铁</NFexp_EngineTest_Material_Steel>
+  <NFexp_EngineTest_Material_Components>工业零部件</NFexp_EngineTest_Material_Components>
+
+  <NFexp_EngineTest_Outcome_None>无</NFexp_EngineTest_Outcome_None>
+  <NFexp_EngineTest_Outcome_Success>成功</NFexp_EngineTest_Outcome_Success>
+  <NFexp_EngineTest_Outcome_Fire>火灾</NFexp_EngineTest_Outcome_Fire>
+  <NFexp_EngineTest_Outcome_Explosion>爆炸</NFexp_EngineTest_Outcome_Explosion>
+  <NFexp_EngineTest_Outcome_Detach>发动机脱落</NFexp_EngineTest_Outcome_Detach>
+
+  <NFexp_EngineTest_Phase_Idle>空闲</NFexp_EngineTest_Phase_Idle>
+  <NFexp_EngineTest_Phase_Preparing>准备/装料中</NFexp_EngineTest_Phase_Preparing>
+  <NFexp_EngineTest_Phase_Burning>试车中（已点火）</NFexp_EngineTest_Phase_Burning>
+
+  <NFexp_EngineTest_Block_NoProject>未选择试车项目。</NFexp_EngineTest_Block_NoProject>
+  <NFexp_EngineTest_Block_InvalidConfig>试车台配置无效：{0}</NFexp_EngineTest_Block_InvalidConfig>
+  <NFexp_EngineTest_Block_InvalidMultiplier>装药倍率不在允许档位内。</NFexp_EngineTest_Block_InvalidMultiplier>
+  <NFexp_EngineTest_Block_InvalidState>当前状态不允许该操作。</NFexp_EngineTest_Block_InvalidState>
+  <NFexp_EngineTest_Block_ResearchLocked>所需研究未完成：{0}</NFexp_EngineTest_Block_ResearchLocked>
+  <NFexp_EngineTest_Block_MissingFuel>化合燃料不足：需要 {0}，现有 {1}。</NFexp_EngineTest_Block_MissingFuel>
+  <NFexp_EngineTest_Block_MissingSteel>钢铁不足：需要 {0}，现有 {1}。</NFexp_EngineTest_Block_MissingSteel>
+  <NFexp_EngineTest_Block_MissingComponents>工业零部件不足：需要 {0}，现有 {1}。</NFexp_EngineTest_Block_MissingComponents>
+  <NFexp_EngineTest_Block_InventoryUnavailable>试车台材料库存不可用。</NFexp_EngineTest_Block_InventoryUnavailable>
+  <NFexp_EngineTest_Block_StockNotEmpty>试车台内已有材料，无法切换项目；请先取消试验并取回材料。</NFexp_EngineTest_Block_StockNotEmpty>
+  <NFexp_EngineTest_Block_RuleMissing>缺少活动定义：{0}</NFexp_EngineTest_Block_RuleMissing>
+  <NFexp_EngineTest_Block_NoProgram>缺少航天计划账本组件（AerospaceProgram）。</NFexp_EngineTest_Block_NoProgram>
+  <NFexp_EngineTest_Block_NotWorking>当前无法在测控控制台工作。</NFexp_EngineTest_Block_NotWorking>
+  <NFexp_EngineTest_Block_NoPower>测控控制台未通电。</NFexp_EngineTest_Block_NoPower>
+  <NFexp_EngineTest_Block_WorkerUnavailable>研究员需要启用研究工作并能在测控控制台作业。</NFexp_EngineTest_Block_WorkerUnavailable>
+  <NFexp_EngineTest_Block_StandNotFound>范围内没有可用的发动机试车台。</NFexp_EngineTest_Block_StandNotFound>
+  <NFexp_EngineTest_Block_StandNotAvailable>试车台当前不可用。</NFexp_EngineTest_Block_StandNotAvailable>
+  <NFexp_EngineTest_Block_StandForbidden>试车台被禁止使用。</NFexp_EngineTest_Block_StandForbidden>
+  <NFexp_EngineTest_Block_StandReserved>试车台正在使用。</NFexp_EngineTest_Block_StandReserved>
+  <NFexp_EngineTest_Block_ConsoleReserved>测控控制台正在使用。</NFexp_EngineTest_Block_ConsoleReserved>
+  <NFexp_EngineTest_Block_NoInteractionCell>测控控制台没有配置工作位置。</NFexp_EngineTest_Block_NoInteractionCell>
+  <NFexp_EngineTest_Block_Path>无法到达目标位置。</NFexp_EngineTest_Block_Path>
+  <NFexp_EngineTest_NoMaterialsToHaul>找不到可搬运的所需试车材料。</NFexp_EngineTest_NoMaterialsToHaul>
+
+  <NFexp_EngineTest_Debug_NotStandOrConsole>目标既不是发动机试车台也不是试车测控控制台。</NFexp_EngineTest_Debug_NotStandOrConsole>
+  <NFexp_EngineTest_Debug_NotAllowedMultiplier>装药倍率 {0} 不在允许档位内（{1}）。</NFexp_EngineTest_Debug_NotAllowedMultiplier>
+  <NFexp_EngineTest_Debug_AlreadyComplete>当前倍率所需材料已经齐备。</NFexp_EngineTest_Debug_AlreadyComplete>
+  <NFexp_EngineTest_Debug_NothingToRemove>试车台内没有可移除的材料。</NFexp_EngineTest_Debug_NothingToRemove>
+  <NFexp_EngineTest_Debug_InsufficientToRemove>库存不足，无法移除{0}：需要 {1}，现有 {2}。</NFexp_EngineTest_Debug_InsufficientToRemove>
+  <NFexp_EngineTest_Debug_MaterialDefMissing>找不到物品定义：{0}</NFexp_EngineTest_Debug_MaterialDefMissing>
+  <NFexp_EngineTest_Debug_MaterialAddFailed>材料放入试车台失败：{0}</NFexp_EngineTest_Debug_MaterialAddFailed>
+  <NFexp_EngineTest_Debug_AddAmountInvalid>添加数量必须为正数。</NFexp_EngineTest_Debug_AddAmountInvalid>
+  <NFexp_EngineTest_Debug_RemoveAmountInvalid>移除数量必须为正数。</NFexp_EngineTest_Debug_RemoveAmountInvalid>
+  <NFexp_EngineTest_Debug_RemoveFailed>移除试车材料失败：{0}</NFexp_EngineTest_Debug_RemoveFailed>
+
+  <NFexp_EngineTest_Gizmo_NoStand>范围内没有可用的发动机试车台</NFexp_EngineTest_Gizmo_NoStand>
+  <NFexp_EngineTest_Gizmo_NoStandDesc>请先在测控控制台范围内建造露天式发动机试车台（DMSNF_EngineTestStand）。</NFexp_EngineTest_Gizmo_NoStandDesc>
+  <NFexp_EngineTest_Gizmo_Project>试车项目：{0}</NFexp_EngineTest_Gizmo_Project>
+  <NFexp_EngineTest_Gizmo_ProjectDesc>切换试车项目（A1 化学热试车 / A7 电推进试车）；点火后不可切换。</NFexp_EngineTest_Gizmo_ProjectDesc>
+  <NFexp_EngineTest_Gizmo_Multiplier>装药倍率 ×{0}</NFexp_EngineTest_Gizmo_Multiplier>
+  <NFexp_EngineTest_Gizmo_MultiplierDesc>在允许档位间切换；倍率只线性影响化合燃料与数据奖励，风险随倍率升高。</NFexp_EngineTest_Gizmo_MultiplierDesc>
+  <NFexp_EngineTest_Gizmo_Preview>试车预览</NFexp_EngineTest_Gizmo_Preview>
+  <NFexp_EngineTest_Gizmo_PreviewDesc>查看预计消耗、预计数据奖励、事故风险与阻塞原因。</NFexp_EngineTest_Gizmo_PreviewDesc>
+  <NFexp_EngineTest_Gizmo_Cancel>取消试车</NFexp_EngineTest_Gizmo_Cancel>
+  <NFexp_EngineTest_Gizmo_CancelDesc>取消当前试车并取回尚未使用的材料；已点火消耗的材料不退。</NFexp_EngineTest_Gizmo_CancelDesc>
+  <NFexp_EngineTest_Gizmo_CancelConfirm>{0}：确定取消当前试车？点火前会取回未用材料；已点火消耗的材料不退。</NFexp_EngineTest_Gizmo_CancelConfirm>
+  <NFexp_EngineTest_Gizmo_BindStand>切换配对试车台：{0}</NFexp_EngineTest_Gizmo_BindStand>
+  <NFexp_EngineTest_Gizmo_BindStandDesc>在范围内切换测控控制台配对的试车台。</NFexp_EngineTest_Gizmo_BindStandDesc>
+
+  <NFexp_EngineTest_Inspect_Idle>试车台：空闲（未选择项目）</NFexp_EngineTest_Inspect_Idle>
+  <NFexp_EngineTest_Inspect_Preparing>试车台：{0}，装药倍率 ×{1}，待点火
+材料：{2} {3}/{4}，{5} {6}/{7}，{8} {9}/{10}
+{11}</NFexp_EngineTest_Inspect_Preparing>
+  <NFexp_EngineTest_Inspect_Burning>试车台：{0}，装药倍率 ×{1}，批次 {2}
+进度：{3}/{4} 工时（{5:P0}）</NFexp_EngineTest_Inspect_Burning>
+  <NFexp_EngineTest_Inspect_Ready>材料齐备，可点火。</NFexp_EngineTest_Inspect_Ready>
+  <NFexp_EngineTest_Inspect_Forced>调试强制下一次结果：{0}</NFexp_EngineTest_Inspect_Forced>
+  <NFexp_EngineTest_Inspect_LastOutcome>上次结果：{0}</NFexp_EngineTest_Inspect_LastOutcome>
+  <NFexp_EngineTest_Inspect_LastBlocker>上次结果：未登记（{0}）</NFexp_EngineTest_Inspect_LastBlocker>
+  <NFexp_EngineTest_Inspect_WreckPending>待落地残骸钢铁：{0}</NFexp_EngineTest_Inspect_WreckPending>
+  <NFexp_EngineTest_Inspect_Console>测控控制台：配对 {0}</NFexp_EngineTest_Inspect_Console>
+  <NFexp_EngineTest_Inspect_ConsoleNoStand>测控控制台：范围内没有试车台</NFexp_EngineTest_Inspect_ConsoleNoStand>
+
+  <NFexp_EngineTest_Cancel_Burning>已点火，消耗材料不退</NFexp_EngineTest_Cancel_Burning>
+  <NFexp_EngineTest_Cancel_NotIgnited>未点火，材料已放回地面</NFexp_EngineTest_Cancel_NotIgnited>
+
+  <NFexp_EngineTest_Msg_Ignited>{0}：点火，批次 {1}，装药倍率 ×{2}。</NFexp_EngineTest_Msg_Ignited>
+  <NFexp_EngineTest_Msg_Success>{0}：试车成功（批次 {1}，装药倍率 ×{2}），+{3} 数据{4}。</NFexp_EngineTest_Msg_Success>
+  <NFexp_EngineTest_Msg_RecordCreated>（新记录）</NFexp_EngineTest_Msg_RecordCreated>
+  <NFexp_EngineTest_Msg_SettlementRejected>{0}：试车成功但结算被拒绝：{1}</NFexp_EngineTest_Msg_SettlementRejected>
+  <NFexp_EngineTest_Msg_ResearchLockedAtCompletion>{0}：试车完成时活动已不开放，本次不登记，材料不退。</NFexp_EngineTest_Msg_ResearchLockedAtCompletion>
+  <NFexp_EngineTest_Msg_AccidentFire>{0}：火灾事故，批次 {1} 中断；未获得数据。</NFexp_EngineTest_Msg_AccidentFire>
+  <NFexp_EngineTest_Msg_AccidentExplosion>{0}：爆炸事故，批次 {1} 中断；未获得数据。</NFexp_EngineTest_Msg_AccidentExplosion>
+  <NFexp_EngineTest_Msg_AccidentDetach>{0}：发动机脱落，批次 {1} 中断；未获得数据，残骸可拆出钢铁 {2}。</NFexp_EngineTest_Msg_AccidentDetach>
+  <NFexp_EngineTest_Msg_Cancelled>{0}：试车已取消（{1}）。</NFexp_EngineTest_Msg_Cancelled>
+  <NFexp_EngineTest_Msg_DropFailed>试车台材料未能全部放回地面（剩余仍保存在台体容器内）。</NFexp_EngineTest_Msg_DropFailed>
+
+  <NFexp_EngineTest_Preview_Header>试车预览 · {0} · 装药倍率 ×{1}</NFexp_EngineTest_Preview_Header>
+  <NFexp_EngineTest_Preview_State>当前状态：{0}</NFexp_EngineTest_Preview_State>
+  <NFexp_EngineTest_Preview_Cost>预计消耗：{0} {1}，{2} {3}，{4} {5}，工作量 {6}</NFexp_EngineTest_Preview_Cost>
+  <NFexp_EngineTest_Preview_Stock>现有库存：{0} {1}，{2} {3}，{4} {5}</NFexp_EngineTest_Preview_Stock>
+  <NFexp_EngineTest_Preview_Reward>预计数据奖励：{0}（基础 {1} × 衰减 {2} × 倍率 {3}，此前成功 {4} 次）</NFexp_EngineTest_Preview_Reward>
+  <NFexp_EngineTest_Preview_Risk>事故风险：火灾 {0} / 爆炸 {1} / 发动机脱落 {2}（合计 {3}）</NFexp_EngineTest_Preview_Risk>
+  <NFexp_EngineTest_Preview_Wreck>发动机脱落残骸可拆出：钢铁 {0}</NFexp_EngineTest_Preview_Wreck>
+  <NFexp_EngineTest_Preview_Forced>已强制下一次结果：{0}</NFexp_EngineTest_Preview_Forced>
+  <NFexp_EngineTest_Preview_Ready>可开始：材料齐备且研究已开放。</NFexp_EngineTest_Preview_Ready>
+  <NFexp_EngineTest_Preview_Blocked>无法开始：{0}</NFexp_EngineTest_Preview_Blocked>
+</LanguageData>

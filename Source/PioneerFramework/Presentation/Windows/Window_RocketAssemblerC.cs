@@ -11,6 +11,16 @@ namespace PioneerFramework.GroundAssembly
     public partial class Window_RocketAssemblerC : Window
     {
         private readonly CompRocketAssembler comp;
+        public string? AcceptDesignLabel { get; }
+        public Action? AcceptDesign { get; }
+
+        public Window_RocketAssemblerC(CompRocketAssembler comp, string acceptLabel, Action onAccept) : this(comp)
+        {
+            AcceptDesignLabel = acceptLabel;
+            AcceptDesign = onAccept;
+            editMode = true;
+        }
+
         private bool editMode;
         private int selectedRow = -1;
         private ShipPartDef? armedDef;
@@ -211,7 +221,7 @@ namespace PioneerFramework.GroundAssembly
                 Close();
                 return;
             }
-            if (editMode)
+            if (editMode && AcceptDesign == null)
             {
                 x -= 68f;
                 if (Btn(new Rect(x, 8f, 64f, 28f), "概览"))
@@ -221,7 +231,7 @@ namespace PioneerFramework.GroundAssembly
             if (Btn(new Rect(x, 8f, 90f, 28f), showSideView ? "收起二维" : "展开二维"))
                 showSideView = !showSideView;
             x -= 110f;
-            if (comp.CanEditDesign && Btn(new Rect(x, 8f, 106f, 28f), "载入 R-7"))
+            if (AcceptDesign == null && comp.CanEditDesign && Btn(new Rect(x, 8f, 106f, 28f), "载入 R-7"))
                 RequestEditablePreset();
         }
 
@@ -663,7 +673,7 @@ namespace PioneerFramework.GroundAssembly
             Text.Font = GameFont.Tiny;
             GUI.color = new Color(1f, 1f, 1f, 0.44f);
             Widgets.Label(new Rect(20f, 36f, inRect.width - 40f, 16f),
-                launch ? "按设计口径估算；实际发射由 LaunchService 复核。" : "与 StartBuild 同序同口径。");
+                launch ? "预计值，发射前将再次检查。" : "开工前检查");
             GUI.color = Color.white;
             Text.Font = oldFont;
             DrawLine(0f, 58f, inRect.width, 58f, new Color(1f, 1f, 1f, 0.10f));

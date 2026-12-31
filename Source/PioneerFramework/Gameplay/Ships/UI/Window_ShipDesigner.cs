@@ -219,7 +219,7 @@ namespace PioneerFramework.Ships
             if (e == null || e.type != EventType.KeyDown || GUIUtility.keyboardControl != 0) return;
             if (e.keyCode == KeyCode.Delete)
             {
-                if (controller.SelectedPartId.Length > 0 && controller.DeleteSelected()) e.Use();
+                if (controller.SelectedPartId.Length > 0) { RequestDeleteSelected(); e.Use(); }
                 return;
             }
             if (e.control || e.command)
@@ -245,6 +245,17 @@ namespace PioneerFramework.Ships
         }
 
         // ── 基础绘制辅助 ──
+
+        public void RequestDeleteSelected()
+        {
+            string id = controller.SelectedPartId;
+            int count = ShipGeometry.RemovePartCascade(controller.Design.Clone(), id);
+            if (count <= 1) { controller.DeleteSelected(); return; }
+            Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation($"一起删除这件零件和它的 {count - 1} 个子件？", () =>
+            {
+                if (controller.SelectedPartId == id) controller.DeleteSelected();
+            }, true));
+        }
 
         private static bool Button(Rect rect, string label, bool enabled = true)
         {

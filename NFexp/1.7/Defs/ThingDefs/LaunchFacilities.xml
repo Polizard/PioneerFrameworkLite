@@ -1,0 +1,274 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!--
+    NFexp 航天原型 · 地面设施（交接稿 §2.1 / §2.2 / T3–T5）。
+    · NFexp 设施使用独立贴图，按建筑实际占地绘制。
+    · 施工统一走 PFL CompRocketAssembler（原版蓝图/框架 + 材料订单）；NF 只做研究/订单/加注/值守/发射检查；
+    · 发射入口唯一 = LaunchCoordinator（不能走 PFL 自带的一键直发，GroundPatches 仅对 NF 建筑拦截）。
+  -->
+
+  <!-- 简易火箭组装发射台（R2）：工位兼设计/组装/供料/发射；探空专用。直接搬入附近化合燃料（1 单位=100 kg，不依赖储罐/控制台）；
+       探空由 NFexp 探空适配器按 PFL 物理真实出大气层→弹道返回→安全落地回收后结算 A2。 -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_SimpleLaunchPad</defName>
+    <label>简易火箭组装发射台</label>
+    <description>组装和发射探空火箭。可直接使用附近 30 格的化合燃料和科学实验载荷。</description>
+    <thingClass>Building</thingClass>
+    <tickerType>Normal</tickerType>
+    <graphicData>
+      <texPath>NFexp/Aerospace/SimpleLaunchPad</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(5,5)</drawSize>
+    </graphicData>
+    <drawerType>MapMeshAndRealTime</drawerType>
+    <size>(5,5)</size>
+    <rotatable>false</rotatable>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <passability>Standable</passability>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <uiOrder>120</uiOrder>
+    <canOverlapZones>true</canOverlapZones>
+    <terrainAffordanceNeeded>Heavy</terrainAffordanceNeeded>
+    <hasInteractionCell>true</hasInteractionCell>
+    <interactionCellOffset>(0,0,-3)</interactionCellOffset>
+    <costList>
+      <Steel>160</Steel>
+      <ComponentIndustrial>5</ComponentIndustrial>
+    </costList>
+    <researchPrerequisites>
+      <li>DMSNF_ASP_SuborbitalSounding</li>
+    </researchPrerequisites>
+    <building>
+      <isEdifice>false</isEdifice>
+      <hasFuelingPort>false</hasFuelingPort>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <statBases>
+      <MaxHitPoints>600</MaxHitPoints>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <comps>
+      <li Class="PioneerFramework.GroundAssembly.CompProperties_RocketAssembler" />
+      <li Class="NFexp.Ground.CompProperties_LaunchPad">
+        <padKind>Simple</padKind>
+        <launchDelayGameSeconds>10</launchDelayGameSeconds>
+        <operatorRange>3</operatorRange>
+        <fuelPumpKgPerSecond>3000</fuelPumpKgPerSecond>
+      </li>
+      <li Class="NFexp.Payload.CompProperties_PayloadManifest" />
+    </comps>
+    <placeWorkers>
+      <li>NFexp.UI.PlaceWorker_Flight</li>
+      <li>PlaceWorker_NotUnderRoof</li>
+    </placeWorkers>
+  </ThingDef>
+
+  <!-- 航天器装配中心（R3）：中心只做设计和选工位下单；三维设计器由建筑上的 PFL CompRocketAssembler 提供。 -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_AssemblyCenter</defName>
+    <label>航天器装配中心</label>
+    <description>设计火箭，向 120 格内的工位下单。建造工在工位施工。</description>
+    <thingClass>Building</thingClass>
+    <tickerType>Normal</tickerType>
+    <graphicData>
+      <texPath>NFexp/Aerospace/AssemblyCenter</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(5,5)</drawSize>
+    </graphicData>
+    <drawerType>MapMeshAndRealTime</drawerType>
+    <size>(5,5)</size>
+    <rotatable>false</rotatable>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <passability>Standable</passability>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <uiOrder>130</uiOrder>
+    <canOverlapZones>true</canOverlapZones>
+    <terrainAffordanceNeeded>Heavy</terrainAffordanceNeeded>
+    <costList>
+      <Steel>300</Steel>
+      <ComponentIndustrial>10</ComponentIndustrial>
+    </costList>
+    <researchPrerequisites>
+      <li>DMSNF_ASP_OrbitalLaunch</li>
+    </researchPrerequisites>
+    <building>
+      <isEdifice>false</isEdifice>
+      <hasFuelingPort>false</hasFuelingPort>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <statBases>
+      <MaxHitPoints>700</MaxHitPoints>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <comps>
+      <li Class="PioneerFramework.GroundAssembly.CompProperties_RocketAssembler" />
+      <li Class="NFexp.Ground.CompProperties_AssemblyCenter">
+        <padSearchRadius>120</padSearchRadius>
+      </li>
+    </comps>
+    <placeWorkers>
+      <li>NFexp.UI.PlaceWorker_Flight</li>
+      <li>PlaceWorker_NotUnderRoof</li>
+    </placeWorkers>
+  </ThingDef>
+
+  <!-- 运载火箭发射工位（R3）：PFL 组装器施工 + NF 载荷清单 + 供电；含倒计时/值守/检查的发射只经 NF 控制台。 -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_LaunchPad</defName>
+    <label>运载火箭发射工位</label>
+    <description>在此组装并发射轨道火箭。储罐放在 30 格内，发射控制台放在 40 格内。需通电。</description>
+    <thingClass>Building</thingClass>
+    <tickerType>Normal</tickerType>
+    <graphicData>
+      <texPath>NFexp/Aerospace/LaunchPad</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(7,7)</drawSize>
+    </graphicData>
+    <drawerType>MapMeshAndRealTime</drawerType>
+    <size>(7,7)</size>
+    <rotatable>false</rotatable>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <passability>Standable</passability>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <uiOrder>140</uiOrder>
+    <canOverlapZones>true</canOverlapZones>
+    <terrainAffordanceNeeded>Heavy</terrainAffordanceNeeded>
+    <costList>
+      <Steel>350</Steel>
+      <ComponentIndustrial>12</ComponentIndustrial>
+    </costList>
+    <researchPrerequisites>
+      <li>DMSNF_ASP_OrbitalLaunch</li>
+    </researchPrerequisites>
+    <building>
+      <isEdifice>false</isEdifice>
+      <hasFuelingPort>false</hasFuelingPort>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <statBases>
+      <MaxHitPoints>800</MaxHitPoints>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <comps>
+      <li Class="PioneerFramework.GroundAssembly.CompProperties_RocketAssembler" />
+      <li Class="NFexp.Ground.CompProperties_LaunchPad">
+        <padKind>Orbital</padKind>
+        <launchDelayGameSeconds>10</launchDelayGameSeconds>
+        <operatorRange>3</operatorRange>
+        <fuelPumpKgPerSecond>5000</fuelPumpKgPerSecond>
+      </li>
+      <li Class="NFexp.Payload.CompProperties_PayloadManifest" />
+      <li Class="CompProperties_Power">
+        <compClass>CompPowerTrader</compClass>
+        <basePowerConsumption>1000</basePowerConsumption>
+        <shortCircuitInRain>true</shortCircuitInRain>
+      </li>
+      <li Class="CompProperties_Flickable" />
+    </comps>
+    <placeWorkers>
+      <li>NFexp.UI.PlaceWorker_Flight</li>
+      <li>PlaceWorker_NotUnderRoof</li>
+    </placeWorkers>
+  </ThingDef>
+
+  <!-- 推进剂储罐（R3）：1 单位化合燃料 = 100 kg 推进剂；覆盖半径 30 格内自动收货与向工位供料。 -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_PropellantStore</defName>
+    <label>推进剂储罐</label>
+    <description>开启收料后，自动收取 30 格内允许使用的化合燃料，供应同范围内的运载火箭工位。</description>
+    <thingClass>Building</thingClass>
+    <tickerType>Normal</tickerType>
+    <graphicData>
+      <texPath>NFexp/Aerospace/PropellantStore</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(2,2)</drawSize>
+    </graphicData>
+    <drawerType>MapMeshAndRealTime</drawerType>
+    <size>(2,2)</size>
+    <rotatable>false</rotatable>
+    <altitudeLayer>Building</altitudeLayer>
+    <passability>PassThroughOnly</passability>
+    <pathCost>50</pathCost>
+    <fillPercent>0.5</fillPercent>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <uiOrder>150</uiOrder>
+    <placeWorkers><li>NFexp.UI.PlaceWorker_Flight</li></placeWorkers>
+    <terrainAffordanceNeeded>Medium</terrainAffordanceNeeded>
+    <costList>
+      <Steel>150</Steel>
+      <ComponentIndustrial>4</ComponentIndustrial>
+    </costList>
+    <researchPrerequisites>
+      <li>DMSNF_ASP_OrbitalLaunch</li>
+    </researchPrerequisites>
+    <statBases>
+      <MaxHitPoints>300</MaxHitPoints>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <comps>
+      <li Class="NFexp.Ground.CompProperties_PropellantStore">
+        <startCollecting>false</startCollecting>
+        <maxUnits>1000</maxUnits>
+        <serviceRadius>30</serviceRadius>
+        <intakeKgPerSecond>5000</intakeKgPerSecond>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <!-- 发射控制台（R3）：同图关联一座运载火箭发射工位；操作员在互动格值守；一名操作员一次指挥一枚。需供电。 -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_LaunchConsole</defName>
+    <label>发射控制台</label>
+    <description>关联 40 格内的一座运载火箭工位。操作员到岗后开始倒计时。需通电。</description>
+    <thingClass>Building</thingClass>
+    <tickerType>Normal</tickerType>
+    <graphicData>
+      <texPath>NFexp/Aerospace/LaunchConsole</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>true</drawRotated>
+      <drawSize>(3,2)</drawSize>
+    </graphicData>
+    <drawerType>MapMeshAndRealTime</drawerType>
+    <size>(3,2)</size>
+    <rotatable>true</rotatable>
+    <altitudeLayer>Building</altitudeLayer>
+    <passability>PassThroughOnly</passability>
+    <pathCost>50</pathCost>
+    <fillPercent>0.5</fillPercent>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <uiOrder>160</uiOrder>
+    <placeWorkers><li>NFexp.UI.PlaceWorker_Flight</li></placeWorkers>
+    <terrainAffordanceNeeded>Medium</terrainAffordanceNeeded>
+    <hasInteractionCell>true</hasInteractionCell>
+    <interactionCellOffset>(0,0,-1)</interactionCellOffset>
+    <costList>
+      <Steel>150</Steel>
+      <ComponentIndustrial>6</ComponentIndustrial>
+    </costList>
+    <researchPrerequisites>
+      <li>DMSNF_ASP_OrbitalLaunch</li>
+    </researchPrerequisites>
+    <statBases>
+      <MaxHitPoints>250</MaxHitPoints>
+      <Flammability>0.5</Flammability>
+    </statBases>
+    <comps>
+      <li Class="PioneerFramework.Launch.CompProperties_RocketConsole"><showStatus>false</showStatus></li>
+      <li Class="NFexp.Launch.CompProperties_LaunchConsole">
+        <linkRadius>40</linkRadius>
+        <launchDelayGameSeconds>10</launchDelayGameSeconds>
+        <operatorRange>3</operatorRange>
+      </li>
+      <li Class="CompProperties_Power">
+        <compClass>CompPowerTrader</compClass>
+        <basePowerConsumption>300</basePowerConsumption>
+        <shortCircuitInRain>true</shortCircuitInRain>
+      </li>
+      <li Class="CompProperties_Flickable" />
+    </comps>
+  </ThingDef>
+</Defs>

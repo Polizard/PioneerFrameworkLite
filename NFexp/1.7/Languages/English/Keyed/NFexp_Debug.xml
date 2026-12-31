@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <!-- NFexp developer menu (DebugTabMenu_NFexp) and debug texts. Keys are paired with ChineseSimplified (checked by DebugToolsTests). -->
+  <NFexp_Debug_TabLabel>NFexp Test</NFexp_Debug_TabLabel>
+  <NFexp_Debug_Cat_00>00 Environment &amp; test scene</NFexp_Debug_Cat_00>
+  <NFexp_Debug_Cat_10>10 Research &amp; activities</NFexp_Debug_Cat_10>
+  <NFexp_Debug_Cat_20>20 Engine tests</NFexp_Debug_Cat_20>
+  <NFexp_Debug_Cat_30>30 Design &amp; construction</NFexp_Debug_Cat_30>
+  <NFexp_Debug_Cat_40>40 Payload &amp; fueling</NFexp_Debug_Cat_40>
+  <NFexp_Debug_Cat_50>50 Launch control</NFexp_Debug_Cat_50>
+  <NFexp_Debug_Cat_60>60 Flight &amp; observation</NFexp_Debug_Cat_60>
+  <NFexp_Debug_Cat_70>70 Return, docking &amp; operations</NFexp_Debug_Cat_70>
+  <NFexp_Debug_Cat_80>80 Settlement &amp; save/load</NFexp_Debug_Cat_80>
+  <NFexp_Debug_Cat_90>90 Reports &amp; cleanup</NFexp_Debug_Cat_90>
+  <NFexp_Debug_Cat_DEV>DEV inspection</NFexp_Debug_Cat_DEV>
+  <NFexp_Debug_Act_CheckEnvironment>Read-only self-check (versions, deps, defs, textures, APIs, research, event sources, body &amp; atmosphere)</NFexp_Debug_Act_CheckEnvironment>
+  <NFexp_Debug_Act_PreviewScene>Preview test scene (read-only: layout, conflicts, missing defs)</NFexp_Debug_Act_PreviewScene>
+  <NFexp_Debug_Act_BuildScene>Build first-flight test scene (default: stop before ordering)</NFexp_Debug_Act_BuildScene>
+  <NFexp_Debug_Act_BuildBeforeHotFire>Build and stop before hot-fire</NFexp_Debug_Act_BuildBeforeHotFire>
+  <NFexp_Debug_Act_BuildBeforeSounding>Build and stop before sounding</NFexp_Debug_Act_BuildBeforeSounding>
+  <NFexp_Debug_Act_BuildHalfTank>Build and set half tank (500 units = 50,000 kg)</NFexp_Debug_Act_BuildHalfTank>
+  <NFexp_Debug_Act_BuildBeforeCountdown>Build and stop before countdown</NFexp_Debug_Act_BuildBeforeCountdown>
+  <NFexp_Debug_Act_BuildBeforeCircularization>Build and fly for real, stop before circularization</NFexp_Debug_Act_BuildBeforeCircularization>
+  <NFexp_Debug_Act_AdvanceBeforeCountdown>Advance to before countdown (pause when checks pass)</NFexp_Debug_Act_AdvanceBeforeCountdown>
+  <NFexp_Debug_Act_AdvanceBeforeCircularization>Advance to before circularization (real launch, pause at breakpoint)</NFexp_Debug_Act_AdvanceBeforeCircularization>
+  <NFexp_Debug_Act_FillMissing>Fill only missing items (facilities, power, staff, resources, presets)</NFexp_Debug_Act_FillMissing>
+  <NFexp_Debug_Act_ListCreated>List objects created by this scene and the test marker</NFexp_Debug_Act_ListCreated>
+  <NFexp_Debug_Act_EnsureTestPersonnel>Ensure test staff (enable research work, train research skill)</NFexp_Debug_Act_EnsureTestPersonnel>
+  <NFexp_Debug_Act_OpenResearchDetail>Open research detail window (12 nodes, per-node gate)</NFexp_Debug_Act_OpenResearchDetail>
+  <NFexp_Debug_Act_ResearchNodesReport>List gate results and lock reasons for all 12 nodes (to log)</NFexp_Debug_Act_ResearchNodesReport>
+  <NFexp_Debug_Act_SetData59>Set 59 aerospace data (DebugSetData, debug adjustment only)</NFexp_Debug_Act_SetData59>
+  <NFexp_Debug_Act_SetData60>Set 60 aerospace data (DebugSetData, debug adjustment only)</NFexp_Debug_Act_SetData60>
+  <NFexp_Debug_Act_Verify60NoA1>Verify 60 data without A1 still blocks R2 (read-only synthetic check)</NFexp_Debug_Act_Verify60NoA1>
+  <NFexp_Debug_Act_ActivityReport>Show 9 activities: counts, decay before/after, lock reasons, sources (formal vs simulated)</NFexp_Debug_Act_ActivityReport>
+  <NFexp_Debug_Act_CombatPrereq>Check combat prerequisites (R10/R11/R12 and optional dependency report)</NFexp_Debug_Act_CombatPrereq>
+  <NFexp_Debug_Act_RemoveRecordMenu>Remove a single record (submenu A1–A7, DebugRemoveRecord)</NFexp_Debug_Act_RemoveRecordMenu>
+  <NFexp_Debug_Act_AddRecordMenu>Add a single record (submenu A1–A7, DebugAddRecord)</NFexp_Debug_Act_AddRecordMenu>
+  <NFexp_Debug_Act_ResetAdjustments>Reset debug data/record adjustments (DebugResetAdjustments)</NFexp_Debug_Act_ResetAdjustments>
+  <NFexp_Debug_Act_Simulate1>Simulate an activity once (submenu; isolated simulated ledger)</NFexp_Debug_Act_Simulate1>
+  <NFexp_Debug_Act_Simulate2>Simulate an activity twice (submenu; isolated simulated ledger)</NFexp_Debug_Act_Simulate2>
+  <NFexp_Debug_Act_Simulate10>Simulate an activity 10 times (submenu; isolated simulated ledger)</NFexp_Debug_Act_Simulate10>
+  <NFexp_Debug_Act_SimulateAllOnce>Simulate all 9 activities once each (isolated ledger)</NFexp_Debug_Act_SimulateAllOnce>
+  <NFexp_Debug_Act_ClearSimulation>Clear isolated simulated ledger (DebugClearSimulation)</NFexp_Debug_Act_ClearSimulation>
+  <NFexp_Debug_Act_StandPreview>Preview engine stand (cost, stock, expected data, risk, heat effects, wreck, blockers)</NFexp_Debug_Act_StandPreview>
+  <NFexp_Debug_Act_StandAddMissing>Fill missing test materials (AddMissingMaterials)</NFexp_Debug_Act_StandAddMissing>
+  <NFexp_Debug_Act_StandRemoveOne>Remove one of each material (each minus 1)</NFexp_Debug_Act_StandRemoveOne>
+  <NFexp_Debug_Act_StandCycleMultiplier>Cycle charge multiplier (next tier)</NFexp_Debug_Act_StandCycleMultiplier>
+  <NFexp_Debug_Act_StandCycleProject>Switch test project (chemical/electric)</NFexp_Debug_Act_StandCycleProject>
+  <NFexp_Debug_Act_StandAdvanceToPreIgnition>Advance to before ignition (prepare materials, pause game)</NFexp_Debug_Act_StandAdvanceToPreIgnition>
+  <NFexp_Debug_Act_StandAdvanceToLastTick>Advance to last tick (ignite, set workDone near end, settle next tick)</NFexp_Debug_Act_StandAdvanceToLastTick>
+  <NFexp_Debug_Act_StandForceSuccess>Force next outcome: success</NFexp_Debug_Act_StandForceSuccess>
+  <NFexp_Debug_Act_StandForceFire>Force next outcome: fire (and record accident baseline)</NFexp_Debug_Act_StandForceFire>
+  <NFexp_Debug_Act_StandForceExplosion>Force next outcome: explosion (and record accident baseline)</NFexp_Debug_Act_StandForceExplosion>
+  <NFexp_Debug_Act_StandForceDetach>Force next outcome: detach (and record accident baseline)</NFexp_Debug_Act_StandForceDetach>
+  <NFexp_Debug_Act_StandClearForce>Clear forced outcome (ClearForcedOutcome)</NFexp_Debug_Act_StandClearForce>
+  <NFexp_Debug_Act_StandCancel>Cancel test (CancelTest; pre-ignition stock returns to ground)</NFexp_Debug_Act_StandCancel>
+  <NFexp_Debug_Act_StandAccidentCheck>Show accident-not-counted comparison (success/data/records before/after)</NFexp_Debug_Act_StandAccidentCheck>
+  <NFexp_Debug_Act_DesignReport>Show expanded parts/geometry/materials/reservations/workers &amp; paths/order &amp; thing IDs</NFexp_Debug_Act_DesignReport>
+  <NFexp_Debug_Act_LoadCenterPreset>Load twin-engine first-flight preset into assembly center</NFexp_Debug_Act_LoadCenterPreset>
+  <NFexp_Debug_Act_LoadPadPreset>Load twin-engine preset into selected/first pad or center</NFexp_Debug_Act_LoadPadPreset>
+  <NFexp_Debug_Act_PlaceTwoOrders>Place two orders of the same design (two pads)</NFexp_Debug_Act_PlaceTwoOrders>
+  <NFexp_Debug_Act_SingleEngine>Switch to single engine (mutate design: thruster parallel 2→1)</NFexp_Debug_Act_SingleEngine>
+  <NFexp_Debug_Act_NoCore>Remove control core</NFexp_Debug_Act_NoCore>
+  <NFexp_Debug_Act_WrongInstall>Wrong installation (replace control core with tank)</NFexp_Debug_Act_WrongInstall>
+  <NFexp_Debug_Act_MissingPart>Missing part (remove propellant tank)</NFexp_Debug_Act_MissingPart>
+  <NFexp_Debug_Act_PauseBuild>Pause construction before completion (PauseBuild)</NFexp_Debug_Act_PauseBuild>
+  <NFexp_Debug_Act_ResumeBuild>Resume construction (ResumeBuild)</NFexp_Debug_Act_ResumeBuild>
+  <NFexp_Debug_Act_CancelOrderPad1>Cancel first pad's order (CancelOrder)</NFexp_Debug_Act_CancelOrderPad1>
+  <NFexp_Debug_Act_CancelOrderPad2>Cancel second pad's order (CancelOrder)</NFexp_Debug_Act_CancelOrderPad2>
+  <NFexp_Debug_Act_CheckIndependence>Show two-pad independence (orders, designs, thing IDs)</NFexp_Debug_Act_CheckIndependence>
+  <NFexp_Debug_Act_RemoveCenterCheckOrders>Remove assembly center and check orders remain</NFexp_Debug_Act_RemoveCenterCheckOrders>
+  <NFexp_Debug_Act_OrderReport>Show order and thing ID list</NFexp_Debug_Act_OrderReport>
+  <NFexp_Debug_Act_FuelingReport>Show payload ownership, per-tank kg, free room, supply range, conservation, launch initial values</NFexp_Debug_Act_FuelingReport>
+  <NFexp_Debug_Act_PayloadState>Show payload ownership and mass delta (empty/science/comms/remote)</NFexp_Debug_Act_PayloadState>
+  <NFexp_Debug_Act_LoadScience>Load: real science payload (TryLoadFromNearby; spawns one if absent)</NFexp_Debug_Act_LoadScience>
+  <NFexp_Debug_Act_LoadComms>Load: comms/nav payload (TryLoadFromNearby)</NFexp_Debug_Act_LoadComms>
+  <NFexp_Debug_Act_LoadRemote>Load: remote sensing payload (TryLoadFromNearby)</NFexp_Debug_Act_LoadRemote>
+  <NFexp_Debug_Act_UnloadPayload>Unload payload to map (empty bay)</NFexp_Debug_Act_UnloadPayload>
+  <NFexp_Debug_Act_SetStore0>Set propellant supply 0 units (0 kg)</NFexp_Debug_Act_SetStore0>
+  <NFexp_Debug_Act_SetStore500>Set propellant supply 500 units (50,000 kg)</NFexp_Debug_Act_SetStore500>
+  <NFexp_Debug_Act_SetStore1000>Set propellant supply 1000 units (100,000 kg)</NFexp_Debug_Act_SetStore1000>
+  <NFexp_Debug_Act_TogglePump>Stop/resume auto fueling (order.autoFuel)</NFexp_Debug_Act_TogglePump>
+  <NFexp_Debug_Act_PumpNow>Manual pump once (PumpNow 40,000 kg; print conservation before/after)</NFexp_Debug_Act_PumpNow>
+  <NFexp_Debug_Act_DrainNow>Drain 20,000 kg back to stores (DrainNow; print conservation)</NFexp_Debug_Act_DrainNow>
+  <NFexp_Debug_Act_MoveStoreOut>Move propellant store out of range (keeps stored kg)</NFexp_Debug_Act_MoveStoreOut>
+  <NFexp_Debug_Act_MoveStoreBack>Move propellant store back in range</NFexp_Debug_Act_MoveStoreBack>
+  <NFexp_Debug_Act_ContendLastFuel>Two pads contend for last fuel batch (conservation/no double-spend)</NFexp_Debug_Act_ContendLastFuel>
+  <NFexp_Debug_Act_LaunchStatus>Show launch readiness (blockers, operator, reservations, countdown, held resources, request count)</NFexp_Debug_Act_LaunchStatus>
+  <NFexp_Debug_Act_PrepareAndLaunch>Prepare and launch (real TryBeginCountdown entry)</NFexp_Debug_Act_PrepareAndLaunch>
+  <NFexp_Debug_Act_DisableOperators>Simulate no operator: disable research work for all colonists</NFexp_Debug_Act_DisableOperators>
+  <NFexp_Debug_Act_RestoreOperators>Restore watch: restore research work priorities</NFexp_Debug_Act_RestoreOperators>
+  <NFexp_Debug_Act_OperatorLeave>Operator leaves: end watch job and disable research work</NFexp_Debug_Act_OperatorLeave>
+  <NFexp_Debug_Act_CutPower>Cut power: flick off (pad/console/generator)</NFexp_Debug_Act_CutPower>
+  <NFexp_Debug_Act_RestorePower>Restore power: flick on and refuel generator</NFexp_Debug_Act_RestorePower>
+  <NFexp_Debug_Act_BlockStation>Block station: wall off the operator station</NFexp_Debug_Act_BlockStation>
+  <NFexp_Debug_Act_ClearObstacles>Clear station obstacles (scene records only)</NFexp_Debug_Act_ClearObstacles>
+  <NFexp_Debug_Act_LastTickCancel>Cancel at last countdown tick (CancelCountdown)</NFexp_Debug_Act_LastTickCancel>
+  <NFexp_Debug_Act_DoubleClickLaunch>Rapid double click launch (TryBeginCountdown twice)</NFexp_Debug_Act_DoubleClickLaunch>
+  <NFexp_Debug_Act_ForcedRejectBeforeHandoff>Forced reject before handoff (forcedLaunchRejectReason)</NFexp_Debug_Act_ForcedRejectBeforeHandoff>
+  <NFexp_Debug_Act_FinishCountdownWhenReady>Finish countdown and hand off once operator is on station (ForceFinishCountdown)</NFexp_Debug_Act_FinishCountdownWhenReady>
+  <NFexp_Debug_Act_FlightObserve>Read-only query: mission, launch records, FlightObserver.Describe, lastMainContext</NFexp_Debug_Act_FlightObserve>
+  <NFexp_Debug_Act_OrbitCriteriaReport>Show orbit criteria and reward conditions (altitude without circular orbit → 0)</NFexp_Debug_Act_OrbitCriteriaReport>
+  <NFexp_Debug_Act_StartViewing>Follow viewing (StartViewing, does not abort mission)</NFexp_Debug_Act_StartViewing>
+  <NFexp_Debug_Act_ExitViewing>Exit viewing (ExitViewing, does not abort mission)</NFexp_Debug_Act_ExitViewing>
+  <NFexp_Debug_Act_PauseGame>Pause game (inspect state in flight)</NFexp_Debug_Act_PauseGame>
+  <NFexp_Debug_Act_BreakpointAltitude>Stage breakpoint: pause at 90% target altitude</NFexp_Debug_Act_BreakpointAltitude>
+  <NFexp_Debug_Act_BreakpointTerminal>Stage breakpoint: pause on mission terminal/settlement</NFexp_Debug_Act_BreakpointTerminal>
+  <NFexp_Debug_Act_ClearFlightBreakpoint>Clear flight breakpoint</NFexp_Debug_Act_ClearFlightBreakpoint>
+  <NFexp_Debug_Act_InjectFuelExhaustion>Inject: fuel exhaustion during ascent (one-shot forcedFlightFailure)</NFexp_Debug_Act_InjectFuelExhaustion>
+  <NFexp_Debug_Act_InjectCircularizationFailure>Inject: circularization failure (one-shot)</NFexp_Debug_Act_InjectCircularizationFailure>
+  <NFexp_Debug_Act_InjectEntityLost>Inject: entity lost (one-shot)</NFexp_Debug_Act_InjectEntityLost>
+  <NFexp_Debug_Act_SourceDiagnostics>List A2/A5/A6/A8/A9 eligibility and source diagnostics</NFexp_Debug_Act_SourceDiagnostics>
+  <NFexp_Debug_Act_DockingScan>Read-only A6 check: scan CraftDockingLedger.Relations, both craft in orbit, rendezvous distance</NFexp_Debug_Act_DockingScan>
+  <NFexp_Debug_Act_EvidenceReport>Show atmosphere history, return/recovery, docking pairs, delivery evidence and eligibility</NFexp_Debug_Act_EvidenceReport>
+  <NFexp_Debug_Act_PrepareReentry>Prepare reentry test scene (PFL gap diagnostics)</NFexp_Debug_Act_PrepareReentry>
+  <NFexp_Debug_Act_PrepareDocking>Prepare dual-craft approach scene (PFL gap diagnostics)</NFexp_Debug_Act_PrepareDocking>
+  <NFexp_Debug_Act_InjectRecoveryFailure>Inject: recovery failure (one-shot forced flight failure)</NFexp_Debug_Act_InjectRecoveryFailure>
+  <NFexp_Debug_Act_InjectInterfaceReject>Inject: interface reject (A6 failed/rejected, preview only)</NFexp_Debug_Act_InjectInterfaceReject>
+  <NFexp_Debug_Act_InjectApproachOnly>Inject: approach only (A6 not settled explanation)</NFexp_Debug_Act_InjectApproachOnly>
+  <NFexp_Debug_Act_InjectSupplyNotDelivered>Inject: supply not delivered (A8; preview only)</NFexp_Debug_Act_InjectSupplyNotDelivered>
+  <NFexp_Debug_Act_InjectShuttleNotReturned>Inject: shuttle not returned (A9; preview only)</NFexp_Debug_Act_InjectShuttleNotReturned>
+  <NFexp_Debug_Act_PreviewRecent>Preview the latest event (program.Preview, no write)</NFexp_Debug_Act_PreviewRecent>
+  <NFexp_Debug_Act_ReceiptsReport>Show source/activity keys, hit conditions, old value/gain/new value, reject/duplicate reasons</NFexp_Debug_Act_ReceiptsReport>
+  <NFexp_Debug_Act_ReplaySimTwice>Replay the same simulated event twice (ReplayLastSimulation, should dedupe)</NFexp_Debug_Act_ReplaySimTwice>
+  <NFexp_Debug_Act_PreviewDuplicateFormal>Preview duplicate formal event (preview only; should duplicate)</NFexp_Debug_Act_PreviewDuplicateFormal>
+  <NFexp_Debug_Act_ReplayFormalPreview>Replay settled L record (preview only; should duplicate)</NFexp_Debug_Act_ReplayFormalPreview>
+  <NFexp_Debug_Act_PreviewA3WithoutA4>Demonstrate A3 written without A4 (isolated pure core)</NFexp_Debug_Act_PreviewA3WithoutA4>
+  <NFexp_Debug_Act_DockRoleSwap>Swap reporter roles (NormalizeDockOccurrence dedupe demo)</NFexp_Debug_Act_DockRoleSwap>
+  <NFexp_Debug_Act_NoAuthorityCheck>No-authority events only in debug ledger (read-only explanation)</NFexp_Debug_Act_NoAuthorityCheck>
+  <NFexp_Debug_Act_SaveLoadBaseline>Save/load baseline (Describe/receipts/key counts; exported)</NFexp_Debug_Act_SaveLoadBaseline>
+  <NFexp_Debug_Act_CopyDiagnostics>Copy current object diagnostics (log + clipboard + UTF-8 export)</NFexp_Debug_Act_CopyDiagnostics>
+  <NFexp_Debug_Act_ExportLaunchReport>Export latest launch report (IDs, payload, fuel, success/failure, settlement)</NFexp_Debug_Act_ExportLaunchReport>
+  <NFexp_Debug_Act_CancelInjections>Cancel one-shot injections (forced reject, flight failure, stand forced outcome, breakpoints)</NFexp_Debug_Act_CancelInjections>
+  <NFexp_Debug_Act_ListOrphanOrders>List orphan orders and holders (missing pad / craft state)</NFexp_Debug_Act_ListOrphanOrders>
+  <NFexp_Debug_Act_PreviewCleanup>Preview test-scene cleanup (removable/kept/gone)</NFexp_Debug_Act_PreviewCleanup>
+  <NFexp_Debug_Act_ExecuteCleanup>Execute test-scene cleanup (only safely removable items in the manifest)</NFexp_Debug_Act_ExecuteCleanup>
+  <NFexp_Debug_Act_ListUncleared>List uncleared items (kept/gone and reasons)</NFexp_Debug_Act_ListUncleared>
+  <NFexp_Debug_Act_ExportTrace>Export FlightTrace recent records (UTF-8)</NFexp_Debug_Act_ExportTrace>
+  <NFexp_Debug_Act_InspectSelected>Open unified diagnostics for the selected object (tracks selection)</NFexp_Debug_Act_InspectSelected>
+  <NFexp_Debug_Act_InspectFacilityMenu>Pick an NF facility/finished rocket on the map to inspect</NFexp_Debug_Act_InspectFacilityMenu>
+  <NFexp_Debug_Act_OpenTraceWindow>Open recent trace chain window (FlightTrace)</NFexp_Debug_Act_OpenTraceWindow>
+  <NFexp_Debug_Act_HarmonyStatus>Harmony/patch/debug isolation status (DevMode/testMarker/injections)</NFexp_Debug_Act_HarmonyStatus>
+</LanguageData>
