@@ -15,8 +15,8 @@ public class PFViewStellarVisualTests
 {
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
     private static readonly string[] FrameUniformNames =
-        { "_StellarEye", "_StellarTime", "_StellarParams", "_StellarDrift", "_StellarArchHeight0", "_StellarArchHeight1" };
-    private static readonly int[] FrameUniformOffsets = { 0, 16, 32, 48, 64, 80 };
+        { "_StellarEye", "_StellarTime", "_StellarParams", "_StellarDrift", "_StellarArchHeight0", "_StellarArchHeight1", "_StellarColorOverride" };
+    private static readonly int[] FrameUniformOffsets = { 0, 16, 32, 48, 64, 80, 96 };
 
     [Theory]
     [InlineData("PF_StellarSurface", "Opaque", "true", 2000)]
@@ -161,7 +161,7 @@ public class PFViewStellarVisualTests
         string source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Shaders", name));
         var layout = Waylith.Rendering.ShaderMetadataParser.ExtractMaterialLayout(source, name);
         Assert.False(layout.HasErrors);
-        Assert.Equal(96, layout.UniformSize);
+        Assert.Equal(112, layout.UniformSize);
         Assert.Equal(FrameUniformNames, layout.UniformSlots.Select(slot => slot.PropertyName));
         Assert.Equal(FrameUniformOffsets, layout.UniformSlots.Select(slot => slot.Offset));
         Assert.All(layout.UniformSlots, slot => Assert.Equal(Waylith.Rendering.MaterialUniformType.Vector4, slot.Type));

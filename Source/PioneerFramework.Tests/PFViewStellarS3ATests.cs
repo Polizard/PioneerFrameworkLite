@@ -35,8 +35,8 @@ public class PFViewStellarS3ATests
     private const bool ExpectedS3ADefault = true;
 
     private static readonly string[] FrameUniformNames =
-        { "_StellarEye", "_StellarTime", "_StellarParams", "_StellarDrift", "_StellarArchHeight0", "_StellarArchHeight1" };
-    private static readonly int[] FrameUniformOffsets = { 0, 16, 32, 48, 64, 80 };
+        { "_StellarEye", "_StellarTime", "_StellarParams", "_StellarDrift", "_StellarArchHeight0", "_StellarArchHeight1", "_StellarColorOverride" };
+    private static readonly int[] FrameUniformOffsets = { 0, 16, 32, 48, 64, 80, 96 };
 
     private static string ShaderPath =>
         Path.Combine(AppContext.BaseDirectory, "Shaders", "PF_StellarVolumeS3A.frag.glsl");
@@ -109,7 +109,7 @@ public class PFViewStellarS3ATests
         string name = Path.GetFileName(ShaderPath);
         var layout = Waylith.Rendering.ShaderMetadataParser.ExtractMaterialLayout(source, name);
         Assert.False(layout.HasErrors);
-        Assert.Equal(96, layout.UniformSize);
+        Assert.Equal(112, layout.UniformSize);
         Assert.Equal(FrameUniformNames, layout.UniformSlots.Select(slot => slot.PropertyName));
         Assert.Equal(FrameUniformOffsets, layout.UniformSlots.Select(slot => slot.Offset));
         Assert.All(layout.UniformSlots, slot => Assert.Equal(Waylith.Rendering.MaterialUniformType.Vector4, slot.Type));

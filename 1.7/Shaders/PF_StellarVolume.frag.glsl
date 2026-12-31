@@ -15,8 +15,17 @@ layout(set = 2, binding = 0) uniform MaterialUniforms
     vec4 _StellarDrift;
     vec4 _StellarArchHeight0;
     vec4 _StellarArchHeight1;
+    vec4 _StellarColorOverride; // FTLexp optional palette override (rgb, enable in a); 0 = original constants
 } uMaterial;
 layout(set = 2, binding = 1) uniform sampler2D _StellarHeatCache;
+
+// FTLexp color override: alpha > 1.5 enables data-driven palette; otherwise original hardcoded palette is kept.
+bool stellarColorOverrideEnabled() { return uMaterial._StellarColorOverride.a > 1.5; }
+vec3 stellarPhotosphereBase() { return stellarColorOverrideEnabled() ? uMaterial._StellarColorOverride.rgb * 2.8 : vec3(2.70,1.60,.50); }
+vec3 stellarFineBase() { return stellarColorOverrideEnabled() ? uMaterial._StellarColorOverride.rgb * .85 : vec3(.85,.65,.27); }
+vec3 stellarChromosphereBase() { return stellarColorOverrideEnabled() ? uMaterial._StellarColorOverride.rgb * 3.5 : vec3(3.5,.82,.09); }
+vec3 stellarCoronaBase() { return stellarColorOverrideEnabled() ? uMaterial._StellarColorOverride.rgb * 4.6 : vec3(4.6,1.10,.13); }
+vec3 stellarGlowBase() { return stellarColorOverrideEnabled() ? uMaterial._StellarColorOverride.rgb * .95 : vec3(.95,.24,.035); }
 
 // Matches PFViewStellarHeatCacheCore. Each tile packs four 512x256 frames into RGBA.
 vec4 cachedHeatTile(vec2 uv, float tileIndex)
@@ -208,10 +217,10 @@ void main()
             float heat = surfaceHeat * (.94 + .12 * convection);
             float spot = pow(max(dot(q, normalize(vec3(-.44,.24,.85))), 0.0), 900.0);
             heat *= 1.0 - spot * .28;
-            vec3 photosphere = vec3(2.70,1.60,.50) * heat + vec3(.85,.65,.27) * fifth(fine);
+            vec3 photosphere = stellarPhotosphereBase() * heat + stellarFineBase() * fifth(fine);
             float cooling = smoothstep(.975, 1.13, r - height);
-            vec3 chromosphere = mix(photosphere, vec3(3.5,.82,.09) * heat, cooling * .80);
-            vec3 coronaColor = vec3(4.6,1.10,.13) * (.65 + stream * .7);
+            vec3 chromosphere = mix(photosphere, stellarChromosphereBase() * heat, cooling * .80);
+            vec3 coronaColor = stellarCoronaBase() * (.65 + stream * .7);
             vec3 emission = mix(coronaColor, chromosphere, photoDensity / max(density, .00001));
             radiance += (1.0 - opacity) * emission * alpha;
             opacity += (1.0 - opacity) * alpha;
@@ -225,7 +234,7 @@ void main()
     if (haloPass == opaque) discard;
     float glowFade = 1.0 - smoothstep(1.6, uMaterial._StellarParams.w, impact);
     float glow = exp(-pow(max(impact - 1.02, 0.0) / .22, 1.4)) * glowFade;
-    radiance += vec3(.95,.24,.035) * uMaterial._StellarParams.z * glow;
+    radiance += stellarGlowBase() * uMaterial._StellarParams.z * glow;
     if (max(radiance.r, max(radiance.g, radiance.b)) < .00001) discard;
 
     // The visible plasma depth replaces the proxy sphere's back-face depth.
