@@ -248,8 +248,12 @@ namespace PioneerFramework.Pure.Tests
                 DVector3.zero, out _, out _));
             Assert.False(table.TryEvaluate(new DVector3(0, 0, 50), DQuaternion.identity, 1.2, 0, 1000, 2,
                 DVector3.zero, out _, out _));
-            // Mach 50 > 表顶 5
-            Assert.False(table.TryEvaluate(new DVector3(0, 0, 50), DQuaternion.identity, 1.2, 1, 1000, 2,
+            // 纯盒阻力与 Mach 无关：Mach 50 不是无效输入（Mach 表界只约束翼型的 Mach 索引数据）。
+            Assert.True(table.TryEvaluate(new DVector3(0, 0, 50), DQuaternion.identity, 1.2, 1, 1000, 2,
+                DVector3.zero, out _, out _));
+            // 有翼型：Mach 50 > 翼型表顶 5 ⇒ 仍严格失败（不外推）。
+            var wingTable = WingTable(Wing(Airfoil()));
+            Assert.False(wingTable.TryEvaluate(new DVector3(0, 0, 50), DQuaternion.identity, 1.2, 1, 1000, 2,
                 DVector3.zero, out _, out _));
             // 零速/真空是合法零
             Assert.True(table.TryEvaluate(DVector3.zero, DQuaternion.identity, 1.2, 340, 1000, 2,
@@ -263,6 +267,29 @@ namespace PioneerFramework.Pure.Tests
         {
             Assert.False(GroupAeroTable.TryBuild(Box(0, 2, 2), 1, out var _));
             Assert.True(GroupAeroTable.TryBuild(Box(2, 2, 2), 1, out _));
+        }
+
+        [Fact]
+        public void BoxOnly_HighMach_ReentrySpeed_IsEvaluatedWithDrag()
+        {
+            // 2026-12-30 事故：再入试验箭（单件纯盒、无 aeroRef/翼型）在 Mach 17 被 T2 以
+            // MachOutOfRange 拒绝 ⇒ 零气动，随后 5.1 km/s 撞地。纯盒 Cd 与 Mach 无关，表界只应约束翼型。
+            var table = Table(Box(4, 30, 4));   // 再入试验段 4 m × 30 m × 4 m
+            const double rho = 0.00008, speed = 5811.166, sound = 340.464, mass = 7792.798, dt = 1.0 / 30.0;
+            var v = new DVector3(0, 0, speed);
+            Assert.True(table.TryEvaluate(v, DQuaternion.identity, rho, sound, mass, dt,
+                DVector3.zero, out var accel, out _));
+            double q = Q(rho, speed);
+            double drag = 0.35 * 4.0 * 30.0 * q;          // 前向投影面积 = x·y
+            double x = drag * dt / (mass * speed);
+            double expected = -(drag / (1.0 + x)) / mass;
+            Assert.Equal(expected, accel.z, 9);
+            Assert.True(accel.magnitude > 0.0);
+
+            // 翼型 Mach 越界仍失败：放宽只针对无 Mach 依赖的纯盒/面几何。
+            var wingTable = WingTable(Wing(Airfoil()));
+            Assert.False(wingTable.TryEvaluate(v, DQuaternion.identity, rho, sound, mass, dt,
+                DVector3.zero, out _, out _));
         }
 
         [Fact]

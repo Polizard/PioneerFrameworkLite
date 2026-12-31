@@ -30,6 +30,10 @@ namespace NFexp.Content
         /// <summary>开放该活动的研究 defName；结算前必须已完成（任务开始与成功时各核对一次）。</summary>
         public string opensResearch = "";
 
+        // 可选的玩家入口。活动结算不依赖这两项。
+        public string facilityDefName = "";
+        public string guidanceKey = "";
+
         /// <summary>显示/排序用序号。</summary>
         public int order;
     }

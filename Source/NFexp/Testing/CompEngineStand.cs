@@ -291,6 +291,7 @@ namespace NFexp.Testing
         public int AddToStock(EngineTestMaterialKind kind, int units, out string reason)
         {
             reason = "";
+            if (parent?.Spawned == true && !Prefs.DevMode) { reason = UI.FlightDesk.T("GroundBusy"); return 0; }
             if (units <= 0)
             {
                 reason = "NFexp_EngineTest_Debug_AddAmountInvalid".Translate().ToString();
@@ -324,6 +325,7 @@ namespace NFexp.Testing
         public bool RemoveFromStock(EngineTestMaterialKind kind, int units, out string reason)
         {
             reason = "";
+            if (parent?.Spawned == true && !Prefs.DevMode) { reason = UI.FlightDesk.T("GroundBusy"); return false; }
             if (units <= 0)
             {
                 reason = "NFexp_EngineTest_Debug_RemoveAmountInvalid".Translate().ToString();
@@ -371,11 +373,8 @@ namespace NFexp.Testing
             reason = "";
             EngineStandCancelInfo info = core.Cancel(Inventory);
             lastWorkTick = -1;
-            if (HasStock)
-            {
-                stockDropped = TryDropStockToMap();
-                if (!stockDropped) reason = "NFexp_EngineTest_Msg_DropFailed".Translate().ToString();
-            }
+            // Unused material stays in the stand until a hauler unpacks it.
+            stockDropped = !HasStock;
             return info;
         }
 

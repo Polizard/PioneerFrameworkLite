@@ -6,4 +6,7 @@
   <NFexp_DeliverEngineTestMaterials.label>deliver engine test materials</NFexp_DeliverEngineTestMaterials.label>
   <NFexp_DeliverEngineTestMaterials.verb>deliver engine test materials to</NFexp_DeliverEngineTestMaterials.verb>
   <NFexp_DeliverEngineTestMaterials.gerund>delivering engine test materials to</NFexp_DeliverEngineTestMaterials.gerund>
+  <NFexp_GroundCrew.label>Launch ground crew</NFexp_GroundCrew.label>
+  <NFexp_GroundCrew.verb>service</NFexp_GroundCrew.verb>
+  <NFexp_GroundCrew.gerund>servicing</NFexp_GroundCrew.gerund>
 </LanguageData>

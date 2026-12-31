@@ -197,6 +197,7 @@ namespace NFexp.Launch
                     result.Add("no-rocket", "工位上没有完工的整箭实物（PF_FinishedAssemblyRocket）。");
             }
 
+            if (order.ServicePending || GroundCrew.Worker(pad.parent) != null) result.Add("ground-work", NFexp.UI.FlightDesk.T("GroundBusy"));
             if (!pad.Powered) result.Add("pad-power", "发射工位断电（CompPowerTrader.PowerOn=false）；请恢复供电后重试。");
 
             // 操作位 / 控制台
@@ -239,14 +240,14 @@ namespace NFexp.Launch
             }
             else
             {
-                string eventType = pad.IsSimple ? AerospaceConstants.EventLaunchSuccess
-                    : order.missionKind == FirstFlightPreset.MissionReentry ? AerospaceConstants.EventReentrySuccess
-                    : order.missionKind == FirstFlightPreset.MissionShuttle ? AerospaceConstants.EventShuttleFlight
-                    : AerospaceConstants.EventOrbitInsertion;
-                string mission = pad.IsSimple ? AerospaceConstants.MissionSounding
-                    : order.missionKind == FirstFlightPreset.MissionReentry ? AerospaceConstants.MissionReentry
-                    : order.missionKind == FirstFlightPreset.MissionShuttle ? AerospaceConstants.MissionShuttle
-                    : AerospaceConstants.MissionOrbital;
+                var task = FlightTask.For(order.missionKind);
+                if (task == null)
+                {
+                    result.Add("unsupported-mission", "未注册的发射任务。");
+                    return result;
+                }
+                string eventType = task.Event;
+                string mission = task.Mission;
                 List<ActivityRule> locked = program.GetLockedActivities(eventType, mission);
                 if (locked.Count > 0)
                 {
@@ -265,26 +266,17 @@ namespace NFexp.Launch
             else
             {
                 result.payloadMassKg = manifest.TotalMassKg;
-                bool shuttleMission = order.missionKind == FirstFlightPreset.MissionShuttle;
-                if (manifest.Status != PayloadManifestStatus.Loaded || manifest.Count <= 0)
-                {
-                    if (shuttleMission) result.payloadOk = true; // A9 穿梭飞行不要求任务载荷（带载荷也可）
-                    else result.Add("no-payload", NFexp.UI.FlightDesk.T("NeedCargo"));
-                }
-                else
-                {
-                    bool science = false;
-                    var defs = new List<string>();
-                    foreach (Thing t in manifest.Items)
-                    {
-                        if (t?.def == null) continue;
-                        defs.Add(t.def.defName);
-                        if (t.def.defName == AerospaceConstants.SciencePayloadDefName) science = true;
-                    }
-                    result.payloadOk = science || shuttleMission;
-                    if (!science && !shuttleMission)
-                        result.Add("payload-mismatch", "载荷不符：本任务只认科学实验载荷（" + AerospaceConstants.SciencePayloadDefName + "），当前：" + string.Join("、", defs));
-                }
+                var task = FlightTask.For(order.missionKind);
+                var names = manifest.Items.Select(t => t.def.defName).ToList();
+                if (task != null && !task.CanServe(manifest))
+                    result.Add("incompatible-pad", "工位不支持本次任务所需的载荷。");
+                else if (manifest.Status is not (PayloadManifestStatus.Loaded or PayloadManifestStatus.Empty) ||
+                    (manifest.Status == PayloadManifestStatus.Loaded) != (names.Count > 0) ||
+                    names.Count > manifest.Props.maxItems || names.Any(name => !manifest.AllowedDefNames.Contains(name)))
+                    result.Add("manifest-invalid", "载荷清单状态、容量或类型不符合工位限制。");
+                else if (task == null || !task.Satisfied(names))
+                    result.Add(names.Count == 0 ? "no-payload" : "payload-mismatch", "缺少任务要求的载荷。");
+                else result.payloadOk = true;
             }
 
             // 质量 / 推重比 / 目标
@@ -443,18 +435,6 @@ namespace NFexp.Launch
             if (order == null) { reason = $"订单 #{orderId} 不存在。"; return false; }
             if (!order.CanTransfer) { reason = NFexp.UI.FlightDesk.T("Changed"); return false; }
             // 显式发射命令可自动选择附近允许使用的科学件，普通检查不取料。
-            CompLaunchPad? padForLoad = service.PadOf(order);
-            if (order.missionKind != FirstFlightPreset.MissionShuttle && padForLoad?.Manifest?.Count == 0)
-            {
-                bool autoOk = padForLoad.Manifest.TryAutoLoadScienceForLaunch(PayloadSearchRules.DefaultPadSearchRadius, false, true, out string autoReason);
-                if (!autoOk && padForLoad.Manifest.Count == 0)
-                {
-                    reason = "未装载任务载荷：自动从工位附近（30 格）装入科学实验载荷失败：" + autoReason;
-                    order.lastReason = "无法准备发射：" + reason;
-                    return false;
-                }
-                if (autoOk) order.lastReason = autoReason;
-            }
             LaunchCheckResult check = Validate(service, order, forCountdown: true, requireOperatorOnStation: false);
             if (!check.ok)
             {
@@ -468,6 +448,7 @@ namespace NFexp.Launch
 
             CompLaunchConsole? console = pad.IsSimple ? null : FindConsoleForPad(pad);
             float delay = CountdownDelaySeconds(pad, console);
+            order.service.Disconnect();
             order.phase = GroundOrderPhase.Countdown;
             order.countdownTicksTotal = Math.Max(1, (int)Math.Round(delay * 60.0));
             order.countdownTicksLeft = order.countdownTicksTotal;
@@ -707,7 +688,7 @@ namespace NFexp.Launch
             var record = new LaunchRecord
             {
                 launchId = launchId, orderId = order.orderId, craftId = order.craftId, missionId = missionId,
-                groupId = groupId, entityId = entityId, mapId = order.mapId, missionKind = order.missionKind,
+                groupId = groupId, entityId = entityId, mapId = order.mapId, homeTileId = map.Tile, missionKind = order.missionKind,
                 designId = order.designId, targetBodyId = check.targetBodyId, targetRadiusMeters = check.targetRadiusMeters,
                 targetAltitudeMeters = check.targetAltitudeMeters, fuelKgAtLiftoff = check.fuelKg,
                 dryMassKg = check.dryMassKg, payloadMassKg = check.payloadMassKg, twrAtLiftoff = check.twr,
@@ -771,7 +752,7 @@ namespace NFexp.Launch
             {
                 launchId = launchId, orderId = order.orderId, craftId = order.craftId, missionId = -1,
                 groupId = outcome.groupId, entityId = outcome.entityId, mapId = order.mapId,
-                missionKind = FirstFlightPreset.MissionSounding, designId = order.designId,
+                homeTileId = map.Tile, missionKind = FirstFlightPreset.MissionSounding, designId = order.designId,
                 targetBodyId = outcome.bodyId,
                 targetRadiusMeters = outcome.surfaceRadius + outcome.atmosphereTopMeters,
                 targetAltitudeMeters = outcome.atmosphereTopMeters,
@@ -794,7 +775,11 @@ namespace NFexp.Launch
             ReleaseOperatorJob(order);
             order.operatorPawnId = -1;
             order.consoleThingId = -1;
+            Thing? rocket = assembler.ConstructionSite;
+            IntVec3 launchCell = rocket?.Position ?? pad.parent.OccupiedRect().CenterCell;
+            ThingDef? rocketDef = rocket?.def ?? DefDatabase<ThingDef>.GetNamedSilentFail(FirstFlightPreset.FinishedRocketDef);
             ReleaseSite(pad, assembler, order);
+            if (rocketDef != null) LaunchService.PlayDepartureEffects(map, launchCell, rocketDef);
             Log.Message($"[NFexp·发射] 订单 #{order.orderId} 探空离台：launchId=L{launchId} group=G{outcome.groupId} entity=E{outcome.entityId} fuel={check.fuelKg:0.#}kg payload={string.Join(",", payloadDefs)}");
             UI.FlightDesk.NotifyPad(pad, UI.FlightDesk.T("Sounding")+" · "+UI.FlightDesk.T("Launched"), MessageTypeDefOf.TaskCompletion);
             reason = $"已离台（launchId=L{launchId}，group=G{outcome.groupId}，entity=E{outcome.entityId}）";

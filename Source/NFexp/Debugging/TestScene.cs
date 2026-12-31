@@ -1065,6 +1065,8 @@ namespace NFexp.Debugging
             else if (manifest == null) sb.Append("工位缺少载荷清单组件。 ");
             // 加注（真实 API：PumpNow → FuelingBridge → CraftFuelingService）
             float before = FuelingBridge.FuelKgOf(order);
+            order.StopFuel();
+            order.StopCargo();
             float added = service.PumpNow(order.orderId, 1_000_000f);
             if (added > 0.001f) sb.Append("加注 " + added.ToString("0.#") + " kg（" + before.ToString("0.#") + " → " + FuelingBridge.FuelKgOf(order).ToString("0.#") + " kg）。 ");
             // 测试人员

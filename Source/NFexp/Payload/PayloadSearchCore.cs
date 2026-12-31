@@ -59,7 +59,7 @@ namespace NFexp.Payload
         public int MatchingInRadius;
         /// <summary>上述匹配件中最终可用的件数（未持有，且在 RespectForbidden 时未禁用）。</summary>
         public int EligibleInRadius;
-        /// <summary>上述匹配件中在其它容器内（holdingOwner 非空）的件数。</summary>
+        /// <summary>上述匹配件中在其它容器内（不含地图本身）的件数。</summary>
         public int HeldInRadius;
         /// <summary>上述匹配件中未持有但被玩家禁用的件数。</summary>
         public int ForbiddenInRadius;
@@ -71,7 +71,7 @@ namespace NFexp.Payload
     /// <summary>
     /// 附近载荷筛选纯规则（无 Verse/Unity）：
     /// · 只看半径内、已生成、未毁、stackCount&gt;0 的同 defName 物品；
-    /// · holdingOwner 非空（在其它容器/清单）一律跳过，保留唯一归属；
+    /// · 在其它容器/清单中的物品一律跳过，保留唯一归属；
     /// · Forbidden 默认忽略（RespectForbidden=false 时仍可选）；RespectForbidden=true 时跳过并计入原因；
     /// · 多件取欧氏距离最近；同距按 ThingId 升序稳定（与输入顺序无关）；
     /// · 错误类型不选，但会把半径内其它任务载荷数量写进失败原因，便于玩家排查。

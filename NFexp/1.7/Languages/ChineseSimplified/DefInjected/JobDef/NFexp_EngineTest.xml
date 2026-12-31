@@ -2,4 +2,12 @@
 <LanguageData>
   <NFexp_EngineTest.reportString>在测控控制台执行发动机试车。</NFexp_EngineTest.reportString>
   <NFexp_DeliverEngineTestMaterials.reportString>把试车材料送到 TargetA。</NFexp_DeliverEngineTestMaterials.reportString>
+  <NFexp_Crew_Install.reportString>正在向 TargetA 运送并吊装载荷。</NFexp_Crew_Install.reportString>
+  <NFexp_Crew_Unload.reportString>正在从 TargetA 卸下载荷。</NFexp_Crew_Unload.reportString>
+  <NFexp_Crew_FillStore.reportString>正在向 TargetA 运送化合燃料。</NFexp_Crew_FillStore.reportString>
+  <NFexp_Crew_FillPad.reportString>正在给 TargetA 上的火箭加注燃料。</NFexp_Crew_FillPad.reportString>
+  <NFexp_Crew_DrainPad.reportString>正在从 TargetA 上的火箭回收燃料。</NFexp_Crew_DrainPad.reportString>
+  <NFexp_Crew_Connect.reportString>正在为 TargetA 铺设输油软管。</NFexp_Crew_Connect.reportString>
+  <NFexp_Crew_ClearStand.reportString>正在从 TargetA 卸下试车材料。</NFexp_Crew_ClearStand.reportString>
+  <NFexp_Crew_Recover.reportString>正在 TargetA 回收返回载荷。</NFexp_Crew_Recover.reportString>
 </LanguageData>

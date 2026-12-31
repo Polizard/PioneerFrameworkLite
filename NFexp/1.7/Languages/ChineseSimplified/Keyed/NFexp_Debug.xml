@@ -53,7 +53,7 @@
   <NFexp_Debug_Act_StandForceExplosion>指定下一次结果：爆炸（并记录事故对照基线）</NFexp_Debug_Act_StandForceExplosion>
   <NFexp_Debug_Act_StandForceDetach>指定下一次结果：发动机脱落（并记录事故对照基线）</NFexp_Debug_Act_StandForceDetach>
   <NFexp_Debug_Act_StandClearForce>清除指定结果（ClearForcedOutcome）</NFexp_Debug_Act_StandClearForce>
-  <NFexp_Debug_Act_StandCancel>取消试车（CancelTest；点火前材料放回地面）</NFexp_Debug_Act_StandCancel>
+  <NFexp_Debug_Act_StandCancel>取消试车，未用材料等待搬运工卸下</NFexp_Debug_Act_StandCancel>
   <NFexp_Debug_Act_StandAccidentCheck>查看事故不登记对照（成功次数/数据/记录前后）</NFexp_Debug_Act_StandAccidentCheck>
   <NFexp_Debug_Act_DesignReport>显示展开五件/几何/材料账/预留/工人与寻路/订单与实物 ID</NFexp_Debug_Act_DesignReport>
   <NFexp_Debug_Act_LoadCenterPreset>载入双发首飞预设到装配中心</NFexp_Debug_Act_LoadCenterPreset>
@@ -72,16 +72,16 @@
   <NFexp_Debug_Act_OrderReport>显示订单与实物 ID 清单</NFexp_Debug_Act_OrderReport>
   <NFexp_Debug_Act_FuelingReport>显示载荷归属/逐罐 kg/余量/供应边界/守恒/飞行初值</NFexp_Debug_Act_FuelingReport>
   <NFexp_Debug_Act_PayloadState>显示载荷实物归属/质量差（空舱/科学/通导/遥感）</NFexp_Debug_Act_PayloadState>
-  <NFexp_Debug_Act_LoadScience>装载：真科学件（TryLoadFromNearby；缺则补发一件再装）</NFexp_Debug_Act_LoadScience>
-  <NFexp_Debug_Act_LoadComms>装载：通导件（TryLoadFromNearby）</NFexp_Debug_Act_LoadComms>
-  <NFexp_Debug_Act_LoadRemote>装载：遥感件（TryLoadFromNearby）</NFexp_Debug_Act_LoadRemote>
-  <NFexp_Debug_Act_UnloadPayload>卸下载荷回地图（空舱）</NFexp_Debug_Act_UnloadPayload>
+  <NFexp_Debug_Act_LoadScience>[跳过地勤] 装载：真科学件（TryLoadFromNearby；缺则补发一件再装）</NFexp_Debug_Act_LoadScience>
+  <NFexp_Debug_Act_LoadComms>[跳过地勤] 装载：通导件（TryLoadFromNearby）</NFexp_Debug_Act_LoadComms>
+  <NFexp_Debug_Act_LoadRemote>[跳过地勤] 装载：遥感件（TryLoadFromNearby）</NFexp_Debug_Act_LoadRemote>
+  <NFexp_Debug_Act_UnloadPayload>[跳过地勤] 卸下载荷回地图（空舱）</NFexp_Debug_Act_UnloadPayload>
   <NFexp_Debug_Act_SetStore0>置供料 0 单位（0 kg）</NFexp_Debug_Act_SetStore0>
   <NFexp_Debug_Act_SetStore500>置供料 500 单位（50,000 kg）</NFexp_Debug_Act_SetStore500>
   <NFexp_Debug_Act_SetStore1000>置供料 1000 单位（100,000 kg）</NFexp_Debug_Act_SetStore1000>
   <NFexp_Debug_Act_TogglePump>停泵/恢复自动加注（order.autoFuel）</NFexp_Debug_Act_TogglePump>
-  <NFexp_Debug_Act_PumpNow>手动加注一次（PumpNow 40,000 kg；打印守恒前后值）</NFexp_Debug_Act_PumpNow>
-  <NFexp_Debug_Act_DrainNow>回输 20,000 kg 到储罐（DrainNow；打印守恒前后值）</NFexp_Debug_Act_DrainNow>
+  <NFexp_Debug_Act_PumpNow>[跳过地勤] 手动加注一次（PumpNow 40,000 kg；打印守恒前后值）</NFexp_Debug_Act_PumpNow>
+  <NFexp_Debug_Act_DrainNow>[跳过地勤] 回输 20,000 kg 到储罐（DrainNow；打印守恒前后值）</NFexp_Debug_Act_DrainNow>
   <NFexp_Debug_Act_MoveStoreOut>把储罐移出范围（改距离，保留存量）</NFexp_Debug_Act_MoveStoreOut>
   <NFexp_Debug_Act_MoveStoreBack>把储罐移回范围（恢复供料覆盖）</NFexp_Debug_Act_MoveStoreBack>
   <NFexp_Debug_Act_ContendLastFuel>两台争用末批燃料（两座工位+一个储罐；守恒/无双花）</NFexp_Debug_Act_ContendLastFuel>

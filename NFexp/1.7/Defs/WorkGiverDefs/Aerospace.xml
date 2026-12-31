@@ -30,4 +30,17 @@
     </requiredCapacities>
   </WorkGiverDef>
 
+  <WorkGiverDef>
+    <defName>NFexp_GroundCrew</defName>
+    <label>航天地勤</label>
+    <giverClass>NFexp.Ground.WorkGiver_GroundCrew</giverClass>
+    <workType>Hauling</workType>
+    <priorityInType>17</priorityInType>
+    <verb>地勤作业</verb>
+    <gerund>执行地勤作业</gerund>
+    <directOrderable>true</directOrderable>
+    <requiredCapacities>
+      <li>Manipulation</li>
+    </requiredCapacities>
+  </WorkGiverDef>
 </Defs>

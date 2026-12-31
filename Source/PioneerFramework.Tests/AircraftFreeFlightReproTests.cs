@@ -778,6 +778,38 @@ namespace PioneerFramework.Tests
         }
 
         [Fact]
+        public void AeroModel_BoxOnlyReentryMach17_DoesNotRejectOrZeroAero()
+        {
+            using var f = new Fixture();
+            var cfg = new G4Config { Name = "E_model_box_high_mach", GravityMask = true, CollisionExempt = true };
+            var run = Spawn(f, cfg);
+            // 事故构型：R3 再入试验箭 DMSNF_ReentryVehicle 是单件纯盒（无 aeroRef/翼型）。
+            // 首步建表前清空 aeroDef ⇒ BuildSinglePartAeroTable 走纯盒轻表（exactWings == null）。
+            run.Part.aeroDef = null;
+            run.Part.aeroDefResolved = true;
+            var v0 = run.Group.CurrentOrbit.velocitySystem.v;
+            const double speed0 = 5811.166;
+            run.Group.CurrentOrbit.velocitySystem = (SystemVec3)(v0.normalized * speed0);
+            run.Group.SetFlightControlCommand(new DVector3(0.5, 0.0, 0.0));
+
+            WithPerfProbe(() =>
+            {
+                ProductionStep(f, run, 0.0, CombatDt);
+
+                Assert.Equal(AeroModelFailure.None, run.Group.aeroModelFailure);
+                Assert.False(run.Group.aeroModelInvalidReported);
+                Assert.True(run.Group.flightControlCommand.x > 0.4,
+                    $"纯盒高 Mach 不应触发 ECC Exit 清命令：{run.Group.flightControlCommand.x:F3}");
+                Assert.DoesNotContain(errorSink, e => e.Contains("[气动·T2·ECC]"));
+                var group = f.Host.Space.GetGroupById(run.GroupId);
+                Assert.NotNull(group);
+                double speed1 = group!.CurrentOrbit.velocitySystem.v.magnitude;
+                Assert.True(speed1 < speed0 - 1.0,
+                    $"Mach 17 纯盒必须产生气动减速（不能静默零气动）：speed0={speed0:F3} speed1={speed1:F3}");
+            });
+        }
+
+        [Fact]
         public void AeroModel_TableMissing_ExitsHeldManualCommand()
         {
             using var f = new Fixture();

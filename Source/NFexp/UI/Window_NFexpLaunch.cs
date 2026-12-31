@@ -27,7 +27,7 @@ public sealed partial class Window_NFexpLaunch : Window
         public int flight = -1;
         public int order = -1;
         public int filter;
-        public bool details, repeat, selectedRecipe, manualFuel;
+        public bool details, repeat, selectedRecipe, manualFuel, selectingCargo;
         public EngineTestProjectKind recipe;
         public double multiplier = 1;
         public Thing? selected;
@@ -130,19 +130,26 @@ public sealed partial class Window_NFexpLaunch : Window
             TextAt(new Rect(12,r.y,width-24,r.height), text, color ?? Muted));
     }
 
-    void Row(string title, string value = "", string button = "", Action? action = null, Color? color = null)
+    void Row(string title, string value = "", string button = "", Action? action = null, Color? color = null,
+        string secondary = "", Action? onSecondary = null)
     {
-        float bw = button.Length == 0 ? 0 : Mathf.Clamp(Text.CalcSize(button).x+26, 88, width * 0.43f);
-        float tw = width - bw - 32;
+        float limit = width * (secondary.Length == 0 ? 0.43f : 0.24f);
+        float ButtonWidth(string label) => label.Length == 0 ? 0 : Mathf.Clamp(Text.CalcSize(label).x+26, 76, limit);
+        float bw = ButtonWidth(button);
+        float sw = ButtonWidth(secondary);
+        float tw = width - bw - (sw > 0 ? sw + 6 : 0) - 32;
         float th = Mathf.Max(22,Text.CalcHeight(title, tw));
         float vh = value.Length == 0 ? 0 : Text.CalcHeight(value, tw);
         float bh = bw == 0 ? 0 : Mathf.Max(32,Text.CalcHeight(button,bw-12)+8);
+        if (sw > 0) bh = Mathf.Max(bh,Text.CalcHeight(secondary,sw-12)+8);
         Add(Mathf.Max(th+vh+12,bh+12), r =>
         {
             Widgets.DrawBoxSolid(r, Fill);
             var top = r.y + (r.height - th - vh) * 0.5f;
             TextAt(new Rect(12,top,tw,th), title, color ?? Color.white);
             if (vh > 0) TextAt(new Rect(12,top+th,tw,vh),value,Muted);
+            if (sw > 0 && Click(new Rect(width-bw-sw-14,r.center.y-bh/2,sw,bh),secondary,onSecondary != null))
+                deferred = onSecondary;
             if (bw > 0 && Click(new Rect(width-bw-8,r.center.y-bh/2,bw,bh),button,action != null))
                 deferred = action;
         });

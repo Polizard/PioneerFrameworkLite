@@ -627,7 +627,8 @@ namespace NFexp.Debugging
         public static void TogglePump() => Guard("40 停泵/恢复自动加注", () =>
         {
             if (!PickOrder(out Map map, out CompLaunchPad pad, out GroundOrderRecord order)) { Say("没有活动订单。"); return; }
-            order.autoFuel = !order.autoFuel;
+            if (order.FuelRequested) order.StopFuel();
+            else order.autoFuel = true;
             Info("订单 #" + order.orderId + " 自动加注：" + (order.autoFuel ? "已恢复（按速率从范围内储罐取料）" : "已停泵（停止自动加注；不动已有燃料）") + "；箭内燃料=" + FuelingBridge.FuelKgOf(order).ToString("0.#") + " kg。");
             FlightTrace.Record(new FlightTraceEntry { source = "fueling", occurrence = "toggle-pump", facility = "pad#" + pad.parent.thingIDNumber, orderId = order.orderId, after = "autoFuel=" + order.autoFuel });
         });

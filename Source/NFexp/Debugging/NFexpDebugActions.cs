@@ -732,6 +732,13 @@ namespace NFexp.Debugging
         {
             var sb = new StringBuilder();
             sb.AppendLine("工位：" + NFexpDiagnostics.SafeLabel(pad.parent) + "（" + (pad.IsSimple ? "简易台/探空" : "运载火箭工位/轨道") + "）；订单=" + (order == null ? "无" : "#" + order.orderId + " " + order.phase + " autoFuel=" + order.autoFuel));
+            var crew = GroundCrew.Worker(pad.parent);
+            sb.AppendLine(crew == null ? "地勤待命" : $"地勤 {crew.pawn.LabelShort} · {crew.Task} · 工序 {crew.CurToilIndex} · {crew.Progress:P0}");
+            if (order?.service is { } plan)
+            {
+                sb.AppendLine($"输油目标 {plan.targetKg:0.#} kg · 回输 {plan.draining} · 储罐 #{plan.hoseStoreId} · 软管 {plan.route.Count} 格 · 流动 {plan.flowing} · 收管 {plan.Reeling}");
+                sb.AppendLine($"指定载荷 #{plan.cargo?.thingIDNumber ?? -1} · 卸载 {plan.unloading} · 待回收飞行 #{pad.Manifest?.recoveryLaunchId ?? -1}");
+            }
             CompPayloadManifest? manifest = pad.Manifest;
             sb.AppendLine("载荷清单：" + (manifest == null ? "缺少载荷清单组件" : manifest.Status + " / " + manifest.Count + " 件 / " + manifest.TotalMassKg.ToString("0.#") + " kg"));
             if (manifest != null)

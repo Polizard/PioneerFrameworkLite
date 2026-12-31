@@ -91,7 +91,7 @@ namespace NFexp.Ground
             foreach (var t in donorTanks) { donorFuel += t.massKg; donorCap += t.capacityKg; }
             foreach (var t in receiverTanks) { recvFuel += t.massKg; recvCap += t.capacityKg; }
             double plan = PlanTransferKg(donorFuel, donorCap, recvFuel, recvCap, remaining);
-            if (!(plan > 1.0)) return 0.0;
+            if (!(plan > 1e-9)) return 0.0;
             double moved = 0.0;
             // 供体逐个罐扣，直到移够；每罐不低于 0。
             for (int i = 0; i < donorTanks.Count && plan > 1e-9; i++)
@@ -139,6 +139,13 @@ namespace NFexp.Ground
             => TryDeliver(craftIdA, craftIdB, requestedKg, out message, donorFirst: false);
 
         public static bool TryDeliver(int craftIdA, int craftIdB, double requestedKg, out string message, bool donorFirst)
+            => Process(craftIdA,craftIdB,requestedKg,out message,donorFirst,null);
+
+        internal static bool Advance(OrbitalServiceJob job) =>
+            Process(job.first,job.second,job.requested - job.transferred,out _,true,job);
+
+        static bool Process(int craftIdA,int craftIdB,double requestedKg,out string message,
+            bool donorFirst,OrbitalServiceJob? job)
         {
             message = "";
             AerospaceProgram? program = AerospaceProgram.Instance;
@@ -149,18 +156,14 @@ namespace NFexp.Ground
             CraftRecord? a = registry.Get(craftIdA);
             CraftRecord? b = registry.Get(craftIdB);
             if (a == null || b == null || a.craftId == b.craftId) { message = "补给双方船籍无效。"; return false; }
-            bool docked = false;
-            foreach (CraftDockRelation rel in ledger.Relations)
-                if (rel != null && ((rel.hostCraftId == a.craftId && rel.visitorCraftId == b.craftId) || (rel.hostCraftId == b.craftId && rel.visitorCraftId == a.craftId))) { docked = true; break; }
-            if (!docked) { message = "两船尚未对接（CraftDockingLedger 无关系），不能补给。"; return false; }
-            SpaceEntityGroup? ga = a.groupId >= 0 ? sg.GetGroupById(a.groupId) : null;
-            SpaceEntityGroup? gb = b.groupId >= 0 ? sg.GetGroupById(b.groupId) : null;
-            if (ga == null || gb == null || ga == gb || !ga.IsActive || !gb.IsActive ||
-                !ga.IsCircularOrbit || !gb.IsCircularOrbit || a.state is CraftState.Destroyed or CraftState.Merged ||
-                b.state is CraftState.Destroyed or CraftState.Merged) { message = "两船必须都在圆轨上才能进行补给交付。"; return false; }
-            if (!PhysicsQueries.TryGetRendezvousProbe(ga.GroupId,gb.GroupId,out double distanceKm,out _,out _) ||
-                !double.IsFinite(distanceKm) || distanceKm < 0 || distanceKm > Launch.FollowUpMissions.DockingMaxRendezvousKm)
+            CraftDockRelation? link = null;
+            foreach (var relation in ledger.Relations)
+                if (relation?.PartnerOf(a.craftId) == b.craftId) { link = relation; break; }
+            if (link == null || a.dockedWithCraftId != b.craftId || b.dockedWithCraftId != a.craftId ||
+                !OrbitalServiceJob.InContact(a,b,true) || (job != null && link.operationId != job.connection))
             { message = UI.FlightDesk.T("PairChanged"); return false; }
+            var ga = sg.GetGroupById(a.groupId)!;
+            var gb = sg.GetGroupById(b.groupId)!;
             int lo = Math.Min(a.craftId, b.craftId), hi = Math.Max(a.craftId, b.craftId);
             var evt = new AerospaceEvent
             {
@@ -181,18 +184,28 @@ namespace NFexp.Ground
             TankTotals(sg, gb.GroupId, out double fuelB, out double capB);
             double spareA = Math.Max(0.0, fuelA - capA * 0.20);
             double spareB = Math.Max(0.0, fuelB - capB * 0.20);
-            if (donorFirst && PlanTransferKg(fuelA,capA,fuelB,capB,requestedKg) != requestedKg)
+            bool forward = donorFirst || spareA >= spareB;
+            double planned = forward ? PlanTransferKg(fuelA,capA,fuelB,capB,requestedKg)
+                : PlanTransferKg(fuelB,capB,fuelA,capA,requestedKg);
+            if (planned <= 0 || (donorFirst && requestedKg - planned > 1e-7))
             { message = UI.FlightDesk.T("Changed"); return false; }
-            int donor = donorFirst || spareA >= spareB ? ga.GroupId : gb.GroupId;
-            int receiver = donor == ga.GroupId ? gb.GroupId : ga.GroupId;
-            double moved = MoveFuel(sg, donor, receiver, requestedKg);
-            if (!(moved > 1.0)) { message = "没有可转移的推进剂（供体余量不足或受体已满）；未结算 A8。"; return false; }
+            if (job == null)
+            {
+                message = UI.FlightDesk.T("PairChanged");
+                if (planned <= 1 || !OrbitalServiceJob.Queue(forward ? a : b,forward ? b : a,planned,link.operationId))
+                    return false;
+                message = UI.FlightDesk.T("Priming");
+                return true;
+            }
+            if (job.NextKg <= 0) return true;
+            double moved = MoveFuel(sg,ga.GroupId,gb.GroupId,job.NextKg);
+            if (!(moved > 0)) return false;
+            job.transferred += moved;
+            if (job.transferred + 1e-7 < job.requested) return true;
             ActivitySettlement s = program.Submit(evt);
-            TankTotals(sg, ga.GroupId, out double aAfter, out _);
-            TankTotals(sg, gb.GroupId, out double bAfter, out _);
-            message = $"补给交付 {(donor == ga.GroupId ? a.name : b.name)} → {(donor == ga.GroupId ? b.name : a.name)}：转移 {moved / 1000.0:0.00} t 化学推进剂（逐罐质量守恒；A 船罐内 {aAfter / 1000.0:0.0} t，B 船罐内 {bAfter / 1000.0:0.0} t）；" + s.summary;
+            message = $"{a.name} → {b.name}  {job.transferred:0.##} kg  " + s.summary;
             Log.Message("[NFexp·补给] " + message);
-            return s.accepted || moved > 0.0;
+            return s.accepted;
         }
     }
 }

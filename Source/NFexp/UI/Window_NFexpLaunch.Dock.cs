@@ -21,7 +21,7 @@ public sealed partial class Window_NFexpLaunch
     public static bool WithinDockRange(double distanceKm) => double.IsFinite(distanceKm) &&
         distanceKm >= 0 && distanceKm <= FollowUpMissions.DockingMaxRendezvousKm;
 
-    static bool DockingOpen() => AerospaceProgram.Instance?.IsResearchOpen(AerospaceConstants.ResearchSatellitePlatform)==true;
+    static bool DockingOpen() => FlightPreset.DockingOpen();
 
     static List<CraftRecord> DockCandidates()
     {
@@ -32,10 +32,10 @@ public sealed partial class Window_NFexpLaunch
         if (service == null || registry == null || space == null || !DockingOpen()) return list;
         foreach (var order in service.Orders)
         {
-            if (order == null || order.designId != FirstFlightPreset.DockingDesignId || order.craftId < 0) continue;
+            if (order == null || order.craftId < 0) continue;
             var craft = registry.Get(order.craftId);
-            if (craft == null || craft.state is CraftState.Destroyed or CraftState.Merged ||
-                craft.dockedWithCraftId >= 0 || craft.dockingInterfaces?.Count is not > 0 || craft.groupId < 0) continue;
+            if (craft == null || service.orbitalJobs.Any(j=>j.Has(craft.craftId)) || craft.state is CraftState.Destroyed or CraftState.Merged ||
+                craft.dockedWithCraftId >= 0 || !OrbitalServiceJob.HasPort(craft)) continue;
             var group = space.GetGroupById(craft.groupId);
             if (group is { IsActive:true, IsCircularOrbit:true } && !list.Contains(craft)) list.Add(craft);
         }
@@ -47,7 +47,9 @@ public sealed partial class Window_NFexpLaunch
         PhysicsQueries.TryGetRendezvousProbe(host.groupId,visitor.groupId,out double km,out _,out _) &&
         double.IsFinite(km) && km >= 0 ? km : double.NaN;
 
-    static string CraftTitle(CraftRecord c) => T("DockTest") + " " + c.craftId;
+    static string CraftTitle(CraftRecord c) =>
+        string.IsNullOrWhiteSpace(c.name) ? T("Vehicle")+" "+c.craftId : c.name;
+    static string CraftTitle(int id) => CraftRegistry.Instance?.Get(id) is { } c ? CraftTitle(c) : T("Gone");
 
     void DrawSupply(CraftRecord first, CraftRecord second, SpaceGameComp space)
     {
@@ -56,14 +58,12 @@ public sealed partial class Window_NFexpLaunch
         string label=CraftTitle(first)+"  →  "+CraftTitle(second);
         string levels=$"{from/1000:0.##}/{capacity/1000:0.##} t   →   {to/1000:0.##}/{size/1000:0.##} t";
         double amount=DockingSupplyService.PlanTransferKg(from,capacity,to,size,DockingSupplyService.DefaultTransferKg);
-        bool near=WithinDockRange(Separation(first,second));
+        bool near=OrbitalServiceJob.InContact(first,second,true);
         string action=!near ? T("TooFar") : amount>1 ? T("TransferFuel")+$" {amount:0.#} kg" : T("NoSpare");
         Row(label,levels,action,near && amount>1 ? ()=>Confirm(label+"\n"+levels+"\n"+action,()=>
         {
-            if (!Valid(page.target) || !DockingOpen() || !WithinDockRange(Separation(first,second))) { Reject(T("PairChanged")); return; }
-            if (DockingSupplyService.TryDeliver(first.craftId,second.craftId,amount,out var msg,donorFirst:true))
-                Messages.Message(label+$"  ·  {amount:0.#} kg",MessageTypeDefOf.TaskCompletion,false);
-            else Reject(msg);
+            if (!Valid(page.target) || !DockingOpen() || !OrbitalServiceJob.InContact(first,second,true)) { Reject(T("PairChanged")); return; }
+            if (!DockingSupplyService.TryDeliver(first.craftId,second.craftId,amount,out _,donorFirst:true)) Reject(T("PairChanged"));
         }) : null);
     }
 
@@ -74,7 +74,7 @@ public sealed partial class Window_NFexpLaunch
         var service=AerospaceGroundService.Instance;
         var space=Current.Game?.GetComponent<SpaceGameComp>();
         if (ledger==null || registry==null || service==null || space==null) return false;
-        var ids=service.Orders.Where(o=>o!=null && o.craftId>=0 && o.designId==FirstFlightPreset.DockingDesignId)
+        var ids=service.Orders.Where(o=>o!=null && o.craftId>=0 )
             .Select(o=>o.craftId).ToHashSet();
         bool found=false;
         foreach (var pair in ledger.Relations)
@@ -82,7 +82,9 @@ public sealed partial class Window_NFexpLaunch
             if (pair==null || !ids.Contains(pair.hostCraftId) || !ids.Contains(pair.visitorCraftId)) continue;
             var a=registry.Get(pair.hostCraftId);
             var b=registry.Get(pair.visitorCraftId);
-            if (a==null || b==null || a.groupId<0 || b.groupId<0 || a.groupId==b.groupId) continue;
+            if (a==null || b==null || !OrbitalServiceJob.PortsReady(a,b,false) ||
+                space.GetGroupById(a.groupId) is not { IsActive:true, IsCircularOrbit:true } ||
+                space.GetGroupById(b.groupId) is not { IsActive:true, IsCircularOrbit:true }) continue;
             if (!found) Section(T("OrbitalSupply"));
             found=true;
             string source="dockpair:"+Math.Min(a.craftId,b.craftId)+":"+Math.Max(a.craftId,b.craftId);
@@ -91,6 +93,12 @@ public sealed partial class Window_NFexpLaunch
             if (receipt!=null)
             {
                 Row(CraftTitle(a)+" ↔ "+CraftTitle(b),T("Delivered")+$" · {T("Data")} +{receipt.dataGain:0.##}",color:Accent);
+                continue;
+            }
+            if (service.orbitalJobs.Any(j=>j.Has(a.craftId) || j.Has(b.craftId))) continue;
+            if (!OrbitalServiceJob.PortsReady(a,b,true))
+            {
+                Row(CraftTitle(a)+" ↔ "+CraftTitle(b),T("NoFuelPort"));
                 continue;
             }
             DrawSupply(a,b,space);
@@ -102,7 +110,26 @@ public sealed partial class Window_NFexpLaunch
     void DrawDocking()
     {
         if (!Valid(page.target) || !DockingOpen()) { Line(T("Gone"),Warn); return; }
-        bool hasPair = DrawDockedPairs();
+        var jobs=AerospaceGroundService.Instance!.orbitalJobs;
+        foreach (var work in jobs)
+        {
+            string action=work.Docking ? T("Capturing") : work.ticks<=OrbitalServiceJob.PrimeTicks ?
+                T("Priming") : $"{T("Pumping")}   {work.transferred:0} / {work.requested:0} kg";
+            Row($"{CraftTitle(work.first)} → {CraftTitle(work.second)}",action,T("Cancel"),()=>jobs.Remove(work));
+            Progress(work.Progress);
+            Add(16,r=>
+            {
+                float offset=work.Docking ? (1-work.Progress)*r.width*0.28f : 0;
+                float mid=r.x+r.width/2;
+                Widgets.DrawBoxSolid(new Rect(mid-offset-40,r.y,36,12),Accent);
+                Widgets.DrawBoxSolid(new Rect(mid+offset+4,r.y,36,12),Accent);
+                Widgets.DrawBoxSolid(new Rect(mid-offset-4,r.y+4,4,4),Color.white);
+                Widgets.DrawBoxSolid(new Rect(mid+offset,r.y+4,4,4),Color.white);
+                if (!work.Docking && work.ticks>OrbitalServiceJob.PrimeTicks)
+                    Widgets.DrawBoxSolid(new Rect(mid-24+Find.TickManager.TicksGame%44,r.y+3,5,6),Color.yellow);
+            });
+        }
+        bool hasPair = DrawDockedPairs() || jobs.Count>0;
         var list = DockCandidates();
         if (list.Count < 2)
         {
@@ -114,18 +141,20 @@ public sealed partial class Window_NFexpLaunch
         {
             Section(T("PickHost"));
             foreach (var c in list)
-                Row(CraftTitle(c),c.name,T("Select"),()=>{page.hostId=c.craftId; page.scroll=Vector2.zero;});
+                Row(CraftTitle(c),"",T("Select"),()=>{page.hostId=c.craftId; page.scroll=Vector2.zero;});
             return;
         }
-        Row(T("Host")+" · "+CraftTitle(host),host.name,T("ChangeHost"),()=>page.hostId=-1,Accent);
-        Section(T("Visitor")+"   ≤ "+FollowUpMissions.DockingMaxRendezvousKm+" km");
+        Row(T("Host")+" · "+CraftTitle(host),"",T("ChangeHost"),()=>page.hostId=-1,Accent);
+        Section(T("Visitor")+"   ·   "+T("Contact"));
         foreach (var other in list)
         {
             if (other==host) continue;
             double km=Separation(host,other);
             string distance=double.IsNaN(km) ? T("NoRange") : $"{km:0.###} km";
-            bool available=WithinDockRange(km);
-            Row(CraftTitle(other),other.name+" · "+distance,available ? T("DockNow") : T("TooFar"),
+            bool available=WithinDockRange(km) && OrbitalServiceJob.InContact(host,other,false);
+            if (PhysicsQueries.TryGetRendezvousProbe(host.groupId,other.groupId,out _,out double speed,out _))
+                distance+=$"   ·   {speed:0.##} m/s";
+            Row(CraftTitle(other),distance,available ? T("DockNow") : T("TooFar"),
                 available ? ()=>Confirm(T("Docking")+"\n"+CraftTitle(host)+"  ←  "+CraftTitle(other)+"\n"+distance,
                     ()=>Dock(host,other)) : null);
         }
@@ -136,9 +165,7 @@ public sealed partial class Window_NFexpLaunch
         var live=DockCandidates();
         if (!Valid(page.target) || !live.Contains(host) || !live.Contains(other) || !WithinDockRange(Separation(host,other)))
         { Reject(T("PairChanged")); return; }
-        var result=CraftDockingService.DockMechanical(host.craftId,other.craftId);
-        if (!result.success) { Reject(result.message); return; }
-        FollowUpMissions.ObserveDocking();
+        if (!OrbitalServiceJob.Queue(host,other)) { Reject(T("PairChanged")); return; }
         page.hostId=-1;
         page.scroll=Vector2.zero;
     }

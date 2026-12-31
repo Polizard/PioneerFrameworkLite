@@ -77,7 +77,7 @@ namespace NFexp.HarmonyPatches
                 if (proj.IsFinished) return true;
                 ResearchGateResult gate = ResearchGate.Evaluate(proj, AerospaceProgram.Instance);
                 if (gate.CanStart) return true;
-                Messages.Message(gate.Summary, MessageTypeDefOf.RejectInput, false);
+                Messages.Message(ResearchDetailWindow.Brief(gate), MessageTypeDefOf.RejectInput, false);
                 return false;
             }
             catch (Exception e)

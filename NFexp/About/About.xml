@@ -15,9 +15,6 @@
       <displayName>先驱框架Lite</displayName>
       <downloadUrl>https://github.com/Polizard/PioneerFrameworkLite</downloadUrl>
     </li>
-  </modDependencies>
-
-  <modDependencies>
     <li>
       <packageId>brrainz.harmony</packageId>
       <displayName>Harmony</displayName>

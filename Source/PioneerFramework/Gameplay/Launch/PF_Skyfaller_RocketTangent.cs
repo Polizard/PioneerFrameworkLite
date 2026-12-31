@@ -19,6 +19,14 @@ namespace PioneerFramework.Launch
     /// </summary>
     public class PF_Skyfaller_Leaving : FlyShipLeaving
     {
+        protected override void DrawAt(Vector3 drawLoc, bool flip = false)
+        {
+            base.DrawAt(drawLoc, flip);
+            // RimWorld 1.7 的 Skyfaller.DrawAt 自绘箭体和阴影，跳过 ThingWithComps 的 PostDraw。
+            if (!WorldComponent_GravshipController.GravshipRenderInProgess)
+                GetComp<CompRocketExhaustTrail>()?.PostDraw();
+        }
+
         protected override void GetDrawPositionAndRotation(ref Vector3 drawLoc, out float extraRotation)
         {
             base.GetDrawPositionAndRotation(ref drawLoc, out extraRotation);

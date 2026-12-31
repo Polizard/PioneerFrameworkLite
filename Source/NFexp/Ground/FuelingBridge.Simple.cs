@@ -259,12 +259,15 @@ namespace NFexp.Ground
         /// <summary>
         /// 简易台直接搬入附近松散化合燃料：按整单位从地图 Chemfuel 堆搬运（不经过储罐/控制台），
         /// 每单位 100 kg 记入 PFL 逐罐燃料账本（CraftFuelingService.AddFuel）；受罐容/预算/附近供应约束。
-        /// maxKg = 不限（手动）或 autoFuel 速率×秒（自动 SlowTick）；返回实际加注 kg。
+        /// 地勤只交付手中实物。无工人的直接转移仅供开发者调试。
         /// 守恒：先加箭内、再扣地图物品；若扣减不足则回滚已加注的对应 kg（不复制、不凭空造质量）。
         /// </summary>
-        public static float PumpNearbyFuel(Map? map, GroundOrderRecord order, IntVec3 padPos, float maxKg, out SimpleFuelLoadResult result)
+        public static float PumpNearbyFuel(Map? map, GroundOrderRecord order, IntVec3 padPos, float maxKg, out SimpleFuelLoadResult result, Pawn? worker = null)
         {
             result = new SimpleFuelLoadResult();
+            if (worker != null ? worker.jobs.curDriver is not JobDriver_GroundCrew crew ||
+                !crew.Servicing(order, GroundTask.FillPad) || worker.Map != map : !Prefs.DevMode)
+            { result.reason = UI.FlightDesk.T("GroundBusy"); return 0f; }
             if (map == null || order == null) { result.reason = "缺少地图/订单，无法从附近装入化合燃料。"; return 0f; }
             if (order.craftId < 0) { result.reason = "订单还没有成品船籍（先完工）。"; return 0f; }
             if (!padPos.IsValid) { result.reason = "工位位置无效。"; return 0f; }
@@ -273,7 +276,14 @@ namespace NFexp.Ground
             FuelSummary? summary = fuel.GetActualFuel(order.craftId);
             if (summary == null || summary.tanks.Count == 0) { result.reason = "尚未建立逐罐燃料账本（等待完工同步）。"; return 0f; }
 
-            List<Thing> candidates = NearbyChemfuelCandidates(map, padPos, SimpleFuelRadius);
+            List<Thing> candidates;
+            if (worker != null)
+            {
+                var held = worker.carryTracker.CarriedThing;
+                if (held == null || held.def != ThingDefOf.Chemfuel) return 0f;
+                candidates = new List<Thing> { held };
+            }
+            else candidates = NearbyChemfuelCandidates(map, padPos, SimpleFuelRadius);
             int nearbyBefore = 0;
             for (int i = 0; i < candidates.Count; i++) nearbyBefore += candidates[i].stackCount;
             double freeKgBefore = Math.Max(0.0, (double)summary.totalCapacityKg - summary.totalActualKg);
@@ -326,7 +336,7 @@ namespace NFexp.Ground
             for (int i = 0; i < candidates.Count && unitsToConsume > 0; i++)
             {
                 Thing t = candidates[i];
-                if (!IsListableNearbyChemfuel(t, player)) continue;
+                if (worker != null ? worker.carryTracker.CarriedThing != t : !IsListableNearbyChemfuel(t, player)) continue;
                 int take = Math.Min(t.stackCount, unitsToConsume);
                 if (take <= 0) continue;
                 Thing part = t.SplitOff(take);
@@ -372,9 +382,12 @@ namespace NFexp.Ground
         /// 简易台回输到工位附近地面：只按整单位放回 Chemfuel 物品（1 单位=100 kg），零头留罐内；
         /// 请求 150kg 只回 1 单位，罐内 &lt;100kg 回 0；不经过储罐。落地失败或扣料不足时回滚未回部分，守恒。
         /// </summary>
-        public static float DrainToNearby(Map? map, GroundOrderRecord order, IntVec3 padPos, float kg, out SimpleFuelReturnResult result)
+        public static float DrainToNearby(Map? map, GroundOrderRecord order, IntVec3 padPos, float kg, out SimpleFuelReturnResult result, Pawn? worker = null)
         {
             result = new SimpleFuelReturnResult();
+            if (worker != null ? worker.jobs.curDriver is not JobDriver_GroundCrew crew ||
+                !crew.Servicing(order, GroundTask.DrainPad) || worker.Map != map : !Prefs.DevMode)
+            { result.reason = UI.FlightDesk.T("GroundBusy"); return 0f; }
             if (map == null || order == null) { result.reason = "缺少地图/订单，无法回输到附近。"; return 0f; }
             if (order.craftId < 0) { result.reason = "订单还没有成品船籍（先完工）。"; return 0f; }
             if (!padPos.IsValid) { result.reason = "工位位置无效。"; return 0f; }
@@ -430,13 +443,14 @@ namespace NFexp.Ground
                         int chunk = Math.Min(remainingUnits, stackLimit);
                         Thing stack = ThingMaker.MakeThing(ThingDefOf.Chemfuel);
                         stack.stackCount = chunk;
-                        if (GenPlace.TryPlaceThing(stack, padPos, map, ThingPlaceMode.Near))
-                        {
-                            placedUnits += chunk;
-                            stacksPlaced++;
-                            remainingUnits -= chunk;
-                        }
-                        else
+                        // Near placement may partly merge into an existing stack and still return false.
+                        int deposited = 0;
+                        bool complete = GenPlace.TryPlaceThing(stack, worker?.Position ?? padPos, map,
+                            ThingPlaceMode.Near, placedAction: (_, count) => { deposited += count; stacksPlaced++; });
+                        int credited = complete ? chunk : Math.Clamp(deposited, 0, chunk);
+                        placedUnits += credited;
+                        remainingUnits -= credited;
+                        if (!complete)
                         {
                             if (!stack.Destroyed) stack.Destroy(DestroyMode.Vanish);
                             Log.Error("[NFexp·简易台回输] 无法把化合燃料放到工位附近（剩余 " + remainingUnits + " 单位）；未落地部分回滚到罐内。");

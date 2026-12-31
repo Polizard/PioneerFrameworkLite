@@ -12,7 +12,7 @@ namespace NFexp.UI
 {
     /// <summary>
     /// 航天研究文本格式化（纯数据 → 字符串；不读 DefDatabase、不依赖 Unity，便于单测）：
-    /// 锁定按钮 tooltip、研究主面板详情、12 节点详情窗共用同一份文案，避免三处口径漂移。
+    /// 保留原有诊断与外部调用入口。游戏界面使用当前语言的简明说明。
     /// </summary>
     public static class ResearchDetailText
     {
@@ -179,19 +179,19 @@ namespace NFexp.UI
         /// <summary>锁定按钮 tooltip：Locked + 缺口/取得办法 + 打开详情窗提示。</summary>
         public static string BuildLockTooltip(ResearchGateResult result, string lockedLabel = LockedLabelDefault)
         {
-            return BuildLockButtonText(result, lockedLabel) + "\n\n点击查看全部 12 个航天研究节点详情与取得办法。";
+            return BuildLockButtonText(result, lockedLabel) + $"\n\n点击查看全部 {ResearchDetailWindow.NodeDefNames.Length} 个航天研究节点详情与取得办法。";
         }
     }
 
     /// <summary>
-    /// 航天研究详情窗：一次列出 12 个节点（R1–R12）的逐条 ResearchGateResult
+    /// 航天研究详情窗按当前已加载的节点列出 ResearchGateResult
     /// （状态、数据进度、专项记录、研究台、全部前置、缺口与取得办法），以及全局数据/记录与 R11 可选前置诊断。
     /// 只读快照，不写账本；每 0.5 秒或点「刷新」重算（避免每帧扫地图研究台）。
     /// 入口：研究主面板 NF 节点详情底部按钮、锁定按钮点击、调试菜单（public static Open()）。
     /// </summary>
     public class ResearchDetailWindow : Window
     {
-        /// <summary>按 R1–R12 顺序固定列出的 12 个研究 defName（来自 AerospaceConstants，唯一出处）。</summary>
+        /// <summary>内置研究的兼容清单。仅在没有载入任何节点时用于诊断。</summary>
         public static readonly string[] NodeDefNames =
         {
             AerospaceConstants.ResearchRocketPropulsion,
@@ -235,19 +235,33 @@ namespace NFexp.UI
         public override Vector2 InitialSize => new Vector2(Mathf.Min(780f, Verse.UI.screenWidth-30f), Mathf.Min(640f, Verse.UI.screenHeight-30f));
 
         /// <summary>
-        /// 按 R1–R12 固定顺序评估全部 12 个节点（缺失的 ResearchProjectDef 也占一行，返回 config-missing 结果）；
+        /// 按节点定义的顺序评估研究。缺失的 ResearchProjectDef 也会保留诊断结果。
         /// 评估前先幂等校正 R11 可选前置。供详情窗、调试菜单与聚合诊断复用；只读（除 R11 前置校正外不写任何状态）。
         /// </summary>
         public static List<ResearchGateResult> EvaluateAllNodes(AerospaceProgram? program)
         {
             OptionalPrerequisites.EnsureOptionalPrerequisites();
-            var list = new List<ResearchGateResult>(NodeDefNames.Length);
-            for (int i = 0; i < NodeDefNames.Length; i++)
-                list.Add(ResearchGate.Evaluate(NodeDefNames[i], program));
-            return list;
+            return NodeNames(ResearchGate.AllNodes()).Select(name => ResearchGate.Evaluate(name,program)).ToList();
         }
 
-        /// <summary>打开详情窗（已打开则不重复添加）。需要已初始化的 Find.WindowStack，否则抛错，不静默失败。</summary>
+        // 保留旧公开字段供缺失全部定义时诊断。正常列表完全由加载的节点决定。
+        public static string[] NodeNames(IEnumerable<Content.AerospaceNodeDef> nodes)
+        {
+            var names = nodes.Where(n=>n!=null && !string.IsNullOrEmpty(n.research))
+                .OrderBy(n=>n.order).ThenBy(n=>n.research,StringComparer.Ordinal)
+                .Select(n=>n.research).Distinct(StringComparer.Ordinal).ToArray();
+            return names.Length == 0 ? NodeDefNames.ToArray() : names;
+        }
+
+        public static void FocusProject(ResearchProjectDef research)
+        {
+            if (ResearchGate.IsGated(research)) { Focus(research.defName); return; }
+            Find.WindowStack.WindowOfType<Window_NFexpLaunch>()?.Close();
+            Find.MainTabsRoot.SetCurrentTab(MainButtonDefOf.Research);
+            if (MainButtonDefOf.Research.TabWindow is MainTabWindow_Research tab)
+                tab.Select(research);
+        }
+
         public static void Open()
         {
             if (Find.WindowStack == null)
@@ -256,7 +270,7 @@ namespace NFexp.UI
             Find.WindowStack.Add(new ResearchDetailWindow());
         }
 
-        /// <summary>立即重新评估 12 个节点与 R11 可选前置诊断；异常时记录 lastError 并在窗口显示。</summary>
+        /// <summary>立即重新评估所有节点与 R11 可选前置诊断；异常时记录 lastError 并在窗口显示。</summary>
         public void Refresh()
         {
             AerospaceProgram? program = AerospaceProgram.Instance;
@@ -291,12 +305,14 @@ namespace NFexp.UI
         public static string Brief(ResearchGateResult gate)
         {
             var i=gate.input;
+            if (!i.nodeExists) return T("MissingNode");
             var info=new List<string>();
             if (i.requiredData>0)
                 info.Add($"{T("Data")}   {i.dataHave:0.#} / {i.requiredData:0.#}");
             if (!string.IsNullOrEmpty(i.requiredRecord))
             {
-                info.Add((i.recordHave ? "✓  " : "–  ")+i.requiredRecordLabel);
+                info.Add((i.recordHave ? "✓  " : "–  ")+(i.requiredRecordDefExists && !string.IsNullOrEmpty(i.requiredRecordLabel) &&
+                        i.requiredRecordLabel != i.requiredRecord ? i.requiredRecordLabel : T("MissingActivity")));
                 if (!i.recordHave && i.requiredRecord==AerospaceConstants.ActivitySoundingRocketLaunch && !Window_NFexpLaunch.SoundingAvailable)
                     info.Add(T("NoSounding"));
             }
@@ -306,14 +322,9 @@ namespace NFexp.UI
             return info.Count==0 ? T(i.finished ? "Done" : "Clear") : string.Join("\n",info);
         }
 
-        public static string ActivityBuilding(string activity) => activity switch
-        {
-            AerospaceConstants.ActivityChemicalEngineTest or AerospaceConstants.ActivityElectricPropulsionTest => "DMSNF_EngineTestStand",
-            AerospaceConstants.ActivitySoundingRocketLaunch => "DMSNF_SimpleLaunchPad",
-            AerospaceConstants.ActivityOrbitalInsertionDeployment or AerospaceConstants.ActivityReentryThermalProtectionTest
-                or AerospaceConstants.ActivityRendezvousDocking or AerospaceConstants.ActivityOrbitalPayloadCalibration => "DMSNF_AssemblyCenter",
-            _ => ""
-        };
+        public static Content.AerospaceActivityDef? Activity(string name) => string.IsNullOrEmpty(name)
+            ? null : DefDatabase<Content.AerospaceActivityDef>.GetNamedSilentFail(name);
+        public static string ActivityBuilding(string activity) => Activity(activity)?.facilityDefName ?? "";
 
         public static void GoToBuilding(ThingDef def)
         {
@@ -324,7 +335,9 @@ namespace NFexp.UI
             if (target!=null)
             {
                 Locate(target);
-                if (def.defName.StartsWith("DMSNF_",StringComparison.Ordinal)) FlightDesk.Open(target);
+                if (target.TryGetComp<Ground.CompLaunchPad>() != null ||
+                    target.TryGetComp<Ground.CompAssemblyCenter>() != null ||
+                    target.TryGetComp<Testing.CompEngineStand>() != null) FlightDesk.Open(target);
                 return;
             }
             Find.WindowStack.WindowOfType<Window_NFexpLaunch>()?.Close();
@@ -347,34 +360,45 @@ namespace NFexp.UI
                 Widgets.Label(new Rect(0,0,r.width-56,36),T("ResearchInfo"));
                 Text.Font=GameFont.Small;
                 if (Time.realtimeSinceStartup>=refreshAt || results==null) Refresh();
-                if (results==null)
+                if (results == null || results.Count == 0)
                 {
-                    Widgets.Label(new Rect(0,48,r.width,r.height-48),lastError ?? T("Failed"));
+                    Widgets.Label(new Rect(0,48,r.width,r.height-48),T("ProgramUnavailable"));
                     return;
                 }
-                var selected=results.FirstOrDefault(g=>g.input.researchDefName==SelectedNode)
-                    ?? results.FirstOrDefault(g=>!g.finished) ?? results[0];
+                var selected = results.FirstOrDefault(g=>g.input.researchDefName==SelectedNode);
+                if (selected==null && SelectedNode.Length>0)
+                {
+                    Widgets.Label(new Rect(0,48,r.width,r.height-48),T("MissingNode"));
+                    if (Widgets.ButtonText(new Rect(0,r.height-34,110,32),T("Back"))) SelectedNode="";
+                    return;
+                }
+                selected ??= results.FirstOrDefault(g=>!g.finished) ?? results[0];
                 var i=selected.input;
                 var outer=new Rect(0,43,r.width,r.height-87);
                 float w=r.width-22;
                 var first=Brief(selected);
                 var title=DefDatabase<ResearchProjectDef>.GetNamedSilentFail(i.researchDefName)?.LabelCap.ToString() ?? i.label;
                 var desc=DefDatabase<ResearchProjectDef>.GetNamedSilentFail(i.researchDefName)?.description ?? "";
-                string activity=ActivityBuilding(i.requiredRecord);
-                if (activity.Length==0 && i.dataHave<i.requiredData) activity="DMSNF_EngineTestStand";
-                var name=!i.benchAvailable && i.requiredBenchDefName.Length>0 ? i.requiredBenchDefName : activity;
+                var activity = !i.recordHave ? Activity(i.requiredRecord) : null;
+                var name = !i.benchAvailable && i.requiredBenchDefName.Length>0 ?
+                    i.requiredBenchDefName : activity?.facilityDefName ?? "";
                 var building=string.IsNullOrEmpty(name) || selected.finished ? null : DefDatabase<ThingDef>.GetNamedSilentFail(name);
                 string details=title+"\n"+first;
-                if (selected.finished || i.recordHave || i.requiredRecord.Length==0) details+="\n"+desc;
-                else if (!i.recordHave && i.requiredRecord==AerospaceConstants.ActivityReentryThermalProtectionTest)
-                    details+="\n"+T("ReentryGoal");
-                else if (!i.recordHave && i.requiredRecord==AerospaceConstants.ActivityRendezvousDocking)
-                    details+="\n"+T("DockGoal");
-                else if (activity.Length==0)
-                    details+="\n"+(selected.reasons.FirstOrDefault(a=>a.defName==i.requiredRecord)?.guidance ?? "");
+                if (activity!=null && !selected.finished)
+                {
+                    if (!string.IsNullOrEmpty(activity.guidanceKey) && activity.guidanceKey.CanTranslate())
+                        details+="\n"+(activity.requiresSciencePayload
+                            ? activity.guidanceKey.Translate(PayloadLabel(AerospaceConstants.SciencePayloadDefName)).ToString()
+                            : activity.guidanceKey.Translate().ToString());
+                    else if (activity.requiresSciencePayload)
+                        details+="\n"+F("RequiresItem",PayloadLabel(AerospaceConstants.SciencePayloadDefName));
+                    else if (!string.IsNullOrEmpty(activity.description)) details+="\n"+activity.description;
+                }
+                else if (!string.IsNullOrEmpty(desc)) details+="\n"+desc;
                 float dh=Text.CalcHeight(details,w-26)+22;
                 float h=dh+18+(building!=null ? 39 : 0);
-                var labels=results.Select(a=>(a.finished ? "✓  " : a.CanStart ? "○  " : "–  ")+a.input.label).ToList();
+                var labels=results.Select(a=>(a.finished ? "✓  " : a.CanStart ? "○  " : "–  ")+
+                    (string.IsNullOrEmpty(a.input.label) ? T("Gone") : a.input.label)).ToList();
                 var heights=labels.Select(label=>Mathf.Max(34,Text.CalcHeight(label,w-26)+12)).ToList();
                 var view=new Rect(0,0,w,Mathf.Max(outer.height,h+heights.Sum()+results.Count*4));
                 Widgets.BeginScrollView(outer,ref scrollPosition,view);

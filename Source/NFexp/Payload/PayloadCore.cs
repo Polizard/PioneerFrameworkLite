@@ -65,7 +65,7 @@ namespace NFexp.Payload
             else allowedOk = PayloadCatalog.IsAllowed(defName);
             if (!allowedOk) { reason = $"载荷类型不在允许清单内：{defName}（允许：{string.Join("、", allowed != null && allowed.Count > 0 ? allowed : PayloadCatalog.AllDefNames)}）。"; return false; }
             if (maxItems <= 0) { reason = "载荷清单容量配置无效（maxItems≤0）。"; return false; }
-            if (currentCount >= maxItems) { reason = $"载荷清单已满（{currentCount}/{maxItems}）；首测一舱一件。"; return false; }
+            if (currentCount >= maxItems) { reason = $"载荷清单已满（{currentCount}/{maxItems}）。"; return false; }
             return true;
         }
 
