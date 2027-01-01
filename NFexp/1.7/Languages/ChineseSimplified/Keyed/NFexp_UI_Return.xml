@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <NFexp_UI_StationOps>站点运行</NFexp_UI_StationOps>
+  <NFexp_UI_StationOpsTip>查看剩余口位、待补给量、人员轮换、停靠待命、单船离站、安全返航与受阻订单。</NFexp_UI_StationOpsTip>
+  <NFexp_UI_StationGone>站点不存在或已失效。</NFexp_UI_StationGone>
+  <NFexp_UI_StationFreePorts>剩余口位</NFexp_UI_StationFreePorts>
+  <NFexp_UI_StationPortFree>空闲</NFexp_UI_StationPortFree>
+  <NFexp_UI_StationPortOccupied>被占用</NFexp_UI_StationPortOccupied>
+  <NFexp_UI_StationPortReserved>预留中</NFexp_UI_StationPortReserved>
+  <NFexp_UI_StationDocked>已对接船</NFexp_UI_StationDocked>
+  <NFexp_UI_StationNoDocked>暂无已对接船只。</NFexp_UI_StationNoDocked>
+  <NFexp_UI_StationStandby>停靠待命</NFexp_UI_StationStandby>
+  <NFexp_UI_StationSupply>推进剂补给</NFexp_UI_StationSupply>
+  <NFexp_UI_StationSupplyBtn>补给 {0} kg</NFexp_UI_StationSupplyBtn>
+  <NFexp_UI_StationTransferCrew>人员轮换</NFexp_UI_StationTransferCrew>
+  <NFexp_UI_StationShipCrew>船上人员</NFexp_UI_StationShipCrew>
+  <NFexp_UI_StationStationCrew>站内人员</NFexp_UI_StationStationCrew>
+  <NFexp_UI_StationStationNoMap>站图未加载：无法列出站内人员</NFexp_UI_StationStationNoMap>
+  <NFexp_UI_StationRotateOff>下船</NFexp_UI_StationRotateOff>
+  <NFexp_UI_StationRotateOn>登船</NFexp_UI_StationRotateOn>
+  <NFexp_UI_StationUndock>单船离站</NFexp_UI_StationUndock>
+  <NFexp_UI_StationUndockConfirm>确认只解除这条停靠关系？</NFexp_UI_StationUndockConfirm>
+  <NFexp_UI_StationReturn>安全返场</NFexp_UI_StationReturn>
+  <NFexp_UI_StationReturnNone>没有可返航的己方在轨来船。</NFexp_UI_StationReturnNone>
+  <NFexp_UI_StationReturnNoTarget>没有可用返航目标：需要本天体的玩家殖民地且有发射工位/回收工位。</NFexp_UI_StationReturnNoTarget>
+  <NFexp_UI_StationReturnTarget>返航目标</NFexp_UI_StationReturnTarget>
+  <NFexp_UI_StationReturnReady>可返航（分离前无不可返航原因）</NFexp_UI_StationReturnReady>
+  <NFexp_UI_StationReturnBlocked>不可返航原因：</NFexp_UI_StationReturnBlocked>
+  <NFexp_UI_StationReturnDocked>当前仍停靠：请先单船离站。</NFexp_UI_StationReturnDocked>
+  <NFexp_UI_StationReturnStart>启动返航</NFexp_UI_StationReturnStart>
+  <NFexp_UI_StationReturnConfirm>确认让该真实来船返航？落地后乘员与物资将交给目标图，失败按真实损毁结算。</NFexp_UI_StationReturnConfirm>
+  <NFexp_UI_StationReturnActive>进行中的返航</NFexp_UI_StationReturnActive>
+  <NFexp_UI_StationReturnWait>等待圆轨/返场窗口</NFexp_UI_StationReturnWait>
+  <NFexp_UI_StationReturnDeorbit>离轨制动</NFexp_UI_StationReturnDeorbit>
+  <NFexp_UI_StationReturnCoast>再入滑行/修正</NFexp_UI_StationReturnCoast>
+  <NFexp_UI_StationReturnLanding>末段着陆制动</NFexp_UI_StationReturnLanding>
+  <NFexp_UI_StationReturnHandoff>已接地待交接</NFexp_UI_StationReturnHandoff>
+  <NFexp_UI_StationReturnHanded>已返航并交接：乘员 {0} 人、物资 {1} 件</NFexp_UI_StationReturnHanded>
+  <NFexp_UI_StationReturnFailed>返航失败：{0}</NFexp_UI_StationReturnFailed>
+  <NFexp_UI_StationBlockedOrders>受阻订单</NFexp_UI_StationBlockedOrders>
+  <NFexp_UI_StationNoBlocked>无受阻订单。</NFexp_UI_StationNoBlocked>
+  <NFexp_UI_ReturnDone>返航完成：{0} 已带回 {1} 名乘员与 {2} 件物资并交给目标图。</NFexp_UI_ReturnDone>
+  <NFexp_UI_ReturnFailed>返航失败：{0} —— {1}</NFexp_UI_ReturnFailed>
+  <NFexp_UI_Unknown>未知</NFexp_UI_Unknown>
+</LanguageData>

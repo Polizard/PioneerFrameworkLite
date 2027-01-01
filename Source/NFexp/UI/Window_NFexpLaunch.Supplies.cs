@@ -28,6 +28,11 @@ public sealed partial class Window_NFexpLaunch
 
     void DrawPayload(CompLaunchPad pad, GroundOrderRecord order)
     {
+        if (order.intent == GroundOrderIntent.TransportCraft)
+        {
+            DrawBoundCore(pad, order);
+            return;
+        }
         var manifest = pad.Manifest;
         var task = FlightTask.For(order.missionKind);
         if (manifest == null || task == null) return;

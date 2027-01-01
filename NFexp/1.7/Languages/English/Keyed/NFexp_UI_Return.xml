@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <NFexp_UI_StationOps>Station operations</NFexp_UI_StationOps>
+  <NFexp_UI_StationOpsTip>Inspect free ports, pending resupply, crew rotation, docked standby, single-ship undocking, safe return and blocked orders.</NFexp_UI_StationOpsTip>
+  <NFexp_UI_StationGone>The station no longer exists.</NFexp_UI_StationGone>
+  <NFexp_UI_StationFreePorts>Free ports</NFexp_UI_StationFreePorts>
+  <NFexp_UI_StationPortFree>free</NFexp_UI_StationPortFree>
+  <NFexp_UI_StationPortOccupied>occupied</NFexp_UI_StationPortOccupied>
+  <NFexp_UI_StationPortReserved>reserved</NFexp_UI_StationPortReserved>
+  <NFexp_UI_StationDocked>Docked ships</NFexp_UI_StationDocked>
+  <NFexp_UI_StationNoDocked>No docked ships.</NFexp_UI_StationNoDocked>
+  <NFexp_UI_StationStandby>docked standby</NFexp_UI_StationStandby>
+  <NFexp_UI_StationSupply>Propellant resupply</NFexp_UI_StationSupply>
+  <NFexp_UI_StationSupplyBtn>Transfer {0} kg</NFexp_UI_StationSupplyBtn>
+  <NFexp_UI_StationTransferCrew>Crew rotation</NFexp_UI_StationTransferCrew>
+  <NFexp_UI_StationShipCrew>On ship</NFexp_UI_StationShipCrew>
+  <NFexp_UI_StationStationCrew>On station</NFexp_UI_StationStationCrew>
+  <NFexp_UI_StationStationNoMap>Station map not loaded: cannot list station crew</NFexp_UI_StationStationNoMap>
+  <NFexp_UI_StationRotateOff>Disembark</NFexp_UI_StationRotateOff>
+  <NFexp_UI_StationRotateOn>Board</NFexp_UI_StationRotateOn>
+  <NFexp_UI_StationUndock>Undock this ship</NFexp_UI_StationUndock>
+  <NFexp_UI_StationUndockConfirm>Undock only this relation?</NFexp_UI_StationUndockConfirm>
+  <NFexp_UI_StationReturn>Safe return</NFexp_UI_StationReturn>
+  <NFexp_UI_StationReturnNone>No owned orbital visiting ship can return.</NFexp_UI_StationReturnNone>
+  <NFexp_UI_StationReturnNoTarget>No valid return target: needs a player home on this body with a launch/recovery pad.</NFexp_UI_StationReturnNoTarget>
+  <NFexp_UI_StationReturnTarget>Return target</NFexp_UI_StationReturnTarget>
+  <NFexp_UI_StationReturnReady>Return possible (no blockers before undocking)</NFexp_UI_StationReturnReady>
+  <NFexp_UI_StationReturnBlocked>Cannot return: </NFexp_UI_StationReturnBlocked>
+  <NFexp_UI_StationReturnDocked>Still docked: undock this ship first.</NFexp_UI_StationReturnDocked>
+  <NFexp_UI_StationReturnStart>Start return</NFexp_UI_StationReturnStart>
+  <NFexp_UI_StationReturnConfirm>Send this real visiting ship home? On landing, crew and cargo are handed to the target map; failure follows real loss rules.</NFexp_UI_StationReturnConfirm>
+  <NFexp_UI_StationReturnActive>Active return</NFexp_UI_StationReturnActive>
+  <NFexp_UI_StationReturnWait>waiting for orbit/return window</NFexp_UI_StationReturnWait>
+  <NFexp_UI_StationReturnDeorbit>deorbit burn</NFexp_UI_StationReturnDeorbit>
+  <NFexp_UI_StationReturnCoast>reentry coast/trim</NFexp_UI_StationReturnCoast>
+  <NFexp_UI_StationReturnLanding>landing brake</NFexp_UI_StationReturnLanding>
+  <NFexp_UI_StationReturnHandoff>landed, awaiting handoff</NFexp_UI_StationReturnHandoff>
+  <NFexp_UI_StationReturnHanded>Returned and handed off: {0} crew, {1} cargo stacks</NFexp_UI_StationReturnHanded>
+  <NFexp_UI_StationReturnFailed>Return failed: {0}</NFexp_UI_StationReturnFailed>
+  <NFexp_UI_StationBlockedOrders>Blocked orders</NFexp_UI_StationBlockedOrders>
+  <NFexp_UI_StationNoBlocked>No blocked orders.</NFexp_UI_StationNoBlocked>
+  <NFexp_UI_ReturnDone>Return complete: {0} brought back {1} crew and {2} cargo stacks to the target map.</NFexp_UI_ReturnDone>
+  <NFexp_UI_ReturnFailed>Return failed: {0} - {1}</NFexp_UI_ReturnFailed>
+  <NFexp_UI_Unknown>unknown</NFexp_UI_Unknown>
+</LanguageData>

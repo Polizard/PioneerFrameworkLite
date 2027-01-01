@@ -85,6 +85,11 @@ public sealed partial class Window_NFexpLaunch
     void OpenFlight(int id) => Push(new Page{view=View.Flight,target=page.target,flight=id});
     public static string FlightStatus(LaunchRecord r)
     {
+        if (r.missionKind == StationPreset.MissionTransportCore)
+        {
+            if (!r.settled) return T(r.coreSeparated ? "TransportSeparated" : r.orbitConfirmed ? "TransportOrbit" : "Flying");
+            return T(r.orbitSuccess ? "TransportSucceeded" : "Failed");
+        }
         if (!r.settled) return T(r.safeReturn ? r.payloadThingIds.Count > 0 ? "Recover" : "Landing" : "Flying");
         if (r.missedHome) return T("MissedHome");
         if (!r.orbitSuccess) return T(r.safeReturn ? "ReturnedNoData" : "Failed");
@@ -146,6 +151,13 @@ public sealed partial class Window_NFexpLaunch
                 Line(T(!rec.payloadTransferOk ? "CargoLost" : rec.cargoConfirmed ? "NoReward" :
                     rec.orbitConfirmed ? "NoProof" : "OrbitLost"),Warn);
         }
+        else if (rec.missionKind == StationPreset.MissionTransportCore)
+        {
+            Step(rec.orbitConfirmed || rec.orbitSuccess, "Orbit");
+            Step(rec.coreSeparated, "TransportSeparated");
+            if (rec.settled && !rec.orbitSuccess) Line(T("FlightFailed"), Warn);
+            else if (rec.settled) Line(T("TransportSucceeded"), Accent);
+        }
         if (rec.settled && rec.orbitSuccess && AerospaceProgram.Instance is { } program)
         {
             var records = program.AllFormalReceipts.Where(r => r.recordCreated && !r.debug &&
@@ -170,6 +182,39 @@ public sealed partial class Window_NFexpLaunch
             });
         else if (!rec.settled) Line(T("NoFlight"),Muted);
         else Main(T("Research"),()=>ResearchDetailWindow.Open());
+        if (rec.missionKind == StationPreset.MissionTransportCore && !rec.coreSeparated)
+        {
+            CraftMountRecord? mount = rec.mountId >= 0 ? CraftMountService.Instance?.Get(rec.mountId) : null;
+            if (mount != null && mount.state == CraftMountState.InFlight)
+            {
+                Row(T("SeparateCore"), T(rec.orbitConfirmed ? "TransportOrbit" : "TransportInFlight"), T("SeparateCore"), () =>
+                {
+                    if (!LaunchCoordinator.TrySeparateTransportCore(rec.orderId, out string why)) RejectReason("Changed", why);
+                    else page.scroll = Vector2.zero;
+                });
+            }
+        }
+        if (rec.missionKind == StationPreset.MissionTransportCore && rec.coreSeparated)
+        {
+            CraftRecord? coreCraft = rec.payloadCraftId >= 0 ? CraftRegistry.Instance?.Get(rec.payloadCraftId) : null;
+            if (coreCraft != null && coreCraft.mapId < 0)
+            {
+                Row(T("DeployStation"), rec.deployStatus == "failed" ? rec.deployReason : T("TransportSeparated"), T("DeployStation"), () =>
+                {
+                    ModuleDeploymentResult deployed = StationDeploymentService.DeployForRecord(service, rec, 60, 60, order?.deployName ?? "", false);
+                    if (!deployed.success) Reject(T("DeployFailed"));
+                    else page.scroll = Vector2.zero;
+                });
+            }
+            else if (coreCraft != null && coreCraft.mapId >= 0)
+            {
+                Row(T("EnterStation"), T("Deployed") + " · " + coreCraft.name, T("EnterStation"), () =>
+                {
+                    SpaceEntity? station = Current.Game?.GetComponent<SpaceGameComp>()?.GetEntityById(coreCraft.entityId);
+                    if (station == null || !SpaceMapGenerator.EnterStation(station)) Reject(T("Gone"));
+                });
+            }
+        }
     }
 
     bool ResearchReady(RocketDesignSpec design)
@@ -188,6 +233,11 @@ public sealed partial class Window_NFexpLaunch
     {
         var a=center.Assembler;
         if (a == null) return;
+        Choices((T("LaunchTask"),()=>page.centerIntent=0,page.centerIntent==0),
+            (T("BuildCraft"),()=>page.centerIntent=1,page.centerIntent==1),
+            (T("TransportCraft"),()=>page.centerIntent=2,page.centerIntent==2));
+        if (page.centerIntent == 1) { DrawCoreBuildCenter(center, a); return; }
+        if (page.centerIntent == 2) { DrawTransportCenter(center, a); return; }
         bool empty=a.Design.parts.Count==0;
         bool canDock = DockingOpen();
         var currentPreset = empty ? FlightPreset.Starter : FlightPreset.Find(a.Design);

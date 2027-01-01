@@ -52,6 +52,14 @@ namespace PioneerFramework.Ships
         private string message = "";
         private bool messageIsError;
         private bool refreshedOnOpen;
+        private string refuelKgText = "";
+        private string refuelPartId = "";
+        private int refuelStageId = FuelingCore.AllStages;
+        private string refuelSignature = "";
+        private int refuelSeq;
+        private ShipyardLeaveDockPreview? leavePreviewCache;
+        private int leavePreviewTick = -1;
+        private int leavePreviewCraftId = -1;
 
         public Window_Shipyard(ShipyardManager manager, int shipyardId)
         {
@@ -223,6 +231,9 @@ namespace PioneerFramework.Ships
             if (Widgets.ButtonText(new Rect(bx, y, 80f, BtnH), "PF_Shipyard_Close".Translate())) Close();
             y += BtnH + 6f;
 
+            // ── T8：检查离坞/离坞 + 由本站首次加注（船坞交付完工后、离坞前）──
+            DrawLeaveAndRefuel(rt, order, inRect.width, ref y);
+
             // ── 设计行 ──
             if (Widgets.ButtonText(new Rect(0f, y, 160f, BtnH), "PF_Shipyard_DesignSelect".Translate()))
                 ShowDesignMenu(rt);
@@ -386,6 +397,184 @@ namespace PioneerFramework.Ships
             Widgets.EndScrollView();
         }
 
+        // ── T8：离坞入口与首次加注（复用 PFL 公开 API；离坞预检只读，执行失败自动回滚）──
+
+        private void DrawLeaveAndRefuel(ShipyardRuntime rt, ShipyardOrder? order, float width, ref float y)
+        {
+            if (order == null || order.craftId < 0) return;
+            ShipyardLeaveDockService? leave = ShipyardLeaveDockService.Instance;
+            if (leave == null) return;
+            // 预检会扫一次全图物件（跨界检查）：窗口内按 30 tick 缓存，按钮/加注后立即刷新，不逐帧全图扫描。
+            int tickNow = Find.TickManager?.TicksGame ?? -1;
+            bool needLeavePreview = leavePreviewCache == null || leavePreviewCraftId != order.craftId
+                || tickNow < 0 || leavePreviewTick < 0 || Math.Abs(tickNow - leavePreviewTick) >= 30;
+            if (needLeavePreview)
+            {
+                leavePreviewCache = leave.Preview(order.craftId);
+                leavePreviewTick = tickNow;
+                leavePreviewCraftId = order.craftId;
+            }
+            ShipyardLeaveDockPreview leavePreview = leavePreviewCache!;
+            // 离坞行：检查离坞 + 离坞 + 预检结果。
+            string leaveText = leavePreview.allowed
+                ? "PF_Shipyard_LeavePreviewOk".Translate(leavePreview.ownedCellCount, leavePreview.mapWidth, leavePreview.mapHeight, leavePreview.stationCraftId)
+                : "PF_Shipyard_LeavePreviewBlocked".Translate(leavePreview.message);
+            Widgets.Label(new Rect(0f, y + 4f, width - 250f, RowH), "PF_Shipyard_LeavePreview".Translate(leaveText));
+            if (Widgets.ButtonText(new Rect(width - 244f, y, 116f, BtnH), "PF_Shipyard_LeaveCheck".Translate()))
+            {
+                leavePreviewCache = leave.Preview(order.craftId);
+                leavePreviewTick = Find.TickManager?.TicksGame ?? -1;
+                leavePreviewCraftId = order.craftId;
+                leavePreview = leavePreviewCache;
+                SetMessage(leavePreview.allowed ? labelOk(leavePreview) : labelBlocked(leavePreview), !leavePreview.allowed);
+            }
+            if (Widgets.ButtonText(new Rect(width - 122f, y, 116f, BtnH), "PF_Shipyard_LeaveAction".Translate()))
+            {
+                if (!leavePreview.allowed)
+                {
+                    SetMessage(labelBlocked(leavePreview), true);
+                }
+                else
+                {
+                    int craftId = order.craftId;
+                    Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation(
+                        "PF_Shipyard_LeaveConfirm".Translate(leavePreview.stationCraftId, craftId, leavePreview.ownedCellCount, leavePreview.mapWidth, leavePreview.mapHeight),
+                        () =>
+                        {
+                            ShipyardLeaveDockResult result = ShipyardLeaveDockService.Require().TryLeaveDock(craftId);
+                            if (result.success)
+                            {
+                                Messages.Message("PF_Shipyard_LeaveOk".Translate(result.message), MessageTypeDefOf.TaskCompletion, false);
+                                Close();
+                            }
+                            else
+                            {
+                                SetMessage("PF_Shipyard_LeaveFailed".Translate(result.message), true);
+                            }
+                        }, true));
+                }
+            }
+            y += BtnH + 4f;
+
+            // 加注行：仅交付完工后（订单完成、离坞前）显示。
+            if (order.status != ShipyardOrderStatus.Completed) return;
+            ShipyardRefuelService? refuel = ShipyardRefuelService.Instance;
+            if (refuel == null) return;
+            float requested = 0f;
+            if (!string.IsNullOrWhiteSpace(refuelKgText))
+            {
+                if (!float.TryParse(refuelKgText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out requested)
+                    || !FuelingRules.IsValidNumber(requested) || requested < 0f)
+                    requested = -1f;
+            }
+            ShipyardRefuelPreview preview = refuel.Preview(shipyardId, order.craftId, requested < 0f ? 0f : requested,
+                string.IsNullOrEmpty(refuelPartId) ? null : refuelPartId, refuelStageId);
+            string signature = order.craftId + "|" + preview.partId + "|" + preview.stationAvailableKg.ToString("0.##", CultureInfo.InvariantCulture)
+                + "|" + preview.shipFreeKg.ToString("0.##", CultureInfo.InvariantCulture);
+            if (signature != refuelSignature)
+            {
+                refuelSignature = signature;
+                refuelKgText = preview.plannedKg > 0f ? preview.plannedKg.ToString("0.#", CultureInfo.InvariantCulture) : "";
+            }
+            if (!string.IsNullOrEmpty(preview.partId) && (string.IsNullOrEmpty(refuelPartId) || refuelPartId == preview.partId))
+            {
+                refuelPartId = preview.partId;
+                refuelStageId = preview.stageId;
+            }
+            string refuelText;
+            if (preview.allowed)
+            {
+                refuelText = "PF_Shipyard_RefuelPreview".Translate(
+                    preview.stationAvailableKg.ToString("0.#", CultureInfo.InvariantCulture),
+                    preview.stationActualKg.ToString("0.#", CultureInfo.InvariantCulture),
+                    preview.stationCapacityKg.ToString("0.#", CultureInfo.InvariantCulture),
+                    preview.stationReserveKg.ToString("0.#", CultureInfo.InvariantCulture),
+                    preview.shipFreeKg.ToString("0.#", CultureInfo.InvariantCulture),
+                    preview.plannedKg.ToString("0.#", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                refuelText = "PF_Shipyard_RefuelPreviewBlocked".Translate(preview.message);
+            }
+            Widgets.Label(new Rect(0f, y + 4f, width - 480f, RowH), "PF_Shipyard_RefuelLabel".Translate() + "  " + refuelText);
+            // 目标罐选择（真实目标：craftId + stageId + part.instanceId）。
+            string tankLabel = string.IsNullOrEmpty(refuelPartId)
+                ? "PF_Shipyard_RefuelNoTank".Translate()
+                : "PF_Shipyard_LeaveTankPick".Translate(refuelPartId);
+            if (Widgets.ButtonText(new Rect(width - 474f, y, 190f, BtnH), tankLabel))
+            {
+                ShowRefuelTankMenu(order.craftId, preview);
+            }
+            Widgets.Label(new Rect(width - 280f, y + 4f, 96f, RowH), "PF_Shipyard_RefuelKg".Translate());
+            refuelKgText = Widgets.TextField(new Rect(width - 186f, y + 2f, 64f, RowH), refuelKgText);
+            if (Widgets.ButtonText(new Rect(width - 118f, y, 118f, BtnH), "PF_Shipyard_RefuelAction".Translate()))
+            {
+                if (requested < 0f)
+                {
+                    SetMessage("PF_Shipyard_RefuelInvalidKg".Translate(), true);
+                }
+                else
+                {
+                    string op = "shipyard-refuel:" + shipyardId.ToString(CultureInfo.InvariantCulture) + ":" + order.craftId.ToString(CultureInfo.InvariantCulture)
+                        + ":" + (Find.TickManager?.TicksGame ?? 0).ToString(CultureInfo.InvariantCulture) + ":" + (++refuelSeq).ToString(CultureInfo.InvariantCulture);
+                    ShipyardRefuelResult result = ShipyardRefuelService.Require().TryRefuel(shipyardId, order.craftId, requested,
+                        string.IsNullOrEmpty(refuelPartId) ? null : refuelPartId, refuelStageId, op);
+                    if (result.success)
+                    {
+                        refuelSignature = "";
+                        leavePreviewCache = null;
+                        SetMessage("PF_Shipyard_RefuelOk".Translate(result.message), false);
+                    }
+                    else
+                    {
+                        SetMessage("PF_Shipyard_RefuelFailed".Translate(result.message), true);
+                    }
+                }
+            }
+            y += BtnH + 4f;
+        }
+
+        private static string labelOk(ShipyardLeaveDockPreview preview)
+        {
+            return "PF_Shipyard_LeavePreviewOk".Translate(preview.ownedCellCount, preview.mapWidth, preview.mapHeight, preview.stationCraftId);
+        }
+
+        private static string labelBlocked(ShipyardLeaveDockPreview preview)
+        {
+            return "PF_Shipyard_LeavePreviewBlocked".Translate(preview.message);
+        }
+
+        private void ShowRefuelTankMenu(int shipCraftId, ShipyardRefuelPreview preview)
+        {
+            var options = new List<FloatMenuOption>();
+            if (preview.shipTanks == null || preview.shipTanks.Count == 0)
+            {
+                options.Add(new FloatMenuOption("PF_Shipyard_RefuelNoTank".Translate(), null));
+            }
+            else
+            {
+                for (int i = 0; i < preview.shipTanks.Count; i++)
+                {
+                    ShipyardRefuelTankOption option = preview.shipTanks[i];
+                    if (option == null) continue;
+                    string label = "PF_Shipyard_LeaveTankOption".Translate(option.partId, option.propellantDefName,
+                        option.actualKg.ToString("0.#", CultureInfo.InvariantCulture),
+                        option.capacityKg.ToString("0.#", CultureInfo.InvariantCulture),
+                        option.freeKg.ToString("0.#", CultureInfo.InvariantCulture));
+                    if (!option.compatibleWithStation) label += "  ·  " + "PF_Shipyard_RefuelNoTank".Translate();
+                    string partId = option.partId;
+                    int stageId = option.stageId;
+                    options.Add(new FloatMenuOption(label, () =>
+                    {
+                        refuelPartId = partId;
+                        refuelStageId = stageId;
+                        refuelSignature = "";
+                        SetMessage("PF_Shipyard_LeaveTankPick".Translate(partId), false);
+                    }));
+                }
+            }
+            Find.WindowStack.Add(new FloatMenu(options));
+        }
         private void DrawOrderOnlyFailures(ShipyardOrder? order, ShipyardRuntime rt, Rect rect)
         {
             if (order == null || rect.height <= 0f) return;

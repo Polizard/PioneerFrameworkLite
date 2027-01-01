@@ -114,7 +114,12 @@ namespace PioneerFramework.Ships
                     if (q.isDeck)
                     {
                         if (q.current != OwnershipTarget.None)
-                            return OwnershipDecision.Keep(q.current, "维修/替换甲板延续原属");
+                        {
+                            // T7：既有甲板不因后续船坞订单/扩区/维修改属；陈旧待建记录只清记录。
+                            return new OwnershipDecision(q.current, false,
+                                "维修/替换甲板延续原属（待完工记录不覆盖既有归属）",
+                                clearPending: q.pendingShipOrder);
+                        }
                         if (q.pendingShipOrder && q.shipyardStarted && q.inShipyardBuildRegion)
                             return new OwnershipDecision(OwnershipTarget.Craft, true, "新船甲板完工：归目标舰船");
                         return new OwnershipDecision(OwnershipTarget.Station, q.current != OwnershipTarget.Station,

@@ -32,6 +32,7 @@ namespace NFexp.Launch
                 if (rec == null || rec.settled) continue;
                 if (!string.Equals(rec.status, "in-flight", StringComparison.Ordinal)) continue;
                 if (rec.IsOrbital) ObserveOrbital(service, rec);
+                else if (string.Equals(rec.missionKind, StationPreset.MissionTransportCore, StringComparison.Ordinal)) ObserveTransport(service, rec);
                 else if (string.Equals(rec.missionKind, FirstFlightPreset.MissionSounding, StringComparison.Ordinal)) continue; // 探空由 SoundingFlightService 单独观察/结算
                 else if (string.Equals(rec.missionKind, FirstFlightPreset.MissionReentry, StringComparison.Ordinal)) continue; // R3 再入由 ReentryFlightService 观察/结算（A5）
                 else if (string.Equals(rec.missionKind, FirstFlightPreset.MissionShuttle, StringComparison.Ordinal)) continue; // A9 穿梭由 ReentryFlightService 观察/结算
@@ -199,6 +200,127 @@ namespace NFexp.Launch
                 else reason = "任务结束后未能同时确认目标轨道与飞行记录。";
                 MarkFailed(service, rec, reason, tick);
             }
+        }
+
+        /// <summary>
+        /// T2 运送任务独立观察：只认真实入轨证据 + 挂载关系 + 分离后的 C 新编队/实体；
+        /// 不按点火发奖、不提交科学账本、不清空乘员/货物；入轨与分离分项记录。
+        /// </summary>
+        private static void ObserveTransport(AerospaceGroundService service, LaunchRecord rec)
+        {
+            SpaceGameComp? sg = Current.Game?.GetComponent<SpaceGameComp>();
+            LaunchMissionService? missions = LaunchMissionService.Instance;
+            LaunchMission? mission = missions?.GetMission(rec.missionId);
+            SpaceEntityGroup? group = sg?.GetGroupById(rec.groupId);
+            SpaceEntity? entity = sg?.GetEntityById(rec.entityId);
+            double tick = Find.TickManager?.TicksGame ?? 0.0;
+            if (mission == null) { MarkTransportFailed(service, rec, "找不到发射任务 M" + rec.missionId + "（任务记录缺失）。", tick); return; }
+            if (service.forcedFlightFailure)
+            {
+                string why = string.IsNullOrEmpty(service.forcedFlightFailureReason) ? "调试注入：运送失败" : service.forcedFlightFailureReason;
+                service.forcedFlightFailure = false;
+                service.forcedFlightFailureReason = "";
+                MarkTransportFailed(service, rec, why, tick);
+                return;
+            }
+            if (mission.status is LaunchMissionStatus.Failed or LaunchMissionStatus.Cancelled)
+            {
+                MarkTransportFailed(service, rec, mission.statusMessage ?? "发射任务已终止", tick);
+                return;
+            }
+            FlightOutcomeStatus orbitStatus = mission.Results?.StatusOf(FlightOutcomeKind.ActualOrbit) ?? FlightOutcomeStatus.Pending;
+            bool orbitRecorded = orbitStatus == FlightOutcomeStatus.Succeeded;
+            bool orbitFailed = orbitStatus == FlightOutcomeStatus.Failed;
+            bool groupInOrbit = group != null && group.IsActive && group.IsCircularOrbit;
+            if (orbitRecorded && groupInOrbit)
+            {
+                var missing = new List<string>();
+                if (group!.circularCentralBodyId != rec.targetBodyId)
+                    missing.Add($"目标天体不符（任务要求 #{rec.targetBodyId}，实际 #{group.circularCentralBodyId}）");
+                if (!TargetRadiusMatches(group.circularRadius, rec.targetRadiusMeters))
+                    missing.Add($"轨道半径不符（任务要求 {rec.targetRadiusMeters / 1000.0:0.#} km，实际 {group.circularRadius / 1000.0:0.#} km）");
+                string entityIssue = GetEntityList(group, rec.entityId);
+                if (entityIssue.Length > 0) missing.Add(entityIssue);
+                if (entity == null) missing.Add("本次组合体实体不存在（E" + rec.entityId + "）");
+                if (missing.Count == 0) rec.orbitConfirmed = true;
+                else if (!rec.sourceNote.Contains("证据暂缺", StringComparison.Ordinal))
+                    rec.sourceNote += " 证据暂缺：" + string.Join("；", missing);
+            }
+
+            CraftMountService? mounts = CraftMountService.Instance;
+            CraftMountRecord? mount = rec.mountId >= 0 ? mounts?.Get(rec.mountId) : mounts?.FindByLaunchId(rec.launchId);
+            if (mount == null)
+            {
+                MarkTransportFailed(service, rec, "找不到运送任务的挂载关系（mount 缺失）。", tick);
+                return;
+            }
+            if (mount.state == CraftMountState.Separated)
+            {
+                if (!rec.orbitConfirmed)
+                {
+                    if (orbitFailed || group == null || !group.IsActive || entity == null)
+                        MarkTransportFailed(service, rec, "核心舱已分离，但组合体入轨证据未确认。", tick);
+                    return;
+                }
+                SpaceEntityGroup? childGroup = sg?.GetGroupById(mount.childGroupId);
+                SpaceEntity? childEntity = sg?.GetEntityById(mount.childEntityId);
+                CraftRecord? childCraft = CraftRegistry.Instance?.Get(mount.childCraftId);
+                if (childGroup == null || !childGroup.IsActive || childEntity == null || childCraft == null
+                    || childCraft.groupId != childGroup.GroupId || childCraft.entityId != childEntity.EntityId)
+                {
+                    MarkTransportFailed(service, rec, "分离后的核心舱编队/实体/船籍指向不一致，不能确认运送成功。", tick);
+                    return;
+                }
+               rec.coreSeparated = true;
+               rec.separatedGroupId = childGroup.GroupId;
+               rec.separatedEntityId = childEntity.EntityId;
+                GroundOrderRecord? deployOrder = service.GetOrder(rec.orderId);
+                if (deployOrder != null && deployOrder.autoDeploy && !rec.autoDeployAttempted)
+                {
+                    StationDeploymentService.DeployForRecord(service, rec, deployOrder.deployMapWidth, deployOrder.deployMapHeight,
+                        deployOrder.deployName, true);
+                }
+               rec.orbitSuccess = true;
+                rec.cargoConfirmed = true;
+                rec.settled = true;
+                rec.endedTick = tick;
+                rec.status = "succeeded";
+                rec.dataGain = 0.0;
+                rec.failureReason = "";
+                rec.settleSummary = "运送成功：组合体已入轨，核心舱已按挂载关系分离；不计科学数据。";
+                UI.FlightDesk.NotifyResult(service, rec);
+                Log.Message($"[NFexp·观察] L{rec.launchId} 运送成功：C#{mount.childCraftId} → G{childGroup.GroupId}/E{childEntity.EntityId}（无科学数据）。");
+                return;
+            }
+            if (orbitFailed || group == null || !group.IsActive || entity == null)
+            {
+                string reason = orbitFailed ? "PFL 判定实际入轨失败（ActualOrbit=Failed）"
+                    : group == null || !group.IsActive ? "组合体编队 G" + rec.groupId + " 已丢失/销毁"
+                    : "组合体实体 E" + rec.entityId + " 已不存在";
+                MarkTransportFailed(service, rec, reason, tick);
+                return;
+            }
+            if (rec.orbitConfirmed && !rec.sourceNote.Contains("组合体已入轨", StringComparison.Ordinal))
+                rec.sourceNote += " 组合体已入轨，等待核心舱按挂载关系分离。";
+        }
+
+        private static void MarkTransportFailed(AerospaceGroundService service, LaunchRecord rec, string reason, double tick)
+        {
+            rec.settled = true;
+            rec.endedTick = tick;
+            rec.orbitSuccess = false;
+            rec.status = "failed";
+            rec.failureReason = reason;
+            rec.settleSummary = "运送失败：" + reason;
+            CraftMountRecord? mount = rec.mountId >= 0 ? CraftMountService.Instance?.Get(rec.mountId) : null;
+            if (mount != null && mount.IsActive) mount.state = CraftMountState.Failed;
+            if (mount != null)
+            {
+                CraftRecord? child = CraftRegistry.Instance?.Get(mount.childCraftId);
+                if (child != null && child.state == CraftState.InTransit) child.state = CraftState.Destroyed;
+            }
+            UI.FlightDesk.NotifyResult(service, rec);
+            Log.Warning($"[NFexp·观察] L{rec.launchId} 运送失败：{reason}");
         }
 
         private static void MarkFailed(AerospaceGroundService service, LaunchRecord rec, string reason, double tick)

@@ -109,6 +109,10 @@ namespace NFexp.HarmonyPatches
         static NFexpHarmonyBootstrap()
         {
             NFexpPatchInstaller.EnsurePatched();
+            try { NFexp.Ground.StationDeploymentRules.EnsureRegistered(); }
+            catch (Exception e) { Log.ErrorOnce("[NFexp] 首站部署规则启动期注册失败：" + e, 0x4E464534); }
+            try { NFexp.UI.StationOperationsRules.EnsureRegistered(); }
+            catch (Exception e) { Log.ErrorOnce("[NFexp] 站点运行入口启动期注册失败：" + e, 0x4E46543A); }
             try
             {
                 OptionalPrerequisites.EnsureOptionalPrerequisites();

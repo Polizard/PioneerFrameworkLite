@@ -75,6 +75,63 @@ namespace PioneerFramework.GroundAssembly
             if (dockingPorts == null) dockingPorts = new List<string>();
         }
 
+        /// <summary>完整深拷贝（独立成品快照 / 订单副本用；不改原设计）。</summary>
+        public RocketDesignSpec Clone()
+        {
+            var copy = new RocketDesignSpec
+            {
+                rocketDefName = rocketDefName,
+                CabinType = CabinType,
+                frameSize = frameSize,
+                mapWidth = mapWidth,
+                mapHeight = mapHeight,
+                fuelAmount = fuelAmount,
+                parts = new List<DesignPartSpec>(),
+                payloads = new List<RocketPayloadSpec>(),
+                keepStageIds = new List<int>(keepStageIds ?? new List<int>()),
+                recoverableStageIds = new List<int>(recoverableStageIds ?? new List<int>()),
+                parallelIgnitionStageIds = new List<int>(parallelIgnitionStageIds ?? new List<int>()),
+                dockingPorts = new List<string>(dockingPorts ?? new List<string>())
+            };
+            if (parts != null)
+            {
+                foreach (DesignPartSpec? entry in parts)
+                {
+                    if (entry == null) { copy.parts.Add(null!); continue; }
+                    copy.parts.Add(new DesignPartSpec
+                    {
+                        defName = entry.defName,
+                        category = entry.category,
+                        quantity = entry.quantity,
+                        parallelCount = entry.parallelCount,
+                        installPosition = entry.installPosition,
+                        stageId = entry.stageId,
+                        blockId = entry.blockId,
+                        useExplicitPose = entry.useExplicitPose,
+                        localPosition = entry.localPosition,
+                        localRotation = entry.localRotation,
+                        parentIndex = entry.parentIndex,
+                        useShapeOverride = entry.useShapeOverride,
+                        shapeOverride = entry.shapeOverride
+                    });
+                }
+            }
+            if (payloads != null)
+            {
+                foreach (RocketPayloadSpec? payload in payloads)
+                {
+                    if (payload == null) { copy.payloads.Add(null!); continue; }
+                    copy.payloads.Add(new RocketPayloadSpec
+                    {
+                        defName = payload.defName,
+                        installPosition = payload.installPosition,
+                        quantity = payload.quantity
+                    });
+                }
+            }
+            return copy;
+        }
+
         /// <summary>
         /// 首发校验规则：正方形框架、至少 1 个推进器、至少 1 个储罐。
         /// 载荷数量限制留到接入具体安装位后实现。

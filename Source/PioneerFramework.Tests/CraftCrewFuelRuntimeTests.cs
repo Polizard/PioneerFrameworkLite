@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using PioneerFramework;
 using PioneerFramework.GroundAssembly;
 using PioneerFramework.Ships;
 using RimWorld;
@@ -73,6 +74,76 @@ namespace PioneerFramework.Tests
                 stackCount = stackCount
             };
         }
+
+        private static ThingWithComps FakeMassCargo(string name, int stackCount, float unitMassKg)
+        {
+            // 真实质量来自 StatDefOf.Mass（测试显式注入 StatDef 与 statBases；不把缺 Mass 当 0）。
+            return new ThingWithComps
+            {
+                def = new ThingDef
+                {
+                    defName = name, label = name, category = ThingCategory.Item, stackLimit = 10, thingClass = typeof(ThingWithComps),
+                    statBases = new List<StatModifier> { new StatModifier { stat = StatDefOf.Mass, value = unitMassKg } }
+                },
+                stackCount = stackCount
+            };
+        }
+
+        private sealed class MassStatScope : IDisposable
+        {
+            private readonly StatDef? previous;
+
+            public MassStatScope()
+            {
+                previous = StatDefOf.Mass;
+                StatDefOf.Mass = new StatDef { defName = "PF_T4TestMass", defaultBaseValue = 0f, immutable = true };
+                StatDefOf.Mass.Worker.SetCacheability(true);
+            }
+
+            public void Dispose() => StatDefOf.Mass = previous!;
+        }
+
+        private sealed class ShipPartDefsScope : IDisposable
+        {
+            private readonly ShipPartDef[] previous = DefDatabase<ShipPartDef>.AllDefsListForReading.ToArray();
+
+            public ShipPartDefsScope()
+            {
+                DefDatabase<ShipPartDef>.Add(CargoPart("T4TestCargoBayA", 600f));
+                DefDatabase<ShipPartDef>.Add(CargoPart("T4TestCargoBayB", 400f));
+                DefDatabase<ShipPartDef>.Add(new ShipPartDef
+                {
+                    defName = "T4TestCrewCabin", label = "测试乘员舱", category = "cabin", massKg = 100f, crewCapacity = 2f
+                });
+            }
+
+            private static ShipPartDef CargoPart(string defName, float capacityKg) => new ShipPartDef
+            {
+                defName = defName, label = defName, category = "cargo", massKg = 100f,
+                presets = new List<PartComponentPreset>
+                {
+                    new PartComponentPreset
+                    {
+                        typeId = "CargoComponentData",
+                        parameters = new List<PartComponentPresetParam>
+                        {
+                            new PartComponentPresetParam
+                            {
+                                key = "capacityKg",
+                                value = capacityKg.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            }
+                        }
+                    }
+                }
+            };
+
+            public void Dispose()
+            {
+                DefDatabase<ShipPartDef>.Clear();
+                DefDatabase<ShipPartDef>.Add(previous);
+            }
+        }
+
 
         private static void SafeStop()
         {
@@ -220,6 +291,283 @@ namespace PioneerFramework.Tests
         }
 
         [Fact]
+        public void CargoOnlyCraft_ZeroSeats_LoadsByKg_RecomputesOnDamage_AllowsUnload_AndRoundTrips()
+        {
+            using var defs = new ShipPartDefsScope();
+            using var mass = new MassStatScope();
+            using var world = new FakeGame();
+            try
+            {
+                CraftDeploymentService dep = CraftDeploymentService.Require();
+                CraftCrewContainmentService svc = CraftCrewContainmentService.Require();
+                CraftRegistry registry = CraftRegistry.Require();
+                int craftId = CreatePayloadCraft(dep, 0f, 0f, "零座无人货船");
+                CraftRecord craft = registry.Get(craftId)!;
+                craft.InstallPart(new PartPlacement { instanceId = "cargo-a", defName = "T4TestCargoBayA" });
+                craft.InstallPart(new PartPlacement { instanceId = "cargo-b", defName = "T4TestCargoBayB" });
+
+                Assert.Equal(0f, svc.ResolveCrewCapacity(craft), 3);
+                Assert.Equal(1000f, svc.ResolveCargoCapacity(craft), 3);
+                CraftCrewHold hold = svc.EnsureHold(craftId);
+                Assert.Equal(0, hold.capacity); // 零座货船不得虚构座位
+                Assert.Equal(1000f, hold.cargoCapacityKg, 3); // EnsureHold 同步真实货舱容量
+
+                // 零席位：拒绝装人，不虚构座位。
+                CrewContainmentResult pawnRejected = svc.TryAdd(craftId, FakePawn("T4PawnOnCargo"));
+                Assert.False(pawnRejected.success);
+                Assert.Equal(CrewContainmentCodes.NoCrewCapacity, pawnRejected.code);
+                Assert.Empty(svc.GetContents(craftId));
+
+                CrewContainmentStatus empty = svc.GetStatus(craftId);
+                Assert.False(empty.hasMap);
+                Assert.Equal(0, empty.capacity);
+                Assert.Equal(0f, empty.crewCapacity, 3);
+                Assert.Equal(1000f, empty.cargoCapacityKg, 3);
+                Assert.Equal(0f, empty.cargoUsedKg, 3);
+                Assert.False(empty.canBoardCrew);
+                Assert.True(empty.canLoadCargo);
+                Assert.True(empty.canBoard); // 任一可容纳路径：货舱有空间
+                Assert.Equal(CrewBoardingPath.None, empty.boardingPath);
+                Assert.Contains("货舱", empty.summary);
+                Assert.Contains("1000", empty.summary);
+                Assert.Contains("已用", empty.summary);
+
+                // 装货按 kg 计：300 + 2×150 = 600 kg。
+                ThingWithComps cargoA = FakeMassCargo("T4Steel", 1, 300f);
+                CrewContainmentResult addA = svc.TryAdd(craftId, cargoA);
+                Assert.True(addA.success, addA.message);
+                Assert.Equal(1000f, addA.cargoCapacityKg, 3);
+                Assert.Equal(300f, addA.cargoUsedKg, 3);
+                Assert.Contains("300", addA.message);
+                ThingWithComps cargoB = FakeMassCargo("T4Food", 2, 150f);
+                CrewContainmentResult addB = svc.TryAdd(craftId, cargoB);
+                Assert.True(addB.success, addB.message);
+                Assert.Equal(600f, addB.cargoUsedKg, 3);
+                CrewContainmentStatus half = svc.GetStatus(craftId);
+                Assert.Equal(600f, half.cargoUsedKg, 3);
+                Assert.Equal(2, half.occupantThings);
+                Assert.True(half.canLoadCargo);
+                Assert.True(half.canUnload);
+
+                // 超限拒绝：已用 600 + 本次 500 > 1000；内容不丢。
+                ThingWithComps tooHeavy = FakeMassCargo("T4Components", 1, 500f);
+                CrewContainmentResult rejected = svc.TryAdd(craftId, tooHeavy);
+                Assert.False(rejected.success);
+                Assert.Equal(CrewContainmentCodes.CargoFull, rejected.code);
+                Assert.Equal(2, svc.GetContents(craftId).Count);
+                Assert.DoesNotContain(tooHeavy, svc.GetContents(craftId));
+
+                // 装到恰好满载；满后连 1 kg 都拒绝。
+                ThingWithComps fills = FakeMassCargo("T4SteelPlate", 1, 400f);
+                Assert.True(svc.TryAdd(craftId, fills).success);
+                CrewContainmentStatus full = svc.GetStatus(craftId);
+                Assert.Equal(1000f, full.cargoUsedKg, 3);
+                Assert.False(full.canLoadCargo);
+                Assert.False(full.canBoard);
+                Assert.True(full.canUnload);
+                CrewContainmentResult fullReject = svc.TryAdd(craftId, FakeMassCargo("T4SmallPart", 1, 1f));
+                Assert.False(fullReject.success);
+                Assert.Equal(CrewContainmentCodes.CargoFull, fullReject.code);
+
+                // 安全卸出：TryRemove 不因满载/零座被阻断，返回真实对象。
+                CrewContainmentResult removeA = svc.TryRemove(craftId, cargoA);
+                Assert.True(removeA.success, removeA.message);
+                Assert.Same(cargoA, removeA.thing);
+                Assert.Equal(1000f, removeA.cargoCapacityKg, 3);
+                Assert.Equal(700f, removeA.cargoUsedKg, 3);
+                Assert.DoesNotContain(cargoA, svc.GetContents(craftId));
+
+                // 损毁一件货舱：容量按真实舱段重算（1000 → 600）；已用 700 超限，仍允许卸出、拒绝新增。
+                craft.FindInstalledPart("cargo-b")!.isDestroyed = true;
+                Assert.Equal(600f, svc.ResolveCargoCapacity(craft), 3);
+                Assert.Equal(600f, svc.EnsureHold(craftId).cargoCapacityKg, 3);
+                CrewContainmentStatus overloaded = svc.GetStatus(craftId);
+                Assert.Equal(600f, overloaded.cargoCapacityKg, 3);
+                Assert.Equal(700f, overloaded.cargoUsedKg, 3);
+                Assert.False(overloaded.canLoadCargo);
+                Assert.False(overloaded.canBoard);
+                Assert.True(overloaded.canUnload);
+                CrewContainmentResult overReject = svc.TryAdd(craftId, FakeMassCargo("T4Tiny", 1, 10f));
+                Assert.False(overReject.success);
+                Assert.Equal(CrewContainmentCodes.CargoFull, overReject.code);
+                CrewContainmentResult removeB = svc.TryRemove(craftId, cargoB);
+                Assert.True(removeB.success, removeB.message);
+                Assert.Equal(400f, removeB.cargoUsedKg, 3);
+                ThingWithComps refill = FakeMassCargo("T4Refill", 1, 200f);
+                CrewContainmentResult refillResult = svc.TryAdd(craftId, refill);
+                Assert.True(refillResult.success, refillResult.message); // 400 + 200 = 600 恰好满
+                CrewContainmentResult overAgain = svc.TryAdd(craftId, FakeMassCargo("T4Over", 1, 1f));
+                Assert.False(overAgain.success);
+                Assert.Equal(CrewContainmentCodes.CargoFull, overAgain.code);
+
+                // 取消件同样不计入容量；容量 0 且零座时回退旧语义仍拒绝新增，但可安全取出。
+                craft.FindInstalledPart("cargo-a")!.cancelled = true;
+                Assert.Equal(0f, svc.ResolveCargoCapacity(craft), 3);
+                CrewContainmentStatus zeroed = svc.GetStatus(craftId);
+                Assert.Equal(0f, zeroed.cargoCapacityKg, 3);
+                Assert.Equal(600f, zeroed.cargoUsedKg, 3);
+                Assert.False(zeroed.canLoadCargo);
+                Assert.True(zeroed.canUnload);
+                CrewContainmentResult zeroReject = svc.TryAdd(craftId, FakeMassCargo("T4Zero", 1, 1f));
+                Assert.False(zeroReject.success);
+                CrewContainmentResult removeRefill = svc.TryRemove(craftId, refillResult.thing!);
+                Assert.True(removeRefill.success, removeRefill.message);
+                Assert.Equal(400f, removeRefill.cargoUsedKg, 3);
+
+                // Unload 不被容量/零座阻断：无地图时明确报地图错误，而不是容量拒绝。
+                CrewContainmentResult noMap = svc.Unload(craftId, null, default);
+                Assert.False(noMap.success);
+                Assert.Equal(CrewContainmentCodes.WorldError, noMap.code);
+                Assert.Contains("目标地图", noMap.message);
+                Assert.Single(svc.GetContents(craftId));
+            }
+            finally
+            {
+                ModuleDeploymentRegistry.Clear();
+            }
+        }
+
+        [Fact]
+        public void MixedCraft_SeparatesCrewAndCargoLimits_AndResolvesAssemblyDesignWithoutDoubleCounting()
+        {
+            using var defs = new ShipPartDefsScope();
+            using var mass = new MassStatScope();
+            using var world = new FakeGame();
+            try
+            {
+                CraftDeploymentService dep = CraftDeploymentService.Require();
+                CraftCrewContainmentService svc = CraftCrewContainmentService.Require();
+                CraftRegistry registry = CraftRegistry.Require();
+
+                // 地面设计快照：crew 2×2=4 席；货舱 A 600×2 站=1200 + B 400×2 并联=800 ⇒ 2000 kg。
+                int designCraftId = CreatePayloadCraft(dep, 0f, 0f, "设计快照运输船");
+                CraftRecord designCraft = registry.Get(designCraftId)!;
+                designCraft.assemblyDesign = new RocketDesignSpec
+                {
+                    parts = new List<DesignPartSpec>
+                    {
+                        new DesignPartSpec { defName = "T4TestCrewCabin", category = "cabin", quantity = 2, parallelCount = 1 },
+                        new DesignPartSpec { defName = "T4TestCargoBayA", category = "cargo", quantity = 2, parallelCount = 1 },
+                        new DesignPartSpec { defName = "T4TestCargoBayB", category = "cargo", quantity = 1, parallelCount = 2 }
+                    }
+                };
+                Assert.Equal(4f, svc.ResolveCrewCapacity(designCraft), 3);
+                Assert.Equal(2000f, svc.ResolveCargoCapacity(designCraft), 3);
+                Assert.Equal(4f, CraftCrewContainmentService.ResolveDesignCrewCapacity(designCraft.assemblyDesign), 3);
+                Assert.Equal(2000f, CraftCrewContainmentService.ResolveDesignCargoCapacity(designCraft.assemblyDesign), 3);
+                CraftCrewHold designHold = svc.EnsureHold(designCraftId);
+                Assert.Equal(4, designHold.capacity);
+                Assert.Equal(2000f, designHold.cargoCapacityKg, 3);
+
+                // installedParts 非空时只认已装件：设计快照不叠加（不双计）。
+                designCraft.InstallPart(new PartPlacement { instanceId = "cabin-1", defName = "T4TestCrewCabin" });
+                designCraft.InstallPart(new PartPlacement { instanceId = "cargo-1", defName = "T4TestCargoBayA" });
+                Assert.Equal(2f, svc.ResolveCrewCapacity(designCraft), 3);
+                Assert.Equal(600f, svc.ResolveCargoCapacity(designCraft), 3);
+                designHold = svc.EnsureHold(designCraftId);
+                Assert.Equal(2, designHold.capacity);
+                Assert.Equal(600f, designHold.cargoCapacityKg, 3);
+
+                // 混合船：人员只看座位（2 席），货物只看 kg 货舱（600 kg）；互不挤占。
+                Pawn p1 = FakePawn("T4MixedP1");
+                Pawn p2 = FakePawn("T4MixedP2");
+                Pawn p3 = FakePawn("T4MixedP3");
+                Assert.True(svc.Board(designCraftId, p1).success);
+                Assert.True(svc.Board(designCraftId, p2).success);
+                CrewContainmentResult overCrew = svc.Board(designCraftId, p3);
+                Assert.False(overCrew.success);
+                Assert.Equal(CrewContainmentCodes.Full, overCrew.code);
+                ThingWithComps cargo = FakeMassCargo("T4MixedCargo", 1, 250f);
+                CrewContainmentResult cargoOk = svc.TryAdd(designCraftId, cargo);
+                Assert.True(cargoOk.success, cargoOk.message);
+                Assert.Equal(250f, cargoOk.cargoUsedKg, 3);
+                CrewContainmentStatus loaded = svc.GetStatus(designCraftId);
+                Assert.Equal(2, loaded.occupantPawns);
+                Assert.Equal(250f, loaded.cargoUsedKg, 3);
+                Assert.False(loaded.canBoardCrew);
+                Assert.True(loaded.canLoadCargo);
+                Assert.True(loaded.canBoard); // 座位满但货舱仍可装
+                CrewContainmentResult cargoOver = svc.TryAdd(designCraftId, FakeMassCargo("T4MixedCargo2", 1, 400f));
+                Assert.False(cargoOver.success);
+                Assert.Equal(CrewContainmentCodes.CargoFull, cargoOver.code);
+                Assert.Equal(2, svc.GetStatus(designCraftId).occupantPawns);
+
+                // 座位损坏：容量按真实舱段重算（2 → 0），超编仍可卸出，但拒绝新增（不沿用旧容量）。
+                designCraft.FindInstalledPart("cabin-1")!.isDestroyed = true;
+                Assert.Equal(0f, svc.ResolveCrewCapacity(designCraft), 3);
+                CrewContainmentStatus damaged = svc.GetStatus(designCraftId);
+                Assert.Equal(0, damaged.capacity);
+                Assert.Equal(2, damaged.occupantPawns);
+                Assert.True(damaged.canUnload);
+                Assert.False(damaged.canBoardCrew);
+                CrewContainmentResult afterDamage = svc.Board(designCraftId, FakePawn("T4MixedP4"));
+                Assert.False(afterDamage.success);
+                Assert.Equal(CrewContainmentCodes.NoCrewCapacity, afterDamage.code);
+                CrewContainmentResult removeP1 = svc.TryRemove(designCraftId, p1);
+                Assert.True(removeP1.success, removeP1.message);
+                Assert.Equal(1, svc.GetStatus(designCraftId).occupantPawns);
+            }
+            finally
+            {
+                ModuleDeploymentRegistry.Clear();
+            }
+        }
+
+
+        [Fact]
+        public void ZeroSeatCargoHold_ScribeRoundTrip_PreservesCargoCapacityAndContents()
+        {
+            SafeStop();
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"pfl_cargo_hold_{Guid.NewGuid():N}.xml");
+            using var defs = new ShipPartDefsScope();
+            using var mass = new MassStatScope();
+            ThingDef[] previousThingDefs = DefDatabase<ThingDef>.AllDefsListForReading.ToArray();
+            using var world = new FakeGame();
+            try
+            {
+                CraftDeploymentService dep = CraftDeploymentService.Require();
+                int craftId = CreatePayloadCraft(dep, 0f, 0f, "零座货舱存档");
+                CraftRegistry.Require().Get(craftId)!.InstallPart(new PartPlacement { instanceId = "cargo-a", defName = "T4TestCargoBayA" });
+                CraftCrewContainmentService crew = CraftCrewContainmentService.Require();
+                CraftCrewHold hold = crew.EnsureHold(craftId);
+                Assert.Equal(0, hold.capacity);
+                Assert.Equal(600f, hold.cargoCapacityKg, 3);
+                ThingWithComps cargo = FakeMassCargo("T4ScribeCargo", 2, 100f);
+                DefDatabase<ThingDef>.Add(cargo.def);
+                CrewContainmentResult add = crew.TryAdd(craftId, cargo);
+                Assert.True(add.success, add.message);
+                Assert.Equal(200f, add.cargoUsedKg, 3);
+
+                Scribe.saver.InitSaving(path, "craftCrewCargo");
+                crew.ExposeData();
+                Scribe.saver.FinalizeSaving();
+
+                var crewDst = new CraftCrewContainmentService(world.Game);
+                Scribe.loader.InitLoading(path);
+                crewDst.ExposeData();
+                Scribe.ExitNode();
+                Scribe.mode = LoadSaveMode.Inactive;
+                CraftCrewHold loaded = crewDst.FindHold(craftId)!;
+                Assert.NotNull(loaded);
+                Assert.Equal(0, loaded.capacity); // 零席位不因读档虚构
+                Assert.Equal(600f, loaded.cargoCapacityKg, 3); // 货舱 kg 容量持久化
+                Assert.Equal(1, loaded.contents.Count);
+                Assert.Equal("T4ScribeCargo", loaded.contents[0].def.defName);
+                Assert.Equal(2, loaded.contents[0].stackCount);
+                Assert.Equal(200f, loaded.contents[0].def.BaseMass * 2f, 3);
+            }
+            finally
+            {
+                SafeStop();
+                if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+                DefDatabase<ThingDef>.Clear();
+                DefDatabase<ThingDef>.Add(previousThingDefs);
+                ModuleDeploymentRegistry.Clear();
+            }
+        }
+
+
+        [Fact]
         public void Fueling_DefaultFull_Targets_Rules_ActualFuel_RecommendationReadOnly_AndPerformanceBridge()
         {
             using var world = new FakeGame();
@@ -361,8 +709,10 @@ namespace PioneerFramework.Tests
             using var world = new FakeGame();
             try
             {
+                using var defs = new ShipPartDefsScope();
                 CraftDeploymentService dep = CraftDeploymentService.Require();
                 int craftId = CreatePayloadCraft(dep, 2f, 500f, "存档往返载荷");
+                CraftRegistry.Require().Get(craftId)!.InstallPart(new PartPlacement { instanceId = "cargo-1", defName = "T4TestCargoBayA" });
                 CraftFuelingService fuel = CraftFuelingService.Require();
                 Assert.True(fuel.SetPayloadTarget(craftId, 200f).success);
                 FuelingResult fill = fuel.FillToTargets(craftId, FuelingCore.AllStages, "payload");
@@ -374,6 +724,7 @@ namespace PioneerFramework.Tests
                 CrewContainmentResult bind = crew.BindMission(craftId, "mission-roundtrip");
                 Assert.True(bind.success, bind.message);
                 CrewCrewHoldSetup(crew, craftId);
+                Assert.Equal(600f, crew.FindHold(craftId)!.cargoCapacityKg, 3);
 
                 Scribe.saver.InitSaving(crewPath, "craftCrew");
                 crew.ExposeData();
@@ -391,6 +742,7 @@ namespace PioneerFramework.Tests
                 Assert.NotNull(loadedHold);
                 Assert.Equal(3, loadedHold.capacity);
                 Assert.True(loadedHold.explicitCapacity);
+                Assert.Equal(600f, loadedHold.cargoCapacityKg, 3);
                 Assert.Equal("mission-roundtrip", loadedHold.boundMissionId);
                 Assert.Equal(0, loadedHold.contents.Count);
 

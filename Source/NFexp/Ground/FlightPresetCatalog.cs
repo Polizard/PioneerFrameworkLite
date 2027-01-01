@@ -32,6 +32,22 @@ public sealed record FlightPreset(string Id, string LabelKey, Func<RocketDesignS
 
     public static IReadOnlyList<FlightPreset> Entries => entries;
 
+    // T4 运输船预设（小型载人/客货混合/无人货运/返回货运）：独立于科学任务 Entries，避免科学路径回归。
+    static readonly List<FlightPreset> transportEntries = new()
+    {
+        new(TransportPreset.SmallCrewedDesignId, TransportPreset.LabelKeySmallCrewed, TransportPreset.BuildSmallCrewed, TransportPreset.MatchesSmallCrewed,
+            () => HasTransportParts(TransportPreset.PartServiceModule, TransportPreset.PartCrewCabin, TransportPreset.PartDockingModule, TransportPreset.PartReturnModule)),
+        new(TransportPreset.MixedCargoDesignId, TransportPreset.LabelKeyMixedCargo, TransportPreset.BuildMixedCargo, TransportPreset.MatchesMixedCargo,
+            () => HasTransportParts(TransportPreset.PartServiceModule, TransportPreset.PartCrewCabin, TransportPreset.PartCargoBay, TransportPreset.PartDockingModule, TransportPreset.PartReturnModule)),
+        new(TransportPreset.UncrewedCargoDesignId, TransportPreset.LabelKeyUncrewedCargo, TransportPreset.BuildUncrewedCargo, TransportPreset.MatchesUncrewedCargo,
+            () => HasTransportParts(TransportPreset.PartServiceModule, TransportPreset.PartCargoBay, TransportPreset.PartDockingModule)),
+        new(TransportPreset.ReturnCargoDesignId, TransportPreset.LabelKeyReturnCargo, TransportPreset.BuildReturnCargo, TransportPreset.MatchesReturnCargo,
+            () => HasTransportParts(TransportPreset.PartServiceModule, TransportPreset.PartCargoBay, TransportPreset.PartDockingModule, TransportPreset.PartReturnModule))
+    };
+
+    /// <summary>T4 运输船预设（与科学任务 Entries 分表；旧科学路径不读此列表）。</summary>
+    public static IReadOnlyList<FlightPreset> TransportEntries => transportEntries;
+
     public static bool Register(FlightPreset preset)
     {
         if (string.IsNullOrWhiteSpace(preset.Id) || string.IsNullOrWhiteSpace(preset.LabelKey) ||
@@ -41,5 +57,11 @@ public sealed record FlightPreset(string Id, string LabelKey, Func<RocketDesignS
     }
 
     public static FlightPreset? Find(RocketDesignSpec design) => entries.FirstOrDefault(p => p.Matches(design));
+    public static FlightPreset? FindTransport(RocketDesignSpec design) => transportEntries.FirstOrDefault(p => p.Matches(design));
+    private static bool HasTransportParts(params string[] defNames)
+    {
+        for (int i = 0; i < defNames.Length; i++) if (!HasPart(defNames[i])) return false;
+        return true;
+    }
     public static bool HasDock(RocketDesignSpec design) => design.parts?.Any(p => p?.defName == FirstFlightPreset.PartDockingModule) == true;
 }

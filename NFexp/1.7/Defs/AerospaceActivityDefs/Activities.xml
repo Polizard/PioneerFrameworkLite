@@ -138,4 +138,19 @@
     <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
     <order>9</order>
   </AerospaceActivityDef>
+
+  <!-- T9 轨道科研 A：站上基础实验设备完成一次普通工作；不要求科学实验载荷、不生成专项记录；
+       以稳定工作实例 ID 提交，重放由 ActivityLedgerCore 去重，下一次真实工作再次结算（baseData × 0.65^(n−1)）。 -->
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_OrbitalExperiment</defName>
+    <label>在轨科学实验</label>
+    <description>在已部署站体上通电的轨道实验设备完成一次普通研究工作。首次 +40 数据，不生成专项记录；在地面、断电或设备所属航天器不在轨时不计入。</description>
+    <eventId>OrbitalExperiment</eventId>
+    <missionKind>OrbitalExperiment</missionKind>
+    <baseData>40</baseData>
+    <grantsRecord>false</grantsRecord>
+    <opensResearch>DMSNF_ASP_OrbitalLogisticsHabitation</opensResearch>
+    <facilityDefName>DMSNF_OrbitalExperiment</facilityDefName>
+    <order>10</order>
+  </AerospaceActivityDef>
 </Defs>

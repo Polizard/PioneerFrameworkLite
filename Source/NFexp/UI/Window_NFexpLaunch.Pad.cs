@@ -105,6 +105,11 @@ public sealed partial class Window_NFexpLaunch
             return;
         }
         if (order!=null) page.order=order.orderId;
+        if (order!=null && order.intent==GroundOrderIntent.BuildCraft)
+        {
+            DrawBuildOrderPad(service,pad,a,order);
+            return;
+        }
         var console=pad.IsSimple ? null : LaunchCoordinator.FindConsoleForPad(pad);
         var recent=AerospaceGroundService.LastFlight(service.Orders,map.uniqueID,pad.parent.thingIDNumber);
         void History()
@@ -311,6 +316,8 @@ public sealed partial class Window_NFexpLaunch
         "sounding-design" => "SoundingOnly",
         "no-tanks" or "no-fuel" => "NoTanks",
         "no-craft" or "craft-state" or "no-rocket" or "not-complete" => "NeedCraft",
+        "transport-not-mounted" => "TransportNotMounted",
+        "transport-in-flight" => "Changed",
         _ => "Review"
         });
     }

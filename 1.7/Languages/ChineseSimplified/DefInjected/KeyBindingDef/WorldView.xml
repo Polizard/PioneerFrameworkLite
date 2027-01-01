@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PFW_Follow.label>切换编队跟随</PFW_Follow.label>
+  <PFW_Plan.label>打开机动规划</PFW_Plan.label>
+  <PFW_Queue.label>打开机动队列</PFW_Queue.label>
+  <PFW_Rendezvous.label>打开交会选目标</PFW_Rendezvous.label>
+</LanguageData>

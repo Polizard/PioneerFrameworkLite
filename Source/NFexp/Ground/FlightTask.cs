@@ -18,6 +18,9 @@ public sealed record FlightTask(string Mission, string Event, string GoalKey, st
         AerospaceConstants.EventReentrySuccess, "RoundTripGoal", PayloadCatalog.ScienceDefName);
     public static readonly FlightTask Shuttle = new(FirstFlightPreset.MissionShuttle,
         AerospaceConstants.EventShuttleFlight, "RoundTripGoal", null);
+    /// <summary>运送已完工的独立航天器（首站核心舱）：不占科学载荷槽，不要求科学件。</summary>
+    public static readonly FlightTask TransportCore = new(StationPreset.MissionTransportCore,
+        "CoreTransport", "TransportGoal", null);
 
     public static FlightTask? For(string mission) => mission switch
     {
@@ -25,6 +28,7 @@ public sealed record FlightTask(string Mission, string Event, string GoalKey, st
         FirstFlightPreset.MissionSounding => Sounding,
         FirstFlightPreset.MissionReentry => Reentry,
         FirstFlightPreset.MissionShuttle => Shuttle,
+        StationPreset.MissionTransportCore => TransportCore,
         _ => null
     };
 
@@ -46,7 +50,8 @@ public sealed record FlightTask(string Mission, string Event, string GoalKey, st
 
     // 优先保留必需件的位置，多余的空位才可用于选装。
     public bool Accepts(string name, int free, bool requirementMet) =>
-        free > 0 && (RequiredPayload == null || requirementMet || free > 1 || name == RequiredPayload);
+        Mission != StationPreset.MissionTransportCore && free > 0 &&
+        (RequiredPayload == null || requirementMet || free > 1 || name == RequiredPayload);
 
     public bool Accepts(CompPayloadManifest manifest, string name) =>
         CanServe(manifest) && Accepts(name, manifest.Props.maxItems - manifest.Count,

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_StationCore.label>首站核心舱段</DMSNF_StationCore.label>
+  <DMSNF_StationCore.description>首站核心舱的集成外部件：自带推进、控制核心与 20000 kg 化学推进剂储罐，干重 12 t。两侧各有一个通用对接口（port-a / port-b）；可机动、自主运行、远程控制、通信与加注。居住、停靠与主图能力由部署后的站体和实际设备提供。</DMSNF_StationCore.description>
+</LanguageData>

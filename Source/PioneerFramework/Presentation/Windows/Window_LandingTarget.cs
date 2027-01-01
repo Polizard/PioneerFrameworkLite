@@ -46,7 +46,7 @@ namespace PioneerFramework
         }
         public override void DoWindowContents(Rect inRect)
         {
-            if (!PhysicsApi.TryGetSpacecraft(groupId, out var craft) || !craft.IsActive) { Close(); return; }
+            if (!WorldGroupAccess.CanCommand(groupId) || !PhysicsApi.TryGetSpacecraft(groupId, out var craft) || !craft.IsActive) { Close(); return; }
             var mgr = Current.Game.GetComponent<CelestialBodyManager>();
             var selected = Find.WorldSelector.SelectedTile;
             if (selected != observedTile)
@@ -110,6 +110,7 @@ namespace PioneerFramework
             {
                 preparing = false;
                 if (!session.Accepts(token) || !startDescent) return;
+                if (!WorldGroupAccess.CanCommand(groupId)) { WorldGroupAccess.Reject(); return; }
                 if (PhysicsCommands.LandAtTile(groupId, bodyId, tile, out string? reason)) Close();
                 else error = reason ?? "";
             }, report => { preparing = false; if (session.Accepts(token)) error = report; });

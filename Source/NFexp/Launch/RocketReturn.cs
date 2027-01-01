@@ -32,7 +32,27 @@ public static class RocketReturn
         planner = default;
         budget = 0;
         if (source == null || manager == null || group.CelestialBodyId != flight.targetBodyId ||
-            Home(flight, manager) is not { } map || manager.GetBodyById(flight.targetBodyId) is not { } body) return false;
+            Home(flight, manager) is not { } map) return false;
+        // 试验任务沿用原阻力面积口径（探空 10 m²，其余 40 m²）。
+        return PlanFor(space, group, flight.targetBodyId, flight.homeTileId,
+            flight.missionKind == FirstFlightPreset.MissionSounding ? 10.0 : 40.0,
+            manager, source, tick, out planner, out budget);
+    }
+
+    /// <summary>
+    /// T9 通用返场预报：真实来船（craftId）不依赖 LaunchRecord，只按目标天体/目标地块/实际质量与推进源预报。
+    /// 只读计算；运动、耗料、碰撞仍由 PFL 执行。目标地块按天体图层解析，不要求目标地图当时已加载。
+    /// </summary>
+    public static bool PlanFor(SpaceGameComp space, SpaceEntityGroup group, int targetBodyId, int homeTileId, double area,
+        CelestialBodyManager? manager, IPropulsionSource? source, double tick, out ReturnPlanner planner, out double budget)
+    {
+        planner = default;
+        budget = 0;
+        if (source == null || manager == null || group.CelestialBodyId != targetBodyId || homeTileId < 0) return false;
+        if (manager.GetBodyById(targetBodyId) is not { } body) return false;
+        PlanetLayer? layer = GetSurfaceState.GetLayerForBody(manager, targetBodyId);
+        if (layer == null || homeTileId >= layer.TilesCount) return false;
+        var tile = new PlanetTile(homeTileId, layer);
         double dry = 0, flow = 0, thrust = 0;
         foreach (int id in group.GetEntityIds()) dry += space.GetEntityById(id)?.TotalMass ?? 0;
         for (int i = 0; i < source.Networks.Count; i++)
@@ -44,13 +64,13 @@ public static class RocketReturn
         if (!(flow > 0 && thrust > 0 && dry > 0 && mass > dry)) return false;
         double exhaust = thrust / flow;
         budget = exhaust * Math.Log(mass / dry);
-        var home = GetSurfaceState.TileToEci(map.Tile, manager, flight.targetBodyId, tick);
-        var x = GetSurfaceState.CoRotationVelocity(manager, flight.targetBodyId, DVector3.right, tick);
-        var y = GetSurfaceState.CoRotationVelocity(manager, flight.targetBodyId, DVector3.up, tick);
+        var home = GetSurfaceState.TileToEci(tile, manager, targetBodyId, tick);
+        var x = GetSurfaceState.CoRotationVelocity(manager, targetBodyId, DVector3.right, tick);
+        var y = GetSurfaceState.CoRotationVelocity(manager, targetBodyId, DVector3.up, tick);
         var spin = new DVector3(y.z, -x.z, x.y);
-        // 试验箭箱体横向翻滚时的平均有效阻力面积，仅用于预报。实际受力由 PFL 按实时姿态计算。
-        planner = new ReturnPlanner(body.radius, space.GetBodyGM(flight.targetBodyId), body.Atmosphere,
-            spin, home, flight.missionKind == FirstFlightPreset.MissionSounding ? 10.0 : 40.0, mass, exhaust);
+        // 面积仅用于预报（试验箭按箱体横向翻滚的平均有效阻力面积；真实来船用实际/约定面积）。实际受力由 PFL 按实时姿态计算。
+        planner = new ReturnPlanner(body.radius, space.GetBodyGM(targetBodyId), body.Atmosphere,
+            spin, home, area, mass, exhaust);
         return true;
     }
 
@@ -73,9 +93,15 @@ public static class RocketReturn
     public static bool WithinHomeExtent(LaunchRecord flight, SpaceEntityGroup group, CelestialBodyManager manager, Map map)
     {
         if (flight.homeExtentSquared <= 0) flight.homeExtentSquared = TileExtentSquared(map.Tile);
-        var home = GetSurfaceState.TileToEci(map.Tile, manager, group.CelestialBodyId, TimeScaleManager.GetPhysicsTickSafe());
-        return flight.homeExtentSquared > 0 &&
-            (group.positionBody.normalized - home.normalized).sqrMagnitude <= flight.homeExtentSquared;
+        return WithinHomeExtent(group, manager, map, group.CelestialBodyId, flight.homeExtentSquared);
+    }
+
+    /// <summary>真实来船/试验段共用：按目标图与给定地块范围判断是否在目标殖民地范围内。</summary>
+    public static bool WithinHomeExtent(SpaceEntityGroup group, CelestialBodyManager manager, Map map, int targetBodyId, double homeExtentSquared)
+    {
+        double extent = homeExtentSquared > 0 ? homeExtentSquared : TileExtentSquared(map.Tile);
+        var home = GetSurfaceState.TileToEci(map.Tile, manager, targetBodyId, TimeScaleManager.GetPhysicsTickSafe());
+        return extent > 0 && (group.positionBody.normalized - home.normalized).sqrMagnitude <= extent;
     }
 
     public static int Subpoint(LaunchRecord flight, SpaceEntityGroup group, bool approach = false)
@@ -83,14 +109,25 @@ public static class RocketReturn
         var manager = Current.Game?.GetComponent<CelestialBodyManager>();
         if (group.GroupId != flight.groupId || group.CelestialBodyId != flight.targetBodyId ||
             manager == null || Home(flight, manager) is not { } map) return -1;
-        bool near = WithinHomeExtent(flight, group, manager, map);
+        if (flight.homeExtentSquared <= 0) flight.homeExtentSquared = TileExtentSquared(map.Tile);
+        return Subpoint(flight.groupId, flight.targetBodyId, flight.homeTileId, flight.homeExtentSquared, map, group, approach);
+    }
+
+    /// <summary>真实来船落点判定：按返回状态的目标地块与目标图（已加载）解析星下点地块；不写 PFL 物理状态。</summary>
+    public static int Subpoint(int groupId, int targetBodyId, int homeTileId, double homeExtentSquared, Map homeMap,
+        SpaceEntityGroup group, bool approach = false)
+    {
+        var manager = Current.Game?.GetComponent<CelestialBodyManager>();
+        if (group.GroupId != groupId || group.CelestialBodyId != targetBodyId || manager == null || homeMap == null) return -1;
+        if (GetSurfaceState.GetLayerForBody(manager, targetBodyId) != homeMap.Tile.Layer || (int)homeMap.Tile != homeTileId) return -1;
+        bool near = WithinHomeExtent(group, manager, homeMap, targetBodyId, homeExtentSquared);
         if (!near && approach) return -1;
-        int tile = GetSurfaceState.EciToTile(group.positionBody, manager, group.CelestialBodyId,
+        int tile = GetSurfaceState.EciToTile(group.positionBody, manager, targetBodyId,
             TimeScaleManager.GetPhysicsTickSafe());
-        if (tile < 0 || tile == flight.homeTileId) return near ? tile : -1;
+        if (tile < 0 || tile == homeTileId) return near ? tile : -1;
         if (approach) return -1;
-        var remote = new PlanetTile(tile, map.Tile.Layer);
-        var center = GetSurfaceState.TileToEci(remote, manager, group.CelestialBodyId, TimeScaleManager.GetPhysicsTickSafe());
+        var remote = new PlanetTile(tile, homeMap.Tile.Layer);
+        var center = GetSurfaceState.TileToEci(remote, manager, targetBodyId, TimeScaleManager.GetPhysicsTickSafe());
         return (group.positionBody.normalized - center.normalized).sqrMagnitude <= TileExtentSquared(remote) ? tile : -1;
     }
 
@@ -105,6 +142,25 @@ public static class RocketReturn
         // 异地安全着陆时也要清除上一拍的末段反推，保留真实落点的编队。
         group.pendingImpulse = DVector3.zero;
         flight.safeReturn = false;
+        return false;
+    }
+
+    /// <summary>
+    /// 真实来船接地判定（与试验段同口径）：只在本次返航的编队真正 landed 时确认落点；
+    /// 落点非目标殖民地时清掉残余反推、保留真实编队（不判定为已带回）。
+    /// </summary>
+    public static bool CheckContact(TransportReturnState state, SpaceEntityGroup group, Map homeMap)
+    {
+        if (state == null || homeMap == null || !group.landed || state.missedHome || group.GroupId != state.groupId) return false;
+        // 已确认落点后再次进入（例如交接受阻重试）：与试验段同口径直接返回已确认，不再重复判为未命中。
+        if (state.contactConfirmed) return true;
+        state.contactTileId = Subpoint(state.groupId, state.bodyId, state.homeTileId, state.homeExtentSquared, homeMap, group);
+        state.missedHome = state.contactTileId < 0 || state.contactTileId != state.homeTileId || (int)homeMap.Tile != state.homeTileId;
+        Log.Message($"[NFexp·返航] 航天器 #{state.craftId} 目标地块={state.homeTileId} 实际地块={state.contactTileId}。");
+        if (!state.missedHome) { state.contactConfirmed = true; return true; }
+        // 异地安全着陆时也要清除上一拍的末段反推，保留真实落点的编队。
+        group.pendingImpulse = DVector3.zero;
+        state.safeReturn = false;
         return false;
     }
 
@@ -180,6 +236,15 @@ public static class RocketReturn
             flight.homeTileId < 0 || flight.contactTileId != flight.homeTileId) return;
         group.pendingImpulse = DVector3.zero;
         flight.safeReturn = true;
+    }
+
+    /// <summary>真实来船首次安全接地：由地面吸收残余冲量，避免再次离地（复用试验段的着陆证据口径）。</summary>
+    public static void AcceptTouchdown(TransportReturnState state, SpaceEntityGroup group)
+    {
+        if (state == null || !group.landed || state.safeReturn || state.missedHome ||
+            state.homeTileId < 0 || state.contactTileId != state.homeTileId) return;
+        group.pendingImpulse = DVector3.zero;
+        state.safeReturn = true;
     }
 
     public static void TouchDown(CompLaunchPad pad, LaunchRecord flight)

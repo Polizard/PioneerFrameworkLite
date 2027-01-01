@@ -140,11 +140,14 @@ public class PlayerControlTests
             .SelectMany(path=>XDocument.Load(path).Root!.Elements()).ToList();
         var facilities=defs.Where(e=>e.Name=="ThingDef" && e.Element("designationCategory")!=null
             && ((string?)e.Element("defName"))?.StartsWith("DMSNF_")==true).ToArray();
-        Assert.Equal(7,facilities.Length);
+        // T3 新增首站反应堆电源/居住支持设备；T5 把通用对接口建筑设为可建正式设施（uiOrder 312）；
+        // T9 新增站上轨道科学实验舱（uiOrder 313），同用 DMSNF_Spaceflight 分类。
+        // 数量随正式设施增加：11 座（不是放宽断言，是新增正式设施后的精确数量）。
+        Assert.Equal(11,facilities.Length);
         var category=Assert.Single(facilities.Select(x=>(string?)x.Element("designationCategory")).Distinct());
         Assert.NotEqual("Misc",category);
         Assert.Contains(defs,e=>e.Name=="DesignationCategoryDef" && (string?)e.Element("defName")==category);
-        Assert.Equal(7,facilities.Select(x=>(int?)x.Element("uiOrder")).Distinct().Count());
+        Assert.Equal(11,facilities.Select(x=>(int?)x.Element("uiOrder")).Distinct().Count());
     }
 
     [Fact]

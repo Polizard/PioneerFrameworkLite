@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_OrbitalExperiment.label>轨道科学实验舱</DMSNF_OrbitalExperiment.label>
+  <DMSNF_OrbitalExperiment.description>空间站上的基础实验设备。需持续供电，并由研究人员在操作位完成一次普通研究工作；只有设备位于已部署站体图、且所属航天器真实在轨时才能开工与结算。完成一次登记一次在轨科学实验（不要求科学实验载荷，也不生成专项记录）。</DMSNF_OrbitalExperiment.description>
+</LanguageData>

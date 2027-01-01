@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using PioneerFramework.Celestial;
+using RimWorld;
 using RimWorld.Planet;
 using UnityEngine;
 using Verse;
@@ -23,6 +24,46 @@ internal sealed partial class WorldCelestialNavigation
     private readonly Dictionary<CelestialInstanceId, string> surfaceErrors = new();
     private readonly HashSet<CelestialInstanceId> surfaceAttempted = new();
 
+    internal string BackLabel => "PFW_BackTo".Translate(snapshot.Bodies[entryBody].Member.Label);
+
+    internal void Back()
+    {
+        if (system || localRoot != SubsystemOf(snapshot.Bodies[entryBody])) ShowEntryLocal();
+        else
+        {
+            OpenBody(snapshot.Bodies[entryBody], NativeReturnZoom);
+            ReturnToNative(entryLayer);
+        }
+    }
+
+    internal void CenterOnGroup(Vector3 point)
+    {
+        fixedAim = frame.ToPhysics((DVector3)point);
+        following = false;
+        returnLayer = null;
+        returnTile = null;
+    }
+
+    private void HandleCameraKeys(Event e)
+    {
+        if (e.type is not (EventType.Repaint or EventType.KeyDown) || !WorldViewKeys.HasFocus()) return;
+        if (e.type == EventType.KeyDown)
+        {
+            int zoom = KeyBindingDefOf.MapZoom_In.KeyDownEvent ? -1 : KeyBindingDefOf.MapZoom_Out.KeyDownEvent ? 1 : 0;
+            if (zoom == 0) return;
+            desiredDistance = Math.Clamp(desiredDistance * Math.Exp(zoom * .16), Target.Radius / .88, MaximumDistance);
+            returnLayer = null;
+            e.Use();
+            return;
+        }
+        int dx = (KeyBindingDefOf.MapDolly_Right.IsDown ? 1 : 0) - (KeyBindingDefOf.MapDolly_Left.IsDown ? 1 : 0);
+        int dy = (KeyBindingDefOf.MapDolly_Up.IsDown ? 1 : 0) - (KeyBindingDefOf.MapDolly_Down.IsDown ? 1 : 0);
+        if (dx == 0 && dy == 0) return;
+        returnLayer = null;
+        float speed = 54 * Mathf.Min(.05f, Time.unscaledDeltaTime);
+        desiredRotation *= Quaternion.Euler(dy * speed, -dx * speed, 0);
+    }
+
     internal void HandleInput(Event e)
     {
         if (e.rawType == EventType.MouseUp && e.button == dragButton && e.type == EventType.Used)
@@ -38,15 +79,11 @@ internal sealed partial class WorldCelestialNavigation
             return;
         }
 
-        if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape)
+        if (e.type == EventType.KeyDown && WorldViewKeys.HasFocus() && KeyBindingDefOf.Cancel.KeyDownEvent)
         {
             if (selectedRegion.Valid) ResetRegion();
-            else if (system || localRoot != SubsystemOf(snapshot.Bodies[entryBody])) ShowEntryLocal();
-            else
-            {
-                OpenBody(snapshot.Bodies[entryBody], NativeReturnZoom);
-                ReturnToNative(entryLayer);
-            }
+            else if (selection.HasValue) selection = null;
+            else Back();
             e.Use();
             return;
         }
@@ -78,7 +115,7 @@ internal sealed partial class WorldCelestialNavigation
             {
                 returnLayer = null;
                 Vector2 movement = e.mousePosition - lastDragPosition;
-                if (dragButton == 2 && e.shift)
+                if (e.shift)
                 {
                     fixedAim = Aim;
                     following = false;
@@ -175,11 +212,11 @@ internal sealed partial class WorldCelestialNavigation
         }
         options.Add(new("PF_WorldCelestial_ChooseBody".Translate(), OpenBodyList));
         options.Add(new("PF_WorldCelestial_FullSystem".Translate(), ShowSystem));
-        options.Add(new("PF_WorldCelestial_Back".Translate(), ShowEntryLocal));
+        options.Add(new(BackLabel, Back));
         Find.WindowStack.Add(new FloatMenu(options));
     }
 
-    private void OpenBodyList()
+    internal void OpenBodyList()
     {
         Find.WindowStack.Add(new FloatMenu(VisibleBodies().OrderBy(body => body.Member.Label, StringComparer.Ordinal)
             .Select(body => new FloatMenuOption(body.Member.Label, () => OpenBody(body, LocalFocusZoom))).ToList()));

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <NFexp_UI_Transfer>船站转运</NFexp_UI_Transfer>
+  <NFexp_UI_TransferPickDock>选择已对接的船</NFexp_UI_TransferPickDock>
+  <NFexp_UI_TransferNoDock>当前没有可转运的已对接船站关系。</NFexp_UI_TransferNoDock>
+  <NFexp_UI_ChangeDock>重选对接</NFexp_UI_ChangeDock>
+  <NFexp_UI_AutoUnload>到站自动卸载</NFexp_UI_AutoUnload>
+  <NFexp_UI_AutoUnloadOn>已开启</NFexp_UI_AutoUnloadOn>
+  <NFexp_UI_AutoUnloadOff>已关闭</NFexp_UI_AutoUnloadOff>
+  <NFexp_UI_AutoUnloadHint>开启后，该无图船下次与本站对接成功时自动执行一次船→站全部卸载；不会循环重试，失败后可在本页手动重试。</NFexp_UI_AutoUnloadHint>
+  <NFexp_UI_AutoUnloadLast>上次自动卸载</NFexp_UI_AutoUnloadLast>
+  <NFexp_UI_AutoUnloadOnce>每次对接只自动执行一次，可手动重试</NFexp_UI_AutoUnloadOnce>
+  <NFexp_UI_ReceiveCell>站内接收点</NFexp_UI_ReceiveCell>
+  <NFexp_UI_ReceiveCellHint>人员与货物会先复核该格附近是否密闭、有归属、可站立/可放置、温度适宜且未暴露真空</NFexp_UI_ReceiveCellHint>
+  <NFexp_UI_ReceiveCellBlocked>接收点不可用</NFexp_UI_ReceiveCellBlocked>
+  <NFexp_UI_ShipToStation>船 → 站</NFexp_UI_ShipToStation>
+  <NFexp_UI_StationToShip>站 → 船</NFexp_UI_StationToShip>
+  <NFexp_UI_TransferBlocked>当前不能转运</NFexp_UI_TransferBlocked>
+  <NFexp_UI_TargetRemaining>目标余量</NFexp_UI_TargetRemaining>
+  <NFexp_UI_Seats>座位</NFexp_UI_Seats>
+  <NFexp_UI_CargoHold>货舱</NFexp_UI_CargoHold>
+  <NFexp_UI_ShipContents>船内人员与物品（真实容器）</NFexp_UI_ShipContents>
+  <NFexp_UI_StationContents>站内人员与物品（真实地图）</NFexp_UI_StationContents>
+  <NFexp_UI_ShipEmpty>船内没有可卸下的人员或物品。</NFexp_UI_ShipEmpty>
+  <NFexp_UI_StationEmpty>站内没有可回装的人员或物品。</NFexp_UI_StationEmpty>
+  <NFexp_UI_Unselect>取消选择</NFexp_UI_Unselect>
+  <NFexp_UI_Selected>已选中</NFexp_UI_Selected>
+  <NFexp_UI_Count>数量</NFexp_UI_Count>
+  <NFexp_UI_TransferSelected>转移选中项</NFexp_UI_TransferSelected>
+  <NFexp_UI_Transfer>转移</NFexp_UI_Transfer>
+  <NFexp_UI_TransferAll>全部转移</NFexp_UI_TransferAll>
+  <NFexp_UI_UnloadAll>全部卸载（船 → 站）</NFexp_UI_UnloadAll>
+  <NFexp_UI_LoadAll>全部回装（站 → 船）</NFexp_UI_LoadAll>
+  <NFexp_UI_TransferBadCount>数量无效（必须是 1 到堆叠数之间的整数）。</NFexp_UI_TransferBadCount>
+  <NFexp_UI_TransferRelationChanged>对接关系已变化，请重选。</NFexp_UI_TransferRelationChanged>
+  <NFexp_UI_TransferEmpty>没有可转移的对象。</NFexp_UI_TransferEmpty>
+  <NFexp_UI_TransferAllConfirm>确认执行全部转移？未成功项会留在来源。</NFexp_UI_TransferAllConfirm>
+  <NFexp_UI_BlockedReason>阻塞原因</NFexp_UI_BlockedReason>
+</LanguageData>

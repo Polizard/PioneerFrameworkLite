@@ -119,7 +119,7 @@
   <ResearchProjectDef>
     <defName>DMSNF_ASP_OrbitalLogisticsHabitation</defName>
     <label>近地轨道人居基础设施</label>
-    <description>研究空间站的生命维持系统和航天服。</description>
+    <description>研究空间站的生命维持系统与航天服，并开放首站固定核心舱的制造许可。对接试验箭在完成通用卫星平台研究后即可使用并取得在轨对接记录；本节点不要求先建成空间站，也不以船坞工程为前置。</description>
     <baseCost>3000</baseCost>
     <techLevel>Industrial</techLevel>
     <tab>DMSNF_AerospaceProgramTab</tab>

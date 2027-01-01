@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PFW_Abort>紧急停止点火</PFW_Abort>
+  <PFW_AbortTip>立即停止当前点火。已消耗的工质无法退回，后续计划和引导保留。</PFW_AbortTip>
+  <PFW_Active>主动</PFW_Active>
+  <PFW_AddClose>加入并关闭</PFW_AddClose>
+  <PFW_AddContinue>加入并继续规划</PFW_AddContinue>
+  <PFW_Added>G{0} 已加入机动，队列共 {1} 段。</PFW_Added>
+  <PFW_All>所有工质网络</PFW_All>
+  <PFW_Approach>近距接近</PFW_Approach>
+  <PFW_ApproachQuestion>让 G{0} 接近 G{1}？当前距离 {2}。引导将立即启动，实际消耗随飞行状态变化。</PFW_ApproachQuestion>
+  <PFW_ApproachTip>选择同一天体附近 1,000 km 内的已识别编队，确认后开始接近。</PFW_ApproachTip>
+  <PFW_Approaching>正在接近 G{0}</PFW_Approaching>
+  <PFW_Archive>封存地图</PFW_Archive>
+  <PFW_ArchiveQuestion>确认封存 G{0} 的地图 {1}？再次进入前需要先取出。</PFW_ArchiveQuestion>
+  <PFW_Archiving>封存中 {0}</PFW_Archiving>
+  <PFW_BackTo>返回{0}</PFW_BackTo>
+  <PFW_Beam>波束半角 {0}° · 作用距离 {1} km</PFW_Beam>
+  <PFW_Burning>点火中 · 剩余 {0} m/s</PFW_Burning>
+  <PFW_CancelTail>从第 {1} 段开始移除 G{0} 的 {2} 段机动？</PFW_CancelTail>
+  <PFW_Center>中心天体 {0} · 距中心 {1} km</PFW_Center>
+  <PFW_ChooseTarget>选择绕同一天体运行的已识别编队</PFW_ChooseTarget>
+  <PFW_Circular>圆轨</PFW_Circular>
+  <PFW_CircularQuestion>让 G{0} 绕{1}原地圆化？确认后可能立即点火并消耗工质。消耗量尚未估算。</PFW_CircularQuestion>
+  <PFW_Circularize>原地圆化</PFW_Circularize>
+  <PFW_Clear>清空队列</PFW_Clear>
+  <PFW_ClearMenu>清空队列…</PFW_ClearMenu>
+  <PFW_ClearQuestion>清空 G{0} 的 {1} 段机动并取消预对准？此操作无法撤销。</PFW_ClearQuestion>
+  <PFW_Close>关闭</PFW_Close>
+  <PFW_Collapse>收起轨道与传感器详情</PFW_Collapse>
+  <PFW_Conflict>键位冲突</PFW_Conflict>
+  <PFW_CurrentBody>{0}（当前天体）</PFW_CurrentBody>
+  <PFW_Details>轨道与传感器详情</PFW_Details>
+  <PFW_DvTip>Δv 表示还能改变多少速度。当前编队的工质总容量为 {0} kg。</PFW_DvTip>
+  <PFW_Empty>暂无机动。可从编队面板打开机动规划或选择交会目标。</PFW_Empty>
+  <PFW_EndGuidance>当前对 G{0} 的引导也会停止。</PFW_EndGuidance>
+  <PFW_Enter>进入地图</PFW_Enter>
+  <PFW_ExitCircular>退出圆轨</PFW_ExitCircular>
+  <PFW_Extensions>空间站与扩展</PFW_Extensions>
+  <PFW_Focus>聚焦</PFW_Focus>
+  <PFW_FocusTip>双击编队或标签也能聚焦。聚焦一次会结束持续跟随。</PFW_FocusTip>
+  <PFW_Follow>跟随</PFW_Follow>
+  <PFW_FollowNotice>正在跟随 G{0}　·　停止跟随</PFW_FollowNotice>
+  <PFW_FollowTip>持续跟随此编队。查看其他编队不会切换镜头。</PFW_FollowTip>
+  <PFW_Free>自由飞行</PFW_Free>
+  <PFW_Fuel>剩余 Δv {0} / {1} m/s　工质 {2} kg</PFW_Fuel>
+  <PFW_Gestures>单击查看，双击聚焦。Shift＋左键固定编队标签。滚轮缩放，中键旋转。天体导航中右键打开菜单，Shift＋右键或中键拖动平移。按取消键逐层返回。可在按键设置中改绑，冲突时原有按键优先。</PFW_Gestures>
+  <PFW_GuideInfo>到达目标 {0} m 内，减速距离 {1} m。引导会在飞行中调整计划，工质消耗随轨道变化。</PFW_GuideInfo>
+  <PFW_GuideTitle>交会引导 · G{0}</PFW_GuideTitle>
+  <PFW_Guiding>交会目标 G{0}</PFW_Guiding>
+  <PFW_Help>操作说明与快捷键</PFW_Help>
+  <PFW_Idle>待命</PFW_Idle>
+  <PFW_Jam>受扰强度 {0}</PFW_Jam>
+  <PFW_Manage>管理地图</PFW_Manage>
+  <PFW_NativeOnly>请先返回地表视图再开启持续跟随。此处可使用聚焦。</PFW_NativeOnly>
+  <PFW_NetworkHelp>新机动默认使用所选工质网络。</PFW_NetworkHelp>
+  <PFW_NoApproach>同一天体下 1,000 km 内没有可接近的已识别编队。可尝试交会。</PFW_NoApproach>
+  <PFW_NoControl>控制核心失效 · 无法下令</PFW_NoControl>
+  <PFW_NoOrbit>当前轨道不可用，已保留输入。</PFW_NoOrbit>
+  <PFW_NoTarget>当前天体附近没有其他已识别编队。</PFW_NoTarget>
+  <PFW_Occupied>地图内仍有人员，无法封存。</PFW_Occupied>
+  <PFW_Operations>规划机动</PFW_Operations>
+  <PFW_Orbit>轨道操作</PFW_Orbit>
+  <PFW_Passive>被动</PFW_Passive>
+  <PFW_Pending>待执行 {0} 段机动</PFW_Pending>
+  <PFW_Phase>相位差 {0}° · 半长轴差 {1} km</PFW_Phase>
+  <PFW_Pin>固定标签</PFW_Pin>
+  <PFW_PinTip>Shift＋左键也可以固定或取消固定，保留当前选择。</PFW_PinTip>
+  <PFW_Plan>机动规划</PFW_Plan>
+  <PFW_PlannerTitle>机动规划 · G{0}</PFW_PlannerTitle>
+  <PFW_Progress>已施加 Δv {0} / {1} m/s · 消耗 {2} kg</PFW_Progress>
+  <PFW_Queue>机动队列 ({0})</PFW_Queue>
+  <PFW_ReadOnly>仅查看</PFW_ReadOnly>
+  <PFW_Relative>G{0} · 距离 {1} · 相对速度 {2}</PFW_Relative>
+  <PFW_Remove>移除机动</PFW_Remove>
+  <PFW_Rendezvous>交会</PFW_Rendezvous>
+  <PFW_ResetSystem>重置恒星系视角</PFW_ResetSystem>
+  <PFW_Resistance>抗压制 {0} · 抗欺骗 {1}</PFW_Resistance>
+  <PFW_Restore>取出地图</PFW_Restore>
+  <PFW_Restoring>取出中 {0}</PFW_Restoring>
+  <PFW_SelectValid>请先选择轨道状态可用的目标。</PFW_SelectValid>
+  <PFW_Sensor>{0} · 灵敏度 {1} km · 信号 {2}</PFW_Sensor>
+  <PFW_Sliders>手动调整</PFW_Sliders>
+  <PFW_StartApproach>开始接近</PFW_StartApproach>
+  <PFW_StartGuide>开始交会</PFW_StartGuide>
+  <PFW_StopApproach>停止接近</PFW_StopApproach>
+  <PFW_StopFollow>停止跟随</PFW_StopFollow>
+  <PFW_StopGuide>停止交会</PFW_StopGuide>
+  <PFW_TargetInfo>目标 G{0} · 距离 {1} km · 相对速度 {2} m/s · 相位差 {3}°</PFW_TargetInfo>
+  <PFW_Transfer>转移到指定圆轨</PFW_Transfer>
+  <PFW_Unavailable>编队状态或操作权限已变化，请重新选择。</PFW_Unavailable>
+  <PFW_Unknown>未识别目标</PFW_Unknown>
+  <PFW_Unpin>取消固定</PFW_Unpin>
+  <PFW_Unpredictable>G{0} · 暂时无法预测轨道</PFW_Unpredictable>
+  <PFW_Velocity>相对速度 {0} · {1}</PFW_Velocity>
+  <PFW_ViewOptions>视图选项</PFW_ViewOptions>
+  <PFW_Age>{0} 秒前</PFW_Age>
+  <PFW_Star>恒星</PFW_Star>
+  <PFW_Planet>行星</PFW_Planet>
+  <PFW_Moon>卫星</PFW_Moon>
+  <PFW_QueueTitle>机动队列 · G{0}</PFW_QueueTitle>
+  <PFW_Queued>已排入 {0} 段机动</PFW_Queued>
+  <PFW_Ready>等待执行</PFW_Ready>
+  <PFW_Cancelled>已取消</PFW_Cancelled>
+  <PFW_BurnNow>正在点火</PFW_BurnNow>
+  <PFW_BurnCost>已施加 Δv {0} / {1} m/s（{2}）</PFW_BurnCost>
+  <PFW_Spent>已用工质 {0} kg</PFW_Spent>
+  <PFW_NoRefund>已消耗的工质无法退回。</PFW_NoRefund>
+  <PFW_Network>工质网络</PFW_Network>
+  <PFW_NoEngine>没有可用的引擎或工质网络，无法执行机动。</PFW_NoEngine>
+  <PFW_Ignition>点火 T−{0} s</PFW_Ignition>
+  <PFW_Imminent>即将点火</PFW_Imminent>
+  <PFW_Due>已到期</PFW_Due>
+  <PFW_Intent>目标为{0}。执行时将按实际轨道重新计算 Δv 和方向。</PFW_Intent>
+  <PFW_RemoveFrom>从此处移除…</PFW_RemoveFrom>
+  <PFW_Components>径向 {0}　切向 {1}　法向 {2} m/s</PFW_Components>
+  <PFW_Reserve>备用 {0} {1} kg</PFW_Reserve>
+  <PFW_Quote>需工质 {0} kg · 点火 {1} 秒 · 最大 Δv {2} m/s</PFW_Quote>
+  <PFW_Short>{0} 不足，需 {1} kg，现有 {2} kg。</PFW_Short>
+  <PFW_ShortTotal>工质不足，需 {0} kg，最大 Δv {1} m/s。</PFW_ShortTotal>
+  <PFW_Delay>机动时间　{0} 秒后</PFW_Delay>
+  <PFW_Forecast>预测时长　{0} 秒</PFW_Forecast>
+  <PFW_Perturbed>预览模式 · 考虑摄动</PFW_Perturbed>
+  <PFW_Kepler>预览模式 · 开普勒</PFW_Kepler>
+  <PFW_Radial>径向 Δv (R)　{0} m/s</PFW_Radial>
+  <PFW_Tangential>切向 Δv (T)　{0} m/s</PFW_Tangential>
+  <PFW_Normal>法向 Δv (N)　{0} m/s</PFW_Normal>
+  <PFW_Before>当前　Pe {0} km　Ap {1} km　倾角 {2}°</PFW_Before>
+  <PFW_After>机动后　Pe {0} km　Ap {1} km　Δv {2} m/s</PFW_After>
+  <PFW_Refused>未加入队列。{0}</PFW_Refused>
+  <PFW_Zero>请先设置非零的速度变化量。</PFW_Zero>
+  <PFW_HohmannTarget>转移到目标编队</PFW_HohmannTarget>
+  <PFW_InvalidNumber>请检查参数，每个输入框都需要有效数字。</PFW_InvalidNumber>
+  <PFW_CalculateFirst>请先计算计划，核对后再加入队列。</PFW_CalculateFirst>
+  <PFW_QueuedPlan>已加入队列。{0}</PFW_QueuedPlan>
+  <PFW_WhenBurn>点火时刻</PFW_WhenBurn>
+  <PFW_Lead>提前（秒）</PFW_Lead>
+  <PFW_Calculate>计算计划</PFW_Calculate>
+  <PFW_Enqueue>加入机动队列</PFW_Enqueue>
+  <PFW_ReloadTargets>刷新列表</PFW_ReloadTargets>
+  <PFW_CalculatePair>计算两次点火</PFW_CalculatePair>
+  <PFW_HohmannGuide>霍曼转移 · 选择目标编队，计算两次点火</PFW_HohmannGuide>
+  <PFW_FailedPlan>无法计算计划，请检查参数。</PFW_FailedPlan>
+  <PFW_TransferTitle>转移到指定圆轨 · G{0}</PFW_TransferTitle>
+  <PFW_InvalidOrbit>请输入正的轨道半径和有效的轨道方向。</PFW_InvalidOrbit>
+  <PFW_ComputeTransfer>计算转移轨道</PFW_ComputeTransfer>
+  <PFW_TransferQuote>出发 Δv {0} m/s · 到达圆化 Δv {1} m/s · 合计 {2} m/s</PFW_TransferQuote>
+  <PFW_TransferDuration>转移耗时 {0} 秒 · 倾角变化 {1}°</PFW_TransferDuration>
+  <PFW_ConfirmTransfer>确认并加入队列</PFW_ConfirmTransfer>
+  <PFW_Radius>目标轨道半径 (km)</PFW_Radius>
+  <PFW_NormalX>轨道法向量 X</PFW_NormalX>
+  <PFW_NormalY>轨道法向量 Y</PFW_NormalY>
+  <PFW_NormalZ>轨道法向量 Z</PFW_NormalZ>
+  <PFW_Inclination>倾角 (°)</PFW_Inclination>
+  <PFW_Lan>升交点经度 LAN (°)</PFW_Lan>
+  <PFW_ToAngles>改用倾角和升交点经度</PFW_ToAngles>
+  <PFW_ToNormal>改用轨道法向量</PFW_ToNormal>
+</LanguageData>

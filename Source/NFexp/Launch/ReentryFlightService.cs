@@ -166,6 +166,21 @@ namespace NFexp.Launch
             return true;
         }
 
+        /// <summary>
+        /// T9 真实来船返航：PFL 碰撞事件只保留证据（速度/原因），真实损毁与交接仍在下一次 TickReturn 处理；
+        /// 只认本次返航编队与同一天体，已接地/已交接/已结束的不重复记录。
+        /// </summary>
+        public static bool TryRecordCrash(TransportReturnState? flight, GroupLandingEvent impact)
+        {
+            if (flight == null || flight.safeReturn || flight.handoffConfirmed || flight.crashSpeedMps >= 0 || flight.phase >= 4 ||
+                impact.outcome != GroupLandingOutcome.Crashed || impact.groupId < 0 || impact.bodyId < 0 ||
+                flight.groupId != impact.groupId || flight.bodyId != impact.bodyId ||
+                !double.IsFinite(impact.groundSpeedMps) || impact.groundSpeedMps < 0) return false;
+            flight.crashSpeedMps = impact.groundSpeedMps;
+            flight.note += $"; PFL crash G{impact.groupId}: {impact.reason}, groundSpeed={impact.groundSpeedMps:0.0} m/s";
+            return true;
+        }
+
         public override void GameComponentTick()
         {
             base.GameComponentTick();

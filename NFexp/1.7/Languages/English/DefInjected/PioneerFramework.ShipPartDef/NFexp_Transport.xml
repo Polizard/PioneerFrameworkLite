@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_TransportServiceModule.label>Transport service module</DMSNF_TransportServiceModule.label>
+  <DMSNF_TransportServiceModule.description>Integrated service module for transport ships: a chemical engine, a 40,000 kg chemical propellant tank and a control core, with autonomous, remote-control and communication capabilities. 3.8 t dry mass. It can manoeuvre, be remote-controlled, or fly autonomously under submodule programs.</DMSNF_TransportServiceModule.description>
+  <DMSNF_TransportCrewCabin.label>Transport crew cabin</DMSNF_TransportCrewCabin.label>
+  <DMSNF_TransportCrewCabin.description>Provides 2 crew seats for a transport ship (while mapless, real crew are held by transporter-style containment; no copied crew lists). 900 kg dry mass.</DMSNF_TransportCrewCabin.description>
+  <DMSNF_TransportCargoBay.label>Transport cargo bay</DMSNF_TransportCargoBay.label>
+  <DMSNF_TransportCargoBay.description>Provides 30,000 kg of cargo capacity (summed from real undamaged sections; damaged or cancelled sections do not count). 700 kg dry mass.</DMSNF_TransportCargoBay.description>
+  <DMSNF_TransportReturnModule.label>Return equipment module</DMSNF_TransportReturnModule.label>
+  <DMSNF_TransportReturnModule.description>Reentry heat protection and recovery equipment for transport ships, providing the Recovery capability. 1.2 t dry mass; the actual return flow is verified in T9.</DMSNF_TransportReturnModule.description>
+</LanguageData>

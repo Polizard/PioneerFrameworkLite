@@ -95,6 +95,9 @@ namespace PioneerFramework.Ships
             Scribe_Values.Look(ref cancelled, "cancelled", false);
             Scribe_Values.Look(ref stageId, "stageId", 0);
             Scribe_Values.Look(ref blockId, "blockId", -1);
+            Scribe_Values.Look(ref hp, "hp", 100f);
+            Scribe_Values.Look(ref condition, "condition", 1f);
+            Scribe_Values.Look(ref isDestroyed, "isDestroyed", false);
         }
 
         public PartPlacement Clone()
@@ -114,6 +117,7 @@ namespace PioneerFramework.Ships
                 cancelled = cancelled,
                 stageId = stageId,
                 blockId = blockId
+                , hp = hp, condition = condition, isDestroyed = isDestroyed
             };
         }
     }

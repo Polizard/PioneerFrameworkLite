@@ -156,6 +156,7 @@ namespace PioneerFramework.Ships
                 cancelled = p.cancelled,
                 stageId = p.stageId,
                 blockId = p.blockId
+                , hp = p.hp, condition = p.condition, isDestroyed = p.isDestroyed
             };
         }
 

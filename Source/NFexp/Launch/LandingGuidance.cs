@@ -70,5 +70,21 @@ namespace NFexp.Launch
             group.SetBurnCommand(impulse, impulse.magnitude / dt);
             return group.HasActiveBurn;
         }
+
+        /// <summary>
+        /// 真实全船可用加速度（推力/总质量）：按当前编队真实推进网络与真实质量汇总（含干重/余油），
+        /// 供真实来船返航的末段制导与着陆预算使用；不沿用试验段写死的设计加速度。
+        /// </summary>
+        public static double FullAcceleration(SpaceGameComp space, SpaceEntityGroup group, IPropulsionSource? source)
+        {
+            double thrust = 0;
+            if (source != null && source.TotalPropellantMass > 0.01)
+                for (int n = 0; n < source.Networks.Count; n++)
+                    thrust += source.Networks[n].Thrust;
+            double mass = source?.TotalPropellantMass ?? 0;
+            foreach (int id in group.GetEntityIds())
+                mass += space.GetEntityById(id)?.TotalMass ?? 0;
+            return mass > 0 ? thrust / mass : 0;
+        }
     }
 }

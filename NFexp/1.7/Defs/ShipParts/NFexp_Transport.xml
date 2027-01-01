@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- ════════════════════════════════════════════════════════════════════
+       T4 运输船部件（四套可编辑预设共用；见 Source/NFexp/Ground/TransportPreset.cs）：
+       · DMSNF_TransportServiceModule：集成服务舱（化学推进器 + 40000 kg 化学推进剂罐 + 控制核心 + 通信/自主/遥控），
+         ve 3000 m/s、ṁ 220 kg/s → 推力 660 kN；干重 3.8 t，报价 钢 420 + 工业部件 16；
+         tankInitialKg=0（地面按实际加注量走逐罐账本，不凭空满罐）。
+       · DMSNF_TransportCrewCabin：2 个乘员席位（无图阶段由运输舱式容纳持有真实乘员；不虚构座位）。
+       · DMSNF_TransportCargoBay：CargoComponentData capacityKg=30000（货舱 kg 容量由真实舱段汇总）。
+       · DMSNF_TransportReturnModule：返场/回收设备（capabilityTags=Recovery；再入热防护按 20mm 钢装甲）。
+       · 通用对接口复用既有 DMSNF_DockingModule（Defs/ShipParts/NFexp_Reentry.xml）。
+       · 四套预设的化学推力/总质量预算（满罐 40000 kg；含通用口 DMSNF_DockingModule 300 kg）：
+         小型载人 6200+40000 kg；客货混合 6900+40000 kg；无人货运 4800+40000 kg；返回货运 6000+40000 kg；
+         带载 TWR（g=8 m/s²）约 1.76~1.84，具备入轨后机动/交会余量；具体平衡可在 XML 调整。
+       · 报价/质量同量级参照：DMSNF_ReentryVehicle（5.8 t，700 钢 + 20 部件，100 t 罐，1.2 MN）、
+         PF_ShipPart_Cargo_Debug（300 kg，70 钢 + 1 部件，20000 kg 货舱）、DMSNF_DockingModule（300 kg，80 钢 + 4 部件）。
+       ════════════════════════════════════════════════════════════════════ -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>DMSNF_TransportServiceModule</defName>
+    <label>运输服务舱</label>
+    <description>运输船的集成服务舱：化学推进器、40000 kg 化学推进剂储罐与控制核心，并提供自主运行、远程控制与通信能力。干重 3.8 t。可机动、可被遥控，也可按子模组程序自主飞行。</description>
+    <category>thruster</category>
+    <assemblyCost>
+      <Steel>420</Steel>
+      <ComponentIndustrial>16</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>3800</massKg>
+    <boundsX>4</boundsX>
+    <boundsY>20</boundsY>
+    <boundsZ>4</boundsZ>
+    <stackLengthMeters>20</stackLengthMeters>
+    <shape>Cylinder</shape>
+    <armorMaterial>PF_Armor_Steel</armorMaterial>
+    <armorThicknessMm>10</armorThicknessMm>
+    <exhaustVelocity>3000</exhaustVelocity>
+    <massFlowRate>220</massFlowRate>
+    <propellantDefName>PF_Propellant_Chemical</propellantDefName>
+    <tankCapacityKg>40000</tankCapacityKg>
+    <tankInitialKg>0</tankInitialKg>
+    <capabilityTags>
+      <li>Mobility</li>
+      <li>Autonomous</li>
+      <li>RemoteControl</li>
+      <li>Communication</li>
+    </capabilityTags>
+    <presets>
+      <li>
+        <typeId>PropellantTankComponentData</typeId>
+        <parameters>
+          <li><key>capacityKg</key><value>40000</value></li>
+          <li><key>massKg</key><value>0</value></li>
+          <li><key>propellant</key><value>PF_Propellant_Chemical</value></li>
+        </parameters>
+      </li>
+      <li>
+        <typeId>ControlCoreComponentData</typeId>
+      </li>
+    </presets>
+  </ShipPartDef>
+
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>DMSNF_TransportCrewCabin</defName>
+    <label>运输乘员舱</label>
+    <description>为运输船提供 2 个乘员席位（无图阶段由运输舱式容纳持有真实乘员，不复制乘员清单）。干重 900 kg。</description>
+    <category>cabin</category>
+    <assemblyCost>
+      <Steel>120</Steel>
+      <ComponentIndustrial>8</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>900</massKg>
+    <boundsX>3</boundsX>
+    <boundsY>6</boundsY>
+    <boundsZ>3</boundsZ>
+    <stackLengthMeters>6</stackLengthMeters>
+    <shape>Cylinder</shape>
+    <armorMaterial>PF_Armor_Steel</armorMaterial>
+    <armorThicknessMm>10</armorThicknessMm>
+    <crewCapacity>2</crewCapacity>
+    <capabilityTags>
+      <li>Crew</li>
+    </capabilityTags>
+  </ShipPartDef>
+
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>DMSNF_TransportCargoBay</defName>
+    <label>运输货舱</label>
+    <description>为运输船提供 30000 kg 货舱容量（按真实未损舱段汇总；损坏或取消的舱段不计入）。干重 700 kg。</description>
+    <category>cargo</category>
+    <assemblyCost>
+      <Steel>140</Steel>
+      <ComponentIndustrial>6</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>700</massKg>
+    <boundsX>4</boundsX>
+    <boundsY>8</boundsY>
+    <boundsZ>4</boundsZ>
+    <stackLengthMeters>8</stackLengthMeters>
+    <shape>Box</shape>
+    <armorMaterial>PF_Armor_Steel</armorMaterial>
+    <armorThicknessMm>10</armorThicknessMm>
+    <capabilityTags>
+      <li>Cargo</li>
+    </capabilityTags>
+    <presets>
+      <li>
+        <typeId>CargoComponentData</typeId>
+        <parameters>
+          <li><key>capacityKg</key><value>30000</value></li>
+        </parameters>
+      </li>
+    </presets>
+  </ShipPartDef>
+
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>DMSNF_TransportReturnModule</defName>
+    <label>返场设备舱</label>
+    <description>运输船的再入热防护与回收设备，提供返场/回收能力（Recovery）。干重 1.2 t；实际返场流程在 T9 验收。</description>
+    <category>hull</category>
+    <assemblyCost>
+      <Steel>160</Steel>
+      <ComponentIndustrial>10</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>1200</massKg>
+    <boundsX>3</boundsX>
+    <boundsY>4</boundsY>
+    <boundsZ>3</boundsZ>
+    <stackLengthMeters>4</stackLengthMeters>
+    <shape>Cylinder</shape>
+    <armorMaterial>PF_Armor_Steel</armorMaterial>
+    <armorThicknessMm>20</armorThicknessMm>
+    <capabilityTags>
+      <li>Recovery</li>
+    </capabilityTags>
+  </ShipPartDef>
+</Defs>

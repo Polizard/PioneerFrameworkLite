@@ -48,6 +48,12 @@ namespace NFexp.Launch
         public bool powerOk;
         public bool siteOk;
         public bool designOk;
+        /// <summary>T2：已挂载核心舱的挂载/质量分项（非运送任务为 0/-1）。</summary>
+        public int mountId = -1;
+        public double childDryMassKg;
+        public double childFuelKg;
+        public double usableFuelKg;
+        public double totalMassKg;
 
         public string Summary
         {
@@ -176,6 +182,22 @@ namespace NFexp.Launch
             CompLaunchPad? pad = service.PadOf(order);
             if (pad?.parent == null) { result.Add("no-pad", "发射工位不存在或被拆除。"); result.ok = false; return result; }
             result.isSimplePad = pad.IsSimple;
+            CraftMountService? mountService = CraftMountService.Instance;
+            CraftMountRecord? transportMount = null;
+            if (order.intent == GroundOrderIntent.TransportCraft)
+            {
+                transportMount = order.craftId >= 0 ? mountService?.FindActiveForHost(order.craftId) : null;
+                if (transportMount == null)
+                    result.Add("transport-not-mounted", NFexp.UI.FlightDesk.T("TransportNotMounted"));
+                else if (transportMount.state != CraftMountState.Mounted)
+                    result.Add("transport-in-flight", "运送任务已发射/分离，不能再次发射。");
+                else
+                {
+                    result.mountId = transportMount.mountId;
+                    result.childDryMassKg = transportMount.childDryMassKg;
+                    result.childFuelKg = transportMount.childTanks.Sum(t => (double)t.actualKg);
+                }
+            }
 
             if (forCountdown)
             {
@@ -307,12 +329,20 @@ namespace NFexp.Launch
                     result.surfaceGravity = g;
                     if (fuel != null)
                     {
-                        RocketMassEstimate mass = NfFuelingCore.Estimate(dry, result.payloadMassKg, fuel.totalActualKg, thrust, ve, g);
-                        result.twr = mass.twr;
-                        result.idealDeltaV = mass.idealDeltaV;
+                    // T2：已挂载 C 的干重与油量都计入总质量（各一次），但 C 的油不供 L 使用、C 引擎不在 L 活动级。
+                    double attachedDry = transportMount?.childDryMassKg ?? 0.0;
+                    double attachedFuel = transportMount?.childTanks.Sum(t => (double)t.actualKg) ?? 0.0;
+                    RocketMassEstimate mass = NfFuelingCore.Estimate(dry + attachedDry + attachedFuel, result.payloadMassKg,
+                        fuel.totalActualKg, thrust, ve, g);
+                    result.childDryMassKg = attachedDry;
+                    result.childFuelKg = attachedFuel;
+                    result.usableFuelKg = fuel.totalActualKg;
+                    result.totalMassKg = mass.totalMassKg;
+                    result.twr = mass.twr;
+                    result.idealDeltaV = mass.idealDeltaV;
                         if (thrust <= 0.0) result.Add("no-thrust", "设计没有可用推力（推进器缺失/参数为 0）。");
                         else if (mass.twr <= 1.0)
-                            result.Add("low-twr", $"推力不足：TWR={mass.twr:F2} ≤ 1（干重 {dry / 1000.0:F2} t + 载荷 {result.payloadMassKg:0.#} kg + 燃料 {fuel.totalActualKg / 1000.0:F2} t，推力 {thrust / 1000.0:F0} kN，地表 g={g:F2} m/s²）。");
+                            result.Add("low-twr", $"推力不足：TWR={mass.twr:F2} ≤ 1（干重 {dry / 1000.0:F2} t + 随船干重 {attachedDry / 1000.0:F2} t + 载荷 {result.payloadMassKg:0.#} kg + 可用燃料 {fuel.totalActualKg / 1000.0:F2} t + 随船不可用燃料 {attachedFuel / 1000.0:F2} t，推力 {thrust / 1000.0:F0} kN，地表 g={g:F2} m/s²）。");
                         if (pad.IsSimple)
                         {
                             // 探空硬条件（设计 §3.3）：单件探空试验段 + 有效大气层 + 足以“出大气层→弹道返回→着陆制动”的 Δv。
@@ -561,6 +591,19 @@ namespace NFexp.Launch
             if (manifest == null) { reason = "缺少载荷清单组件。"; return false; }
             CraftRecord? craft = CraftRegistry.Instance?.Get(order.craftId);
             if (craft == null) { reason = "成品船籍不存在。"; return false; }
+            CraftMountRecord? transportMount = null;
+            CraftMountFlightAssembly? transportAssembly = null;
+            if (order.intent == GroundOrderIntent.TransportCraft)
+            {
+                transportMount = CraftMountService.Instance?.FindActiveForHost(order.craftId);
+                if (transportMount == null || transportMount.state != CraftMountState.Mounted)
+                {
+                    reason = NFexp.UI.FlightDesk.T("TransportNotMounted");
+                    return false;
+                }
+                transportAssembly = CraftMountService.Instance!.BuildFlightAssembly(transportMount.mountId, assembler.Design, out string assemblyWhy);
+                if (transportAssembly == null) { reason = "挂载组合校验失败：" + assemblyWhy; return false; }
+            }
 
             if (check.isSimplePad) return TryLaunchSounding(service, order, map, pad, assembler, manifest, craft, check, out reason);
 
@@ -578,19 +621,33 @@ namespace NFexp.Launch
                 payloadIds.Add(t.thingIDNumber);
             }
 
-            RocketDesignSpec flightSpec = FirstFlightPreset.Clone(assembler.Design);
+            RocketDesignSpec flightSpec = transportAssembly != null ? transportAssembly.design : FirstFlightPreset.Clone(assembler.Design);
             flightSpec.rocketDefName = FirstFlightPreset.FinishedRocketDef;
             flightSpec.CabinType = RocketCabinType.None;
-            flightSpec.fuelAmount = check.fuelKg;
-            var supplies = FuelingBridge.FuelSummaryOf(order);
-            var actualLoad = new GroundLaunchLoad { PayloadKg = check.payloadMassKg };
-            if (supplies == null || supplies.tanks.Count == 0 || supplies.totalActualKg != check.fuelKg)
+            flightSpec.fuelAmount = (float)(check.fuelKg + check.childFuelKg);
+            GroundLaunchLoad actualLoad;
+            if (transportAssembly != null)
             {
-                reason = NFexp.UI.FlightDesk.T("Changed");
-                return false;
+                actualLoad = transportAssembly.load;
+                if (Math.Abs(check.usableFuelKg - transportAssembly.hostFuelKg) > 0.01
+                    || Math.Abs(check.childFuelKg - transportAssembly.childFuelKg) > 0.01)
+                {
+                    reason = NFexp.UI.FlightDesk.T("Changed");
+                    return false;
+                }
             }
-            foreach (var tank in supplies.tanks)
-                actualLoad.Tanks.Add(new GroundLaunchLoad.Tank(tank.stageId, tank.propellantDefName, tank.capacityKg, tank.actualKg));
+            else
+            {
+                var supplies = FuelingBridge.FuelSummaryOf(order);
+                actualLoad = new GroundLaunchLoad { PayloadKg = check.payloadMassKg };
+                if (supplies == null || supplies.tanks.Count == 0 || supplies.totalActualKg != check.fuelKg)
+                {
+                    reason = NFexp.UI.FlightDesk.T("Changed");
+                    return false;
+                }
+                foreach (var tank in supplies.tanks)
+                    actualLoad.Tanks.Add(new GroundLaunchLoad.Tank(tank.stageId, tank.propellantDefName, tank.capacityKg, tank.actualKg));
+            }
             flightSpec.payloads = new List<RocketPayloadSpec>();
             foreach (string defName in payloadDefs)
                 flightSpec.payloads.Add(new RocketPayloadSpec { defName = defName, installPosition = "bay", quantity = 1 });
@@ -675,7 +732,8 @@ namespace NFexp.Launch
             // 载荷实物所有权转移（起飞：容器 → 飞行清单；失败也不复制，只标记丢失）。
             var inFlightItems = new List<Thing>();
             string payloadReason = "";
-            bool payloadTransferOk = (order.missionKind == FirstFlightPreset.MissionShuttle && manifest.Count == 0)
+            bool payloadTransferOk = order.intent == GroundOrderIntent.TransportCraft
+                || (order.missionKind == FirstFlightPreset.MissionShuttle && manifest.Count == 0)
                 || manifest.TryTakeForLaunch(out inFlightItems, out payloadReason);
             if (!payloadTransferOk)
                 Log.Error($"[NFexp·发射] 订单 #{order.orderId} 发射后载荷转移失败：{payloadReason}（任务已发射；记录载荷丢失，不发放 A3/A4）");
@@ -684,10 +742,19 @@ namespace NFexp.Launch
                     if (t?.def != null && !payloadDefs.Contains(t.def.defName)) payloadDefs.Add(t.def.defName);
 
             int launchId = service.AllocateLaunchId();
+            if (transportMount != null)
+            {
+                if (!CraftMountService.Instance!.BindAfterLaunch(transportMount.mountId, launchId, groupId, entityId, out string bindWhy))
+                {
+                    Log.Error($"[NFexp·发射] 订单 #{order.orderId} 已离台但挂载关系绑定失败：{bindWhy}");
+                    payloadTransferOk = false;
+                }
+            }
             double now = Find.TickManager?.TicksGame ?? 0.0;
             var record = new LaunchRecord
             {
                 launchId = launchId, orderId = order.orderId, craftId = order.craftId, missionId = missionId,
+                payloadCraftId = order.payloadCraftId, mountId = transportMount?.mountId ?? -1,
                 groupId = groupId, entityId = entityId, mapId = order.mapId, homeTileId = map.Tile, missionKind = order.missionKind,
                 designId = order.designId, targetBodyId = check.targetBodyId, targetRadiusMeters = check.targetRadiusMeters,
                 targetAltitudeMeters = check.targetAltitudeMeters, fuelKgAtLiftoff = check.fuelKg,
@@ -696,6 +763,8 @@ namespace NFexp.Launch
                 sourceNote = $"LaunchMissionService.StartMission(debug=false, cell={launchCell.x},{launchCell.z}); payloadTransferOk={payloadTransferOk}"
             };
             service.AddLaunch(record);
+            if (order.intent == GroundOrderIntent.TransportCraft)
+                ConsumeTransportGroundProduct(order, map);
             if (string.Equals(order.missionKind, FirstFlightPreset.MissionReentry, StringComparison.Ordinal)
                 || string.Equals(order.missionKind, FirstFlightPreset.MissionShuttle, StringComparison.Ordinal))
             {
@@ -719,6 +788,86 @@ namespace NFexp.Launch
             Log.Message($"[NFexp·发射] 订单 #{order.orderId} 已离台：launchId=L{launchId} mission=M{missionId} group=G{groupId} entity=E{entityId} fuel={check.fuelKg:0.#}kg payload={string.Join(",", payloadDefs)}");
             UI.FlightDesk.NotifyPad(pad, UI.FlightDesk.T("Launched"), MessageTypeDefOf.TaskCompletion);
             reason = $"已离台（launchId=L{launchId}，mission=M{missionId}，group=G{groupId}，entity=E{entityId}）";
+            return true;
+        }
+
+        /// <summary>发射成功后把地面待装物从地图移除并把成品标记为已装配（不能在地面再次取用）。</summary>
+        private static void ConsumeTransportGroundProduct(GroundOrderRecord order, Map map)
+        {
+            GroundCraftProductService? products = GroundCraftProductService.Instance;
+            if (products == null) return;
+            GroundCraftProductRecord? product = products.FindByCraftId(order.payloadCraftId);
+            if (product == null) return;
+            if (!products.TryMarkConsumed(order.payloadCraftId, AerospaceGroundService.ProductHolder(order), out string why))
+                Log.Warning($"[NFexp·发射] 订单 #{order.orderId} 成品 #{order.payloadCraftId} 标记已装配失败：{why}");
+            if (product.mapId == map.uniqueID && product.transportThingId >= 0)
+            {
+                Thing? thing = MapCompCache.FindThingById(map, product.transportThingId);
+                if (thing is { Spawned: true }) thing.Destroy(DestroyMode.Vanish);
+            }
+        }
+
+        /// <summary>T2：把已制造完成（phase=Built）的 L 与已预留的核心舱 C 建立挂载关系。</summary>
+        public static bool TryMountTransport(int orderId, out string reason)
+        {
+            reason = "";
+            AerospaceGroundService? service = AerospaceGroundService.Instance;
+            GroundOrderRecord? order = service?.GetOrder(orderId);
+            if (service == null || order == null) { reason = "订单不存在。"; return false; }
+            if (order.intent != GroundOrderIntent.TransportCraft) { reason = "只有运送已有成品订单可以挂载核心舱。"; return false; }
+            if (order.phase != GroundOrderPhase.Built) { reason = $"订单状态为 {order.phase}，需要运载器已完工待命才能挂载。"; return false; }
+            CompLaunchPad? pad = service.PadOf(order);
+            CompRocketAssembler? assembler = pad?.Assembler;
+            if (assembler == null || assembler.State != AssemblerState.Complete) { reason = "工位上没有完工的运载器实物。"; return false; }
+            CraftMountService? mounts = CraftMountService.Instance;
+            if (mounts == null) { reason = "缺少 CraftMountService。"; return false; }
+            CraftMountResult result = mounts.TryMount(order.craftId, order.payloadCraftId, "top", AerospaceGroundService.ProductHolder(order));
+            if (!result.success) { reason = result.message; return false; }
+            order.lastReason = result.message;
+            reason = result.message;
+            return true;
+        }
+
+        /// <summary>T2：发射前解挂（回到待装位，成品记录与预留保留）。</summary>
+        public static bool TryUnmountTransport(int orderId, out string reason)
+        {
+            reason = "";
+            AerospaceGroundService? service = AerospaceGroundService.Instance;
+            GroundOrderRecord? order = service?.GetOrder(orderId);
+            if (service == null || order == null) { reason = "订单不存在。"; return false; }
+            if (order.intent != GroundOrderIntent.TransportCraft) { reason = "不是运送订单。"; return false; }
+            if (order.phase is GroundOrderPhase.Countdown or GroundOrderPhase.Launched) { reason = "倒计时/已发射不能解挂。"; return false; }
+            CraftMountService? mounts = CraftMountService.Instance;
+            CraftMountRecord? mount = mounts?.FindActiveForHost(order.craftId);
+            if (mount == null) { reason = "当前没有挂载关系。"; return false; }
+            if (!mounts!.TryUnmount(mount.mountId, out string why)) { reason = why; return false; }
+            order.lastReason = why;
+            reason = why;
+            return true;
+        }
+
+        /// <summary>T2：在轨按挂载关系分离 C（L 留在原组）；成功后把分项结果写入当前 LaunchRecord。</summary>
+        public static bool TrySeparateTransportCore(int orderId, out string reason)
+        {
+            reason = "";
+            AerospaceGroundService? service = AerospaceGroundService.Instance;
+            GroundOrderRecord? order = service?.GetOrder(orderId);
+            if (service == null || order == null) { reason = "订单不存在。"; return false; }
+            if (order.intent != GroundOrderIntent.TransportCraft) { reason = "不是运送订单。"; return false; }
+            CraftMountRecord? mount = CraftMountService.Instance?.FindActiveForHost(order.craftId);
+            if (mount == null) { reason = "找不到挂载关系。"; return false; }
+            if (mount.state != CraftMountState.InFlight) { reason = "只有已发射、在飞的挂载关系才能分离。"; return false; }
+            CraftMountSeparationResult result = CraftMountService.Instance!.TrySeparate(mount.mountId);
+            if (!result.success) { reason = result.message; return false; }
+            LaunchRecord? rec = service.GetLaunch(order.launchId);
+            if (rec != null)
+            {
+                rec.coreSeparated = true;
+                rec.separatedGroupId = result.childGroupId;
+                rec.separatedEntityId = result.childEntityId;
+            }
+            order.lastReason = result.message;
+            reason = result.message;
             return true;
         }
 

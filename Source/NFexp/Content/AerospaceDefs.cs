@@ -9,10 +9,10 @@ namespace NFexp.Content
     /// </summary>
     public class AerospaceActivityDef : Def
     {
-        /// <summary>归一化事件名（NF 事件）：EngineTestComplete / LaunchSuccess / OrbitInsertion / ReentrySuccess / RendezvousDockingComplete / RoutineSpaceOperation / ShuttleFlight。</summary>
+        /// <summary>归一化事件名（NF 事件）：EngineTestComplete / LaunchSuccess / OrbitInsertion / ReentrySuccess / RendezvousDockingComplete / RoutineSpaceOperation / ShuttleFlight / OrbitalExperiment。</summary>
         public string eventId = "";
 
-        /// <summary>任务种类：EngineTest / Sounding / Orbital / Reentry / Docking / Routine / Shuttle。留空 = 不按任务种类匹配。</summary>
+        /// <summary>任务种类：EngineTest / Sounding / Orbital / Reentry / Docking / Routine / Shuttle / OrbitalExperiment。留空 = 不按任务种类匹配。</summary>
         public string missionKind = "";
 
         /// <summary>试车子类：Chemical / Electric；非试车活动留空。</summary>
@@ -24,7 +24,7 @@ namespace NFexp.Content
         /// <summary>首次成功基础数据。</summary>
         public float baseData;
 
-        /// <summary>首次成功是否生成专项记录（A1–A7 为 true；A8/A9 仅给数据）。</summary>
+        /// <summary>首次成功是否生成专项记录（A1–A7 为 true；A8/A9 与 T9 轨道实验仅给数据）。</summary>
         public bool grantsRecord = true;
 
         /// <summary>开放该活动的研究 defName；结算前必须已完成（任务开始与成功时各核对一次）。</summary>

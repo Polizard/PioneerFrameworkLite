@@ -28,6 +28,7 @@ public static class FlightDesk
     public static string Goal(FlightTask? task, bool docking = false)
     {
         if (task == null) return T("UnsupportedMission");
+        if (task.Mission == StationPreset.MissionTransportCore) return T("TransportGoal");
         var requirement = task.RequiredPayload == null ? T("OptionalCargo") :
             F("RequiresItem",PayloadLabel(task.RequiredPayload));
         return T(docking ? "DockOrbitGoal" : task.GoalKey)+" · "+requirement;
@@ -55,6 +56,7 @@ public static class FlightDesk
         GroundOrderPhase.Failed => "Failed",
         GroundOrderPhase.Cancelled => "Cancelled",
         GroundOrderPhase.Launched => "Launched",
+        GroundOrderPhase.ProductReady => "ProductReady",
         _ => "Idle"
     });
 
@@ -77,6 +79,12 @@ public static class FlightDesk
     {
         var order = service.GetOrder(flight.orderId);
         var pad = order == null ? null : service.PadOf(order);
+        if (flight.missionKind == StationPreset.MissionTransportCore)
+        {
+            string transportStatus = T(flight.orbitSuccess ? "TransportSucceeded" : "Failed");
+            NotifyPad(pad, transportStatus, flight.orbitSuccess ? MessageTypeDefOf.TaskCompletion : MessageTypeDefOf.NegativeEvent);
+            return;
+        }
         var status = T(flight.orbitSuccess ? flight.IsOrbital ? "Orbit" : "SafeReturn" :
             flight.missedHome ? "MissedHome" : flight.safeReturn ? "ReturnedNoData" : flight.orbitConfirmed && flight.IsOrbital ? "NoReward" : "FlightFailed");
         if (flight.orbitSuccess && flight.dataGain > 0) status += $"  ·  {T("Data")} +{flight.dataGain:0.##}";

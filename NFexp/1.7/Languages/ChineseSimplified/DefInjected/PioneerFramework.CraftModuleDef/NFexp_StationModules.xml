@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_CraftModule_Core_Station.label>首站固定核心舱</DMSNF_CraftModule_Core_Station.label>
+  <DMSNF_CraftModule_Core_Station.description>固定构型的首站核心舱。无图阶段不载客；入轨分离后部署为独立空间站地图。舱内只保留钢制壳体、两个通用对接口和待扩建空间，床、桌椅、科研台与仓储由玩家日后自行布置；生命维持、供电与温控由部署后在站内实际建造的设备提供。</DMSNF_CraftModule_Core_Station.description>
+</LanguageData>

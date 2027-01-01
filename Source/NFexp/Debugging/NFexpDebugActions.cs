@@ -251,7 +251,7 @@ namespace NFexp.Debugging
             var nodes = ResearchGate.AllNodes().ToList();
             var rules = AerospaceProgram.LoadRules();
             AerospaceProgram? program = AerospaceProgram.Instance;
-            sb.AppendLine("研究节点：" + nodes.Count + "（应为 12） · 活动规则：" + rules.Count + "（应为 9） · 账本=" + (program != null ? "已加载" : "缺失"));
+            sb.AppendLine("研究节点：" + nodes.Count + "（应为 12） · 活动规则：" + rules.Count + "（应为 10，T9 新增 A10 在轨实验） · 账本=" + (program != null ? "已加载" : "缺失"));
             if (program != null)
                 sb.AppendLine("账本：" + program.Describe() + " · testMarker=" + (program.testMarker ? "true（已持久化）" : "false"));
             // 缺失 Def
@@ -270,7 +270,8 @@ namespace NFexp.Debugging
                 AerospaceConstants.ResearchKineticWeapons, AerospaceConstants.ResearchOrbitalMissile, AerospaceConstants.ResearchDirectedEnergy,
                 AerospaceConstants.ActivityChemicalEngineTest, AerospaceConstants.ActivitySoundingRocketLaunch, AerospaceConstants.ActivityOrbitalInsertionDeployment,
                 AerospaceConstants.ActivityOrbitalPayloadCalibration, AerospaceConstants.ActivityReentryThermalProtectionTest, AerospaceConstants.ActivityRendezvousDocking,
-                AerospaceConstants.ActivityElectricPropulsionTest, AerospaceConstants.ActivityRoutineSpaceOperation, AerospaceConstants.ActivityShuttleFlight
+                AerospaceConstants.ActivityElectricPropulsionTest, AerospaceConstants.ActivityRoutineSpaceOperation, AerospaceConstants.ActivityShuttleFlight,
+                AerospaceConstants.ActivityOrbitalExperiment, "DMSNF_OrbitalExperiment"
             };
             foreach (string defName in requiredDefs)
             {

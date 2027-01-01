@@ -296,4 +296,43 @@
   <NFexp_UI_BuildBlocked>Check the pad and its assembly area</NFexp_UI_BuildBlocked>
   <NFexp_UI_QuoteFailed>Check the design to calculate materials</NFexp_UI_QuoteFailed>
   <NFexp_UI_AdditionalCargo>More payloads available</NFexp_UI_AdditionalCargo>
+  <NFexp_UI_LaunchTask>Launch mission</NFexp_UI_LaunchTask>
+  <NFexp_UI_BuildCraft>Build standalone craft</NFexp_UI_BuildCraft>
+  <NFexp_UI_TransportCraft>Transport completed craft</NFexp_UI_TransportCraft>
+  <NFexp_UI_FixedCore>Fixed station core</NFexp_UI_FixedCore>
+  <NFexp_UI_CoreModuleNote>Internal layout is fixed; no passengers before deployment; built at a normal orbital pad without a shipyard.</NFexp_UI_CoreModuleNote>
+  <NFexp_UI_BuildCore>Start core construction</NFexp_UI_BuildCore>
+  <NFexp_UI_Products>Completed craft</NFexp_UI_Products>
+  <NFexp_UI_NoProducts>No completed core yet; build one at a pad first.</NFexp_UI_NoProducts>
+  <NFexp_UI_AwaitingPlacement>Awaiting a legal parking spot (clear ground near the pad)</NFexp_UI_AwaitingPlacement>
+  <NFexp_UI_Parked>Parked</NFexp_UI_Parked>
+  <NFexp_UI_ReservedBy>Reserved: {0}</NFexp_UI_ReservedBy>
+  <NFexp_UI_SelectProduct>Select craft</NFexp_UI_SelectProduct>
+  <NFexp_UI_SelectedProduct>Selected craft</NFexp_UI_SelectedProduct>
+  <NFexp_UI_CarrierDesign>Launch vehicle design (L)</NFexp_UI_CarrierDesign>
+  <NFexp_UI_BindCarrier>Assign vehicle and start</NFexp_UI_BindCarrier>
+  <NFexp_UI_TransportGoal>Deliver the station core to orbit, separate and deploy</NFexp_UI_TransportGoal>
+  <NFexp_UI_ProductReady>Delivered</NFexp_UI_ProductReady>
+  <NFexp_UI_AwaitingProductHint>Craft completed but no legal parking spot near the pad; clear ground so it can leave the pad.</NFexp_UI_AwaitingProductHint>
+  <NFexp_UI_NoCoreProduct>No completed core available; build one and wait for it to be parked.</NFexp_UI_NoCoreProduct>
+  <NFexp_UI_CoreSelectedForTransport>Bound: {0}</NFexp_UI_CoreSelectedForTransport>
+  <NFexp_UI_TransportNotMounted>The core is not mounted; mount it before launch.</NFexp_UI_TransportNotMounted>
+  <NFexp_UI_CoreCrewLocked>No passengers aboard a core before deployment</NFexp_UI_CoreCrewLocked>
+  <NFexp_UI_MountCore>Mount core</NFexp_UI_MountCore>
+  <NFexp_UI_UnmountCore>Unmount core</NFexp_UI_UnmountCore>
+  <NFexp_UI_Mounted>Mounted</NFexp_UI_Mounted>
+  <NFexp_UI_SeparateCore>Separate core</NFexp_UI_SeparateCore>
+  <NFexp_UI_TransportInFlight>Stack in flight, core mounted</NFexp_UI_TransportInFlight>
+  <NFexp_UI_TransportOrbit>Stack in orbit</NFexp_UI_TransportOrbit>
+  <NFexp_UI_TransportSeparated>Core separated</NFexp_UI_TransportSeparated>
+  <NFexp_UI_TransportSucceeded>Delivery succeeded (no science data)</NFexp_UI_TransportSucceeded>
+  <NFexp_UI_AutoDeployOff>Do not auto-deploy after separation</NFexp_UI_AutoDeployOff>
+  <NFexp_UI_AutoDeployOn>Auto-deploy after separation</NFexp_UI_AutoDeployOn>
+  <NFexp_UI_DeployStation>Deploy station</NFexp_UI_DeployStation>
+  <NFexp_UI_EnterStation>Enter station</NFexp_UI_EnterStation>
+  <NFexp_UI_Deployed>Deployed</NFexp_UI_Deployed>
+  <NFexp_UI_DeployFailed>Deployment failed; check the core is separated, in orbit and empty</NFexp_UI_DeployFailed>
+  <NFexp_UI_DeployStationWorldTip>Expand the separated, in-orbit, empty first-station core into an independent station map. After deployment, enter it from the map entry.</NFexp_UI_DeployStationWorldTip>
+  <NFexp_UI_RebindStation>Rebind station map</NFexp_UI_RebindStation>
+  <NFexp_UI_RebindStationTip>The structure part carrying the deployed station map failed but the map was retained. If the craft has an intact unlinked structure part, rebind the map to it and recompute structure mass.</NFexp_UI_RebindStationTip>
 </LanguageData>

@@ -127,6 +127,9 @@ namespace PioneerFramework.Ships
         public CraftCapabilities craftCapabilities;
         public bool craftPayloadBound;
         public bool craftAlreadyDeployed;
+        /// <summary>船籍/玩家的稳定阵营 ID（-1 = 未知）；供子模组规则判定控制权，不直接访问 Verse。</summary>
+        public int craftFactionId = -1;
+        public int playerFactionId = -1;
         public float payloadCrewCapacity;
         public int payloadOccupantCount;
 

@@ -39,6 +39,9 @@ namespace PioneerFramework
         {
             selfId = selfGroupId;
             closeOnCancel = true;
+            closeOnAccept = false;
+            forcePause = true;
+            doCloseX = true;
             draggable = true;
         }
 
@@ -46,104 +49,69 @@ namespace PioneerFramework
 
         public override void DoWindowContents(Rect inRect)
         {
+            var space = SpaceGameComp.GetCached();
+            var source = space?.GetGroupById(selfId);
+            if (space == null || source == null || !WorldGroupAccess.CanCommand(source)
+                || !PhysicsApi.TryGetSpacecraft(selfId, out var self)) { Close(); return; }
             Text.Font = GameFont.Medium;
-            Widgets.Label(new Rect(0f, 0f, inRect.width, 32f), $"交会引导 · G{selfId}");
+            Widgets.Label(new Rect(0, 0, inRect.width - 32, 34), "PFW_GuideTitle".Translate(selfId));
             Text.Font = GameFont.Small;
-            float y = 36f;
-
-            if (!PhysicsApi.TryGetSpacecraft(selfId, out var self))
-            {
-                Widgets.Label(new Rect(0f, y, inRect.width, 24f), "编队不存在或已失去信号。");
-                return;
-            }
-
-            // ── ① 选目标（同 MJ：只列同一中心天体的）────────────────────────────
-            Widgets.Label(new Rect(0f, y, inRect.width, 24f), "选择要交会的目标（同一中心天体）：");
-            y += 26f;
-
-            candidateBuf.Clear();
+            Widgets.Label(new Rect(0, 40, inRect.width, 28), "PFW_ChooseTarget".Translate());
             PhysicsApi.CopySpacecrafts(candidateBuf);
-            candidateBuf.RemoveAll(g => !g.IsActive || g.GroupId == selfId || g.CelestialBodyId != self.CelestialBodyId);
+            candidateBuf.RemoveAll(g => !WorldGroupAccess.TargetAllowed(source, space.GetGroupById(g.GroupId)));
             candidateBuf.Sort((a, b) => a.GroupId.CompareTo(b.GroupId));
-
-            float listH = Mathf.Min(180f, Mathf.Max(RowH, candidateBuf.Count * (RowH + 2f)));
-            var listRect = new Rect(0f, y, inRect.width, listH);
-            if (candidateBuf.Count == 0)
-            {
-                Widgets.Label(listRect, "　（同一中心天体上没有其它可用编队 ⇒ 先派一条船过去）");
-            }
+            if (!candidateBuf.Exists(c => c.GroupId == _targetId)) _targetId = -1;
+            Rect list = new(0, 72, inRect.width, Mathf.Max(60, inRect.height - 262));
+            if (candidateBuf.Count == 0) Widgets.Label(list, "PFW_NoTarget".Translate());
             else
             {
-                var view = new Rect(0f, 0f, listRect.width - 20f, candidateBuf.Count * (RowH + 2f));
-                Widgets.BeginScrollView(listRect, ref _scroll, view);
-                float ry = 0f;
-                for (int i = 0; i < candidateBuf.Count; i++)
+                var view = new Rect(0, 0, list.width - 18, candidateBuf.Count * (RowH + 2));
+                Widgets.BeginScrollView(list, ref _scroll, view);
+                float y = 0;
+                foreach (var candidate in candidateBuf)
                 {
-                    var g = candidateBuf[i];
-                    (double distKm, double relVel, double phaseDeg, bool ok) = Probe(g.GroupId);
-                    string label = ok
-                        ? $"G{g.GroupId} · 距离 {distKm:F0} km · 相对速度 {relVel:F1} m/s · 相位差 {phaseDeg:F0}°"
-                        : $"G{g.GroupId} · （轨道状态不可预测）";
-
-                    var rowRect = new Rect(0f, ry, view.width, RowH);
-                    if (_targetId == g.GroupId)
-                        Widgets.DrawBoxSolid(rowRect, new Color(0.18f, 0.42f, 0.55f, 0.55f));
-                    if (Widgets.ButtonText(rowRect, label))
-                        _targetId = g.GroupId;
-                    ry += RowH + 2f;
+                    int id = candidate.GroupId;
+                    var (km, speed, phase, ok) = Probe(id);
+                    string label = ok ? "PFW_Relative".Translate(id, km.ToString("F1") + " km", speed.ToString("F1") + " m/s")
+                        : "PFW_Unpredictable".Translate(id);
+                    var row = new Rect(0, y, view.width, RowH);
+                    GUI.color = id == _targetId ? new Color(.55f, .9f, 1) : Color.white;
+                    if (Widgets.ButtonText(row, label.Truncate(row.width - 10))) _targetId = id;
+                    GUI.color = Color.white;
+                    y += RowH + 2;
                 }
                 Widgets.EndScrollView();
             }
-            y += listH + Gap;
-
-            // ── ② 选中目标 + 接合/断开 ──────────────────────────────────────────
-            SpacecraftSnapshot target = default;
-            bool hasTarget = _targetId >= 0 && PhysicsApi.TryGetSpacecraft(_targetId, out target);
-            if (!hasTarget)
+            float top = list.yMax + Gap;
+            var selected = _targetId < 0 ? null : space.GetGroupById(_targetId);
+            bool valid = selected != null && Probe(_targetId).ok;
+            if (valid)
             {
-                Widgets.Label(new Rect(0f, y, inRect.width, 24f), "未选目标。");
-                y += 26f;
+                var (km, speed, phase, _) = Probe(_targetId);
+                Widgets.Label(new Rect(0, top, inRect.width, 48), "PFW_TargetInfo".Translate(_targetId,
+                    km.ToString("F1"), speed.ToString("F1"), phase.ToString("F1")));
             }
-            else
+            else Widgets.Label(new Rect(0, top, inRect.width, 48), "PFW_SelectValid".Translate());
+            Widgets.Label(new Rect(0, top + 50, inRect.width, 52), "PFW_GuideInfo".Translate(
+                self.RendezvousDistanceTolMeters.ToString("F0"), self.RendezvousMatchDistMeters.ToString("F0")));
+            Widgets.Label(new Rect(0, top + 104, inRect.width, 30), source.HasRendezvousGuidance
+                ? (source.HasApproachGuidance ? "PFW_Approaching" : "PFW_Guiding").Translate(source.rendezvousTargetId)
+                : "PFW_Idle".Translate());
+            bool prev = GUI.enabled;
+            GUI.enabled = prev && valid && !self.HasRendezvousGuidance;
+            if (Widgets.ButtonText(new Rect(0, inRect.yMax - 36, 174, 34), "PFW_StartGuide".Translate())
+                && valid && !self.HasRendezvousGuidance && WorldGroupAccess.IsCurrent(source)
+                && WorldGroupAccess.TargetAllowed(source, selected))
             {
-                (double distKm, double relVel, double phaseDeg, bool ok) = Probe(target.GroupId);
-                Widgets.Label(new Rect(0f, y, inRect.width, 24f), ok
-                    ? $"目标 G{target.GroupId}：距离 {distKm:F0} km · 相对速度 {relVel:F1} m/s · 相位差 {phaseDeg:F0}°"
-                    : $"目标 G{target.GroupId}：轨道状态不可预测（稍后再试）");
-                y += 26f;
-
-                // 到位判据与"停下尺度"是**阶梯读的两个门**（目的给距离容差、停下属另一个）⇒ 摆出来给玩家看，
-                // 但不在这里改（它们由 `EffectiveRendezvousGoal`/`rendezvousMatchDist` 一处定义）。
-                Widgets.Label(new Rect(0f, y, inRect.width, 44f), $"到位容差 {self.RendezvousDistanceTolMeters:F0} m（目的口径）· 停下尺度 {self.RendezvousMatchDistMeters:F0} m\n计划与价格由阶梯在运行时给出（日志 `[阶梯] … Δv 合计`）——UI 不另算一份，免得两份口径打架。");
-                y += 50f;
-            }
-
-            // ── ③ 状态 + 按钮 ──────────────────────────────────────────────────
-            bool engaged = self.HasRendezvousGuidance;
-            GUI.color = engaged ? new Color(0.35f, 1f, 0.55f, 1f) : new Color(0.72f, 0.76f, 0.8f, 1f);
-            Widgets.Label(new Rect(0f, y, inRect.width, 24f), engaged
-                ? $"状态：引导中（{(self.RendezvousArmed ? "已接合" : "已登记但未接合")}）"
-                : "状态：待命");
-            GUI.color = Color.white;
-            y += 30f;
-
-            bool canEngage = hasTarget && !engaged;
-            if (!canEngage) GUI.color = new Color(1f, 1f, 1f, 0.45f);
-            if (Widgets.ButtonText(new Rect(0f, y, 200f, 34f), "接合（挂阶梯引导）") && canEngage)
-            {
-                // 与调试场景同一条入口：登记 → 接合（登记即生效，阶梯不需要"出发段"）
                 int tick = (int)System.Math.Round(TimeScaleManager.GetPhysicsTickSafe());
-                PhysicsCommands.EngageRendezvous(selfId, _targetId, tick);
+                if (!PhysicsCommands.EngageRendezvous(selfId, _targetId, tick)) WorldGroupAccess.Reject();
             }
-            GUI.color = Color.white;
-
-            if (!engaged) GUI.color = new Color(1f, 1f, 1f, 0.45f);
-            if (Widgets.ButtonText(new Rect(210f, y, 140f, 34f), "断开") && engaged)
+            GUI.enabled = prev && self.HasRendezvousGuidance;
+            if (Widgets.ButtonText(new Rect(182, inRect.yMax - 36, 170, 34),
+                (source.HasApproachGuidance ? "PFW_StopApproach" : "PFW_StopGuide").Translate()) && self.HasRendezvousGuidance)
                 PhysicsCommands.ClearRendezvousGuidance(selfId);
-            GUI.color = Color.white;
-
-            if (Widgets.ButtonText(new Rect(inRect.width - 110f, y, 110f, 34f), "关闭"))
-                Close();
+            GUI.enabled = prev;
+            if (Widgets.ButtonText(new Rect(inRect.width - 112, inRect.yMax - 36, 112, 34), "PFW_Close".Translate())) Close();
         }
 
         /// <summary>

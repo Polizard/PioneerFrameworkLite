@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <NFexp_UI_Transfer>Ship–station transfer</NFexp_UI_Transfer>
+  <NFexp_UI_TransferPickDock>Choose a docked ship</NFexp_UI_TransferPickDock>
+  <NFexp_UI_TransferNoDock>No valid docked ship–station relation is available for transfer.</NFexp_UI_TransferNoDock>
+  <NFexp_UI_ChangeDock>Change relation</NFexp_UI_ChangeDock>
+  <NFexp_UI_AutoUnload>Auto-unload on arrival</NFexp_UI_AutoUnload>
+  <NFexp_UI_AutoUnloadOn>Enabled</NFexp_UI_AutoUnloadOn>
+  <NFexp_UI_AutoUnloadOff>Disabled</NFexp_UI_AutoUnloadOff>
+  <NFexp_UI_AutoUnloadHint>When enabled, the next successful docking of this mapless ship with the station unloads everything from ship to station once. It does not retry in a loop; retry manually here after a failure.</NFexp_UI_AutoUnloadHint>
+  <NFexp_UI_AutoUnloadLast>Last auto-unload</NFexp_UI_AutoUnloadLast>
+  <NFexp_UI_AutoUnloadOnce>Auto-unload runs once per docking; retry manually</NFexp_UI_AutoUnloadOnce>
+  <NFexp_UI_ReceiveCell>Station receive cell</NFexp_UI_ReceiveCell>
+  <NFexp_UI_ReceiveCellHint>Each person or item rechecks nearby cells for a sealed owned room, standing/placement space, safe temperature and no vacuum exposure</NFexp_UI_ReceiveCellHint>
+  <NFexp_UI_ReceiveCellBlocked>Receive cell unavailable</NFexp_UI_ReceiveCellBlocked>
+  <NFexp_UI_ShipToStation>Ship → station</NFexp_UI_ShipToStation>
+  <NFexp_UI_StationToShip>Station → ship</NFexp_UI_StationToShip>
+  <NFexp_UI_TransferBlocked>Transfer unavailable</NFexp_UI_TransferBlocked>
+  <NFexp_UI_TargetRemaining>Target remaining</NFexp_UI_TargetRemaining>
+  <NFexp_UI_Seats>Seats</NFexp_UI_Seats>
+  <NFexp_UI_CargoHold>Cargo hold</NFexp_UI_CargoHold>
+  <NFexp_UI_ShipContents>Ship crew and items (real holder)</NFexp_UI_ShipContents>
+  <NFexp_UI_StationContents>Station crew and items (real map)</NFexp_UI_StationContents>
+  <NFexp_UI_ShipEmpty>The ship holds no crew or items to unload.</NFexp_UI_ShipEmpty>
+  <NFexp_UI_StationEmpty>The station has no crew or items to load.</NFexp_UI_StationEmpty>
+  <NFexp_UI_Unselect>Unselect</NFexp_UI_Unselect>
+  <NFexp_UI_Selected>Selected</NFexp_UI_Selected>
+  <NFexp_UI_Count>Count</NFexp_UI_Count>
+  <NFexp_UI_TransferSelected>Transfer selected</NFexp_UI_TransferSelected>
+  <NFexp_UI_Transfer>Transfer</NFexp_UI_Transfer>
+  <NFexp_UI_TransferAll>Transfer all</NFexp_UI_TransferAll>
+  <NFexp_UI_UnloadAll>Unload all (ship → station)</NFexp_UI_UnloadAll>
+  <NFexp_UI_LoadAll>Load all (station → ship)</NFexp_UI_LoadAll>
+  <NFexp_UI_TransferBadCount>Invalid count (must be an integer from 1 to the stack size).</NFexp_UI_TransferBadCount>
+  <NFexp_UI_TransferRelationChanged>The docking relation changed; choose again.</NFexp_UI_TransferRelationChanged>
+  <NFexp_UI_TransferEmpty>There is nothing to transfer.</NFexp_UI_TransferEmpty>
+  <NFexp_UI_TransferAllConfirm>Transfer everything? Items that fail stay at the source.</NFexp_UI_TransferAllConfirm>
+  <NFexp_UI_BlockedReason>Blocked reason</NFexp_UI_BlockedReason>
+</LanguageData>

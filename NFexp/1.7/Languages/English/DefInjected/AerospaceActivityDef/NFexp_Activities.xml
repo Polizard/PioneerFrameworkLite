@@ -18,4 +18,6 @@
   <DMSNF_Activity_RoutineSpaceOperation.description>A real routine operation succeeds (e.g. a supply delivery); one delivery is counted once. First success: +20 data, no special record.</DMSNF_Activity_RoutineSpaceOperation.description>
   <DMSNF_Activity_ShuttleFlight.label>Shuttle flight</DMSNF_Activity_ShuttleFlight.label>
   <DMSNF_Activity_ShuttleFlight.description>A real shuttle mission completes a surface-to-orbit round trip; one-way trips and sounding flights do not count. First success: +30 data, no special record.</DMSNF_Activity_ShuttleFlight.description>
+  <DMSNF_Activity_OrbitalExperiment.label>On-orbit science experiment</DMSNF_Activity_OrbitalExperiment.label>
+  <DMSNF_Activity_OrbitalExperiment.description>One ordinary research work session completes on a powered orbital experiment device aboard a deployed station. First success: +40 data, no special record; it does not count on the ground, without power, or when the owning spacecraft is not in orbit.</DMSNF_Activity_OrbitalExperiment.description>
 </LanguageData>

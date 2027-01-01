@@ -296,4 +296,43 @@
   <NFexp_UI_BuildBlocked>无法开工，请检查工位和装配场地</NFexp_UI_BuildBlocked>
   <NFexp_UI_QuoteFailed>无法计算用料，请检查设计</NFexp_UI_QuoteFailed>
   <NFexp_UI_AdditionalCargo>可继续装载</NFexp_UI_AdditionalCargo>
+  <NFexp_UI_LaunchTask>发射任务</NFexp_UI_LaunchTask>
+  <NFexp_UI_BuildCraft>制造独立航天器</NFexp_UI_BuildCraft>
+  <NFexp_UI_TransportCraft>运送已有成品</NFexp_UI_TransportCraft>
+  <NFexp_UI_FixedCore>首站固定核心舱</NFexp_UI_FixedCore>
+  <NFexp_UI_CoreModuleNote>核心舱内部布局锁定；无图阶段不载客；由普通轨道工位制造，不需要船坞。</NFexp_UI_CoreModuleNote>
+  <NFexp_UI_BuildCore>开工制造核心舱</NFexp_UI_BuildCore>
+  <NFexp_UI_Products>已完工成品</NFexp_UI_Products>
+  <NFexp_UI_NoProducts>尚无已完工核心舱；请先在工位制造。</NFexp_UI_NoProducts>
+  <NFexp_UI_AwaitingPlacement>等待合法待装位（请腾空工位附近空地）</NFexp_UI_AwaitingPlacement>
+  <NFexp_UI_Parked>在待装位</NFexp_UI_Parked>
+  <NFexp_UI_ReservedBy>已预留：{0}</NFexp_UI_ReservedBy>
+  <NFexp_UI_SelectProduct>选择该成品</NFexp_UI_SelectProduct>
+  <NFexp_UI_SelectedProduct>已选成品</NFexp_UI_SelectedProduct>
+  <NFexp_UI_CarrierDesign>运载器设计（L）</NFexp_UI_CarrierDesign>
+  <NFexp_UI_BindCarrier>安排运载器并开工</NFexp_UI_BindCarrier>
+  <NFexp_UI_TransportGoal>运送首站核心舱入轨、分离并部署</NFexp_UI_TransportGoal>
+  <NFexp_UI_ProductReady>已交付</NFexp_UI_ProductReady>
+  <NFexp_UI_AwaitingProductHint>成品已完工，但工位附近没有合法待装位；请腾出空地让成品离开工位。</NFexp_UI_AwaitingProductHint>
+  <NFexp_UI_NoCoreProduct>没有可运送的已完成核心舱；请先制造并等待其摆到待装位。</NFexp_UI_NoCoreProduct>
+  <NFexp_UI_CoreSelectedForTransport>已绑定：{0}</NFexp_UI_CoreSelectedForTransport>
+  <NFexp_UI_TransportNotMounted>尚未挂载核心舱；请先挂载后再发射。</NFexp_UI_TransportNotMounted>
+  <NFexp_UI_CoreCrewLocked>核心舱无图阶段禁止载客</NFexp_UI_CoreCrewLocked>
+  <NFexp_UI_MountCore>挂载核心舱</NFexp_UI_MountCore>
+  <NFexp_UI_UnmountCore>解挂核心舱</NFexp_UI_UnmountCore>
+  <NFexp_UI_Mounted>已挂载</NFexp_UI_Mounted>
+  <NFexp_UI_SeparateCore>分离核心舱</NFexp_UI_SeparateCore>
+  <NFexp_UI_TransportInFlight>组合体在飞，核心舱已挂载</NFexp_UI_TransportInFlight>
+  <NFexp_UI_TransportOrbit>组合体已入轨</NFexp_UI_TransportOrbit>
+  <NFexp_UI_TransportSeparated>核心舱已分离</NFexp_UI_TransportSeparated>
+  <NFexp_UI_TransportSucceeded>运送成功（不计科学数据）</NFexp_UI_TransportSucceeded>
+  <NFexp_UI_AutoDeployOff>分离后不自动部署</NFexp_UI_AutoDeployOff>
+  <NFexp_UI_AutoDeployOn>分离后自动部署</NFexp_UI_AutoDeployOn>
+  <NFexp_UI_DeployStation>部署空间站</NFexp_UI_DeployStation>
+  <NFexp_UI_EnterStation>进入空间站</NFexp_UI_EnterStation>
+  <NFexp_UI_Deployed>已部署</NFexp_UI_Deployed>
+  <NFexp_UI_DeployFailed>部署失败，请检查核心舱是否已分离、在轨且为空</NFexp_UI_DeployFailed>
+  <NFexp_UI_DeployStationWorldTip>把已分离、在轨且为空的首站核心舱展开为独立站图；部署后可从地图入口进入空间站。</NFexp_UI_DeployStationWorldTip>
+  <NFexp_UI_RebindStation>重绑站图</NFexp_UI_RebindStation>
+  <NFexp_UI_RebindStationTip>已部署站图的挂图结构件失效但地图被保留。船上有完好且未挂图的结构件时，把它重绑为新的挂图件并重算结构质量。</NFexp_UI_RebindStationTip>
 </LanguageData>

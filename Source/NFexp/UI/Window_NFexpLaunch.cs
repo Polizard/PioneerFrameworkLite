@@ -18,7 +18,7 @@ namespace NFexp.UI;
 
 public sealed partial class Window_NFexpLaunch : Window
 {
-    enum View { Facility, List, Flight, Dock }
+    enum View { Facility, List, Flight, Dock, Transfer }
     sealed class Page
     {
         public Thing target = null!;
@@ -32,6 +32,17 @@ public sealed partial class Window_NFexpLaunch : Window
         public double multiplier = 1;
         public Thing? selected;
         public RocketDesignSpec? backup;
+        /// <summary>装配中心意图：0=既有发射任务，1=制造独立航天器，2=运送已有成品（T1）。</summary>
+        public int centerIntent;
+        /// <summary>装配中心选中的已完成成品 craftId（T1 运送意图）。</summary>
+        public int productCraftId = -1;
+        public bool autoDeploy;
+        public int deploySize = 60;
+        /// <summary>T6 船站转运页：选中的对接关系、选中对象、数量文本与方向。</summary>
+        public string transferRelationId = "";
+        public int transferThingId = -1;
+        public string transferCount = "";
+        public bool transferToStation = true;
         public Vector2 scroll;
     }
     readonly Stack<Page> back = new();
@@ -215,10 +226,11 @@ public sealed partial class Window_NFexpLaunch : Window
             deferred=submit=null;
             primary=note="";
             Thing t=page.target;
-            string title=page.view==View.List ? T("Projects") : page.view==View.Flight ? T("Flight") : page.view==View.Dock ? T("Docking") : Name(t);
+            string title=page.view==View.List ? T("Projects") : page.view==View.Flight ? T("Flight") : page.view==View.Dock ? T("Docking") : page.view==View.Transfer ? T("Transfer") : Name(t);
             if (page.view == View.List) DrawList();
             else if (page.view == View.Flight) DrawFlight();
             else if (page.view == View.Dock) DrawDocking();
+            else if (page.view == View.Transfer) DrawTransfer();
             else if (!Valid(t)) Line(T("Gone"),Warn);
             else if (t.TryGetComp<CompEngineStand>() is { } stand) DrawStand(stand);
             else if (t.TryGetComp<CompEngineTestConsole>() is { } tc) DrawTestConsole(tc);

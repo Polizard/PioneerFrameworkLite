@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- ════════════════════════════════════════════════════════════════════
+       T1 首站固定核心舱（NFexp 正式商品；不是 PFL 调试样例 PF_CraftModule_Core_Habitat）：
+       · 布局沿用 7×7 格坐标（墙/门/甲板/屋顶同 1.7/Defs/Ships/PF_CraftModules.xml 参考），另用唯一 defName；
+       · 按 T1 去掉床、桌、椅、装饰与 PFL 预制设备（CommandConsole/ExpansionDock），
+         只保留钢制壳体、一道门、两个通用对接口建筑；其余 5×5 舱内空间留给 T3 接管
+         （OxygenPump、温控、电源、储能与接收位置由 T3 按真实设备配置）；
+       · 无图阶段禁止载客：crewCapacity=0；站内床位/载人席位与载人船席位分开；
+       · 居住/船坞/扩展能力来自部署后的真实建筑/设备与站体状态，不写死在模块或外部件标签上；
+       · DMSNF_UniversalDockingPort 是本包新增的通用对接口建筑（1×1，BuildingBase，可拆），
+         贴图借用原版白名单 Things/Building/Ship/ShipSensorCluster。
+       ════════════════════════════════════════════════════════════════════ -->
+
+  <!-- 通用对接口建筑（T1 首站初始两座；玩家另建通用口由 T5 接管）。
+       真实设备授予 DockHost 能力：拆除/摧毁后能力扫描自然失去。 -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_UniversalDockingPort</defName>
+    <label>通用对接口</label>
+    <description>空间站的通用对接口建筑。支持机械停靠与可通行对接，可共享电力、推进剂与货物；可拆除、更换或改建。首站固定核心舱自带两座，分别放在左右舱壁内侧。</description>
+    <thingClass>Building</thingClass>
+    <graphicData>
+      <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
+      <graphicClass>Graphic_Multi</graphicClass>
+      <drawSize>(1,1)</drawSize>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <passability>Impassable</passability>
+    <blockWind>true</blockWind>
+    <fillPercent>0.5</fillPercent>
+    <statBases>
+      <MaxHitPoints>200</MaxHitPoints>
+      <WorkToBuild>1200</WorkToBuild>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <size>(1,1)</size>
+    <rotatable>false</rotatable>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <uiOrder>312</uiOrder>
+    <terrainAffordanceNeeded>Light</terrainAffordanceNeeded>
+    <costList>
+      <Steel>90</Steel>
+      <ComponentIndustrial>6</ComponentIndustrial>
+    </costList>
+    <researchPrerequisites>
+      <li>DMSNF_ASP_OrbitalLogisticsHabitation</li>
+    </researchPrerequisites>
+    <building>
+      <destroySound>BuildingDestroyed_Metal_Big</destroySound>
+      <deconstructible>true</deconstructible>
+    </building>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
+        <capabilityTags>
+          <li>DockHost</li>
+        </capabilityTags>
+      </li>
+      <!-- T5：建成登记为所在站体的稳定实体端口（拆除/摧毁注销）；地图建筑与 3D 表现共用同一端口 ID。 -->
+      <li Class="PioneerFramework.Ships.CompProperties_DockingPort">
+        <width>2</width>
+        <height>2</height>
+        <channelMinLength>0.5</channelMinLength>
+        <channelMaxLength>8</channelMaxLength>
+        <supportsTraversable>true</supportsTraversable>
+        <supportsMechanical>true</supportsMechanical>
+        <sharePower>true</sharePower>
+        <shareFuel>true</shareFuel>
+        <shareCargo>true</shareCargo>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <!-- 首站固定核心舱：无图载荷；入轨分离后部署为独立地图站体。 -->
+  <!-- T3 站内真实设备：自启动电源与居住/服务能力来源；拆除/摧毁后能力由能力扫描自然失去。 -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_StationReactor</defName>
+    <label>首站反应堆电源</label>
+    <description>首站核心舱的自启动电源。持续供电，不依赖外部燃料补给；可拆除，拆除后站内设备需重新供电。</description>
+    <thingClass>Building</thingClass>
+    <graphicData>
+      <texPath>Things/Building/Misc/TempControl/Cooler</texPath>
+      <graphicClass>Graphic_Multi</graphicClass>
+      <drawSize>(1,1)</drawSize>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <passability>Impassable</passability>
+    <fillPercent>0.5</fillPercent>
+    <size>(1,1)</size>
+    <rotatable>false</rotatable>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <uiOrder>310</uiOrder>
+    <terrainAffordanceNeeded>Light</terrainAffordanceNeeded>
+    <costList><Steel>120</Steel><ComponentIndustrial>6</ComponentIndustrial></costList>
+    <researchPrerequisites><li>DMSNF_ASP_OrbitalLogisticsHabitation</li></researchPrerequisites>
+    <statBases><MaxHitPoints>220</MaxHitPoints><WorkToBuild>1600</WorkToBuild><Flammability>0.2</Flammability></statBases>
+    <building><destroySound>BuildingDestroyed_Metal_Big</destroySound></building>
+    <comps>
+      <li Class="CompProperties_Power"><compClass>CompPowerPlant</compClass><basePowerConsumption>-1500</basePowerConsumption><transmitsPower>true</transmitsPower></li>
+    </comps>
+  </ThingDef>
+
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_StationHabitat</defName>
+    <label>首站居住支持单元</label>
+    <description>首站核心舱的居住支持设备。实际提供「独立地图居住」「服务」能力；拆除或摧毁后能力随之失去，可在站内重建。</description>
+    <thingClass>Building</thingClass>
+    <graphicData>
+      <texPath>Things/Building/Misc/TempControl/Cooler</texPath>
+      <graphicClass>Graphic_Multi</graphicClass>
+      <drawSize>(1,1)</drawSize>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <passability>Impassable</passability>
+    <fillPercent>0.5</fillPercent>
+    <size>(1,1)</size>
+    <rotatable>false</rotatable>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <uiOrder>311</uiOrder>
+    <terrainAffordanceNeeded>Light</terrainAffordanceNeeded>
+    <costList><Steel>80</Steel><ComponentIndustrial>4</ComponentIndustrial></costList>
+    <researchPrerequisites><li>DMSNF_ASP_OrbitalLogisticsHabitation</li></researchPrerequisites>
+    <statBases><MaxHitPoints>160</MaxHitPoints><WorkToBuild>1200</WorkToBuild><Flammability>0.2</Flammability></statBases>
+    <building><destroySound>BuildingDestroyed_Metal_Big</destroySound></building>
+    <comps>
+      <li Class="CompProperties_Power"><compClass>CompPowerTrader</compClass><basePowerConsumption>100</basePowerConsumption></li>
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
+        <capabilityTags><li>IndependentMapHabitat</li><li>Service</li></capabilityTags>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <!-- 首站固定核心舱：无图载荷；入轨分离后部署为独立地图站体。 -->
+  <CraftModuleDef Class="PioneerFramework.CraftModuleDef">
+    <defName>DMSNF_CraftModule_Core_Station</defName>
+    <label>首站固定核心舱</label>
+    <description>固定构型的首站核心舱。无图阶段不载客；入轨分离后部署为独立空间站地图。舱内只保留钢制壳体、两个通用对接口和待扩建空间，床、桌椅、科研台与仓储由玩家日后自行布置；生命维持、供电与温控由部署后在站内实际建造的设备提供。</description>
+    <category>Core</category>
+    <crewCapacity>0</crewCapacity>
+    <requiresHostCore>false</requiresHostCore>
+    <deploymentMethod>independent_map</deploymentMethod>
+    <resultKind>Station</resultKind>
+    <notes>
+      <li>固定 7×7 构型：钢墙 + 北侧中央门；5×5 舱内除 (1,3)/(5,3) 两座通用对接口外全部留空，供 T3 配置氧泵、温控、电源、储能与接收位置。</li>
+    </notes>
+    <layout>
+      <width>7</width>
+      <height>7</height>
+      <cells>
+      <li><x>0</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      </cells>
+      <buildings>
+      <li><x>0</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>2</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>5</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>0</z><width>1</width><height>1</height><defName>Door</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>2</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>5</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>1</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>2</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>3</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>5</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>1</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>2</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>3</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>5</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>3</z><width>1</width><height>1</height><defName>DMSNF_UniversalDockingPort</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>5</x><z>3</z><width>1</width><height>1</height><defName>DMSNF_UniversalDockingPort</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>1</z><width>1</width><height>1</height><defName>OxygenPump</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>2</x><z>1</z><width>1</width><height>1</height><defName>DMSNF_StationHabitat</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>1</z><width>1</width><height>1</height><defName>Heater</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>5</x><z>1</z><width>1</width><height>1</height><defName>PF_AtmosphereRegulator</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>2</z><width>1</width><height>1</height><defName>DMSNF_StationReactor</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>2</x><z>2</z><width>1</width><height>2</height><defName>Battery</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>2</z><width>1</width><height>1</height><defName>PowerConduit</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>2</z><width>1</width><height>1</height><defName>PowerConduit</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>5</x><z>2</z><width>1</width><height>1</height><defName>PowerConduit</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      </buildings>
+    </layout>
+  </CraftModuleDef>
+
+</Defs>

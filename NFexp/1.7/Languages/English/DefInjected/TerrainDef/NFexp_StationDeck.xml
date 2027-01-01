@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_StationDeck.label>station load-bearing deck</DMSNF_StationDeck.label>
+  <DMSNF_StationDeck.description>Load-bearing deck for station expansion. Can be laid over vacuum and supports Light/Medium/Heavy structures and walking. Buildable only on station/spacecraft maps and only edge-adjacent to existing reachable deck; removing it restores vacuum.</DMSNF_StationDeck.description>
+</LanguageData>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_UniversalDockingPort.label>通用对接口</DMSNF_UniversalDockingPort.label>
+  <DMSNF_UniversalDockingPort.description>空间站的通用对接口建筑。支持机械停靠与可通行对接，可共享电力、推进剂与货物；可拆除、更换或改建。首站固定核心舱自带两座，分别放在左右舱壁内侧。</DMSNF_UniversalDockingPort.description>
+  <DMSNF_StationReactor.label>首站反应堆电源</DMSNF_StationReactor.label>
+  <DMSNF_StationReactor.description>首站核心舱的自启动电源。持续供电，不依赖外部燃料补给；可拆除，拆除后站内设备需重新供电。</DMSNF_StationReactor.description>
+  <DMSNF_StationHabitat.label>首站居住支持单元</DMSNF_StationHabitat.label>
+  <DMSNF_StationHabitat.description>首站核心舱的居住支持设备。实际提供「独立地图居住」「服务」能力；拆除或摧毁后能力随之失去，可在站内重建。</DMSNF_StationHabitat.description>
+</LanguageData>
