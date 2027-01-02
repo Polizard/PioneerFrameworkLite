@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- ════════════════════════════════════════════════════════════════════
+       2026-12-27 · 工作项 B（装配设计器）样例零件 / T04 调试件
+       只服务设计器与 T04 验收：defName 统一 PF_ShipPart_Debug_ 前缀，不改动已有 ShipParts*.xml。
+       这些件同时是“接口/安装座/折叠/对接”四种形态的最小样例：
+         · PF_ShipPart_Debug_Radiator       普通表面吸附件（requiresSocket=false）
+         · PF_ShipPart_Debug_ReactorUnit    重件：requiresSocket=true，只能装到 Socket 接口
+         · PF_ShipPart_Debug_ReactorMount   安装座：提供 kind=Socket 的 reactor_socket 接口
+         · PF_ShipPart_Debug_FoldRadiator   折叠件：foldedBounds 小、deployedClearance 大
+         · PF_ShipPart_Debug_DockingPort    对接端口：提供 kind=Docking 接口
+         · PF_ShipPart_Debug_HullFrame      调试船体：只提供显式表面接口布局（不是可挂载的外部件）
+       接口坐标/法线均为零件局部坐标（米），局部 +Y = 朝外；normal/up 零向量时由核心回退到 +Y/+Z。
+       尺寸口径：X=面宽、Y=朝外厚度、Z=面高；设计器/核心用同一份 ShipGeometry 校验。
+       ════════════════════════════════════════════════════════════════════ -->
+
+  <!-- ① 普通表面吸附件：任意动态表面/显式 Surface 接口都能装。 -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>PF_ShipPart_Debug_Radiator</defName>
+    <label>调试散热器</label>
+    <description>普通表面吸附件样例：薄板散热器，可直接吸附在船体或其它零件的表面接口上，不需要实体安装座。</description>
+    <category>radiator</category>
+    <assemblyCost>
+      <Steel>45</Steel>
+      <ComponentIndustrial>2</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>60</massKg>
+    <boundsX>2</boundsX>
+    <boundsY>0.4</boundsY>
+    <boundsZ>1.4</boundsZ>
+    <surfaceMountable>true</surfaceMountable>
+    <fineOffsetRangeMeters>0.3</fineOffsetRangeMeters>
+    <fineRotationRangeDegrees>10</fineRotationRangeDegrees>
+    <heatDissipationWatts>30000</heatDissipationWatts>
+  </ShipPartDef>
+
+  <!-- ② 必需安装座的重件：requiresSocket=true；装到动态表面/对接接口会被核心拒绝（缺安装座）。 -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>PF_ShipPart_Debug_ReactorUnit</defName>
+    <label>调试反应堆机组</label>
+    <description>重件样例：只能安装在提供 Socket 接口的实体安装座上，不能直接吸附到动态表面。需要先在船体上装好安装座。</description>
+    <category>reactor</category>
+    <assemblyCost>
+      <Steel>160</Steel>
+      <ComponentIndustrial>8</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>800</massKg>
+    <boundsX>2.4</boundsX>
+    <boundsY>1.8</boundsY>
+    <boundsZ>2.4</boundsZ>
+    <requiresSocket>true</requiresSocket>
+    <surfaceMountable>false</surfaceMountable>
+    <fineOffsetRangeMeters>0.2</fineOffsetRangeMeters>
+    <fineRotationRangeDegrees>10</fineRotationRangeDegrees>
+    <powerSupplyWatts>120000</powerSupplyWatts>
+  </ShipPartDef>
+
+  <!-- ⑤ 安装座件：提供 kind=Socket 的 reactor_socket 接口；自身可吸附到表面（surfaceMountable=true）。
+       接口宽/高 2.6m 要能容下 2.4m x 2.4m 的反应堆机组；微调范围留给反应堆零件自身声明（接口字段留 0 = 回退到零件值）。 -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>PF_ShipPart_Debug_ReactorMount</defName>
+    <label>调试反应堆安装座</label>
+    <description>实体安装座样例：先吸附到船体表面，再把反应堆机组装到它的 reactor_socket 接口上；接口带 2.6m x 2.6m 的承托面。</description>
+    <category>structure</category>
+    <assemblyCost>
+      <Steel>90</Steel>
+      <ComponentIndustrial>3</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>180</massKg>
+    <boundsX>3</boundsX>
+    <boundsY>0.6</boundsY>
+    <boundsZ>3</boundsZ>
+    <surfaceMountable>true</surfaceMountable>
+    <fineOffsetRangeMeters>0.15</fineOffsetRangeMeters>
+    <fineRotationRangeDegrees>10</fineRotationRangeDegrees>
+    <interfaces>
+      <li>
+        <id>reactor_socket</id>
+        <kind>Socket</kind>
+        <x>0</x>
+        <y>0.3</y>
+        <z>0</z>
+        <normalX>0</normalX>
+        <normalY>1</normalY>
+        <normalZ>0</normalZ>
+        <upX>0</upX>
+        <upY>0</upY>
+        <upZ>1</upZ>
+        <width>2.6</width>
+        <height>2.6</height>
+        <allowRotation>true</allowRotation>
+        <allowContinuousRotation>true</allowContinuousRotation>
+        <allowFolded>true</allowFolded>
+      </li>
+    </interfaces>
+  </ShipPartDef>
+
+  <!-- ③ 折叠件：收拢尺寸小、展开尺寸大且带额外净空。
+       装到船体 surface+x（+X 面）时：收拢后贴面不碰 top_bow 上的安装座；展开净空会撞到 top_bow 的安装座 ⇒ 设计器分别反馈“可收拢/展开受阻”。 -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>PF_ShipPart_Debug_FoldRadiator</defName>
+    <label>调试折叠散热板</label>
+    <description>折叠件样例：收拢后是窄条，可贴着船体安装；展开后向四周伸出散热净空。收拢可装不代表展开可行，展开受阻时要另行避让。</description>
+    <category>radiator</category>
+    <assemblyCost>
+      <Steel>55</Steel>
+      <ComponentIndustrial>2</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>90</massKg>
+    <boundsX>2</boundsX>
+    <boundsY>0.6</boundsY>
+    <boundsZ>1.8</boundsZ>
+    <folds>true</folds>
+    <foldedBoundsX>2</foldedBoundsX>
+    <foldedBoundsY>0.35</foldedBoundsY>
+    <foldedBoundsZ>1.8</foldedBoundsZ>
+    <deployedClearanceX>0.6</deployedClearanceX>
+    <deployedClearanceY>1.2</deployedClearanceY>
+    <deployedClearanceZ>1.4</deployedClearanceZ>
+    <surfaceMountable>true</surfaceMountable>
+    <fineOffsetRangeMeters>0.25</fineOffsetRangeMeters>
+    <fineRotationRangeDegrees>15</fineRotationRangeDegrees>
+  </ShipPartDef>
+
+  <!-- ④ 对接端口件：提供 kind=Docking 的 dock 接口（零件局部朝外 +Y 面，即 (0, 0.6, 0) 法线 +Y）。
+       装到船体 -Z 面时，该接口朝世界 -Z 外侧；Docking 接口不能挂外部零件，由 DockPlanner 消费。
+       channel 0.5–8m、可通行 + 机械对接都声明；是否真的能对接由核心按实际几何/姿态判定，这里不预设玩法。 -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>PF_ShipPart_Debug_DockingPort</defName>
+    <label>调试对接端口</label>
+    <description>对接接口样例：前端面提供标准对接端口，供物理对接核心搜索可用姿态；不能作为外部零件的挂接座。</description>
+    <category>docking</category>
+    <assemblyCost>
+      <Steel>70</Steel>
+      <ComponentIndustrial>3</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>140</massKg>
+    <boundsX>2.2</boundsX>
+    <boundsY>1.2</boundsY>
+    <boundsZ>2</boundsZ>
+    <surfaceMountable>true</surfaceMountable>
+    <fineOffsetRangeMeters>0.2</fineOffsetRangeMeters>
+    <fineRotationRangeDegrees>8</fineRotationRangeDegrees>
+    <interfaces>
+      <li>
+        <id>dock</id>
+        <kind>Docking</kind>
+        <x>0</x>
+        <y>0.6</y>
+        <z>0</z>
+        <normalX>0</normalX>
+        <normalY>1</normalY>
+        <normalZ>0</normalZ>
+        <upX>0</upX>
+        <upY>0</upY>
+        <upZ>1</upZ>
+        <width>1.6</width>
+        <height>1.6</height>
+        <allowRotation>false</allowRotation>
+        <allowContinuousRotation>false</allowContinuousRotation>
+        <channelMinLength>0.5</channelMinLength>
+        <channelMaxLength>8</channelMaxLength>
+        <supportsTraversable>true</supportsTraversable>
+        <supportsMechanical>true</supportsMechanical>
+        <sharePower>true</sharePower>
+        <shareFuel>true</shareFuel>
+        <shareCargo>false</shareCargo>
+      </li>
+    </interfaces>
+  </ShipPartDef>
+
+  <!-- 调试船体接口布局（根件，不作为可挂载外部件进入选件目录——设计器按 category=hull 排除）。
+       船体真实外形仍以 CraftDesign.hull.bounds 为准（样例启动器设为 12 x 4 x 10m）；本 Def 只贡献显式接口。
+       覆盖了 6 个动态表面 ID（surface±x/±y/±z），否则核心会在同面再生成一个重合的动态表面；
+       另外在顶面 x=±4.5 增加 top_bow/top_stern 两个额外表面。接口位置 = 船体局部坐标（原点在船体包围盒中心）。 -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>PF_ShipPart_Debug_HullFrame</defName>
+    <label>调试船体框架</label>
+    <description>调试船体接口布局：12 x 4 x 10m 的盒式船体，顶面 3 个安装面（中部/船首/船尾）与四周 5 个表面接口，用来演示多件同船装配与船首扩建。仅作为根船体接口来源，不作为外部零件挂载。</description>
+    <category>hull</category>
+    <assemblyCost>
+      <Steel>300</Steel>
+      <ComponentIndustrial>12</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>1500</massKg>
+    <boundsX>12</boundsX>
+    <boundsY>4</boundsY>
+    <boundsZ>10</boundsZ>
+    <surfaceMountable>true</surfaceMountable>
+    <interfaces>
+      <li>
+        <id>surface+y</id>
+        <kind>Surface</kind>
+        <x>0</x><y>2</y><z>0</z>
+        <normalX>0</normalX><normalY>1</normalY><normalZ>0</normalZ>
+        <upX>0</upX><upY>0</upY><upZ>1</upZ>
+        <width>4</width><height>4</height>
+        <allowRotation>true</allowRotation>
+        <allowContinuousRotation>true</allowContinuousRotation>
+        <allowFolded>true</allowFolded>
+      </li>
+      <li>
+        <id>top_bow</id>
+        <kind>Surface</kind>
+        <x>4.5</x><y>2</y><z>0</z>
+        <normalX>0</normalX><normalY>1</normalY><normalZ>0</normalZ>
+        <upX>0</upX><upY>0</upY><upZ>1</upZ>
+        <width>3.2</width><height>3.2</height>
+        <allowRotation>true</allowRotation>
+        <allowContinuousRotation>true</allowContinuousRotation>
+        <allowFolded>true</allowFolded>
+      </li>
+      <li>
+        <id>top_stern</id>
+        <kind>Surface</kind>
+        <x>-4.5</x><y>2</y><z>0</z>
+        <normalX>0</normalX><normalY>1</normalY><normalZ>0</normalZ>
+        <upX>0</upX><upY>0</upY><upZ>1</upZ>
+        <width>3.2</width><height>3.2</height>
+        <allowRotation>true</allowRotation>
+        <allowContinuousRotation>true</allowContinuousRotation>
+        <allowFolded>true</allowFolded>
+      </li>
+      <li>
+        <id>surface+x</id>
+        <kind>Surface</kind>
+        <x>6</x><y>0</y><z>0</z>
+        <normalX>1</normalX><normalY>0</normalY><normalZ>0</normalZ>
+        <upX>0</upX><upY>1</upY><upZ>0</upZ>
+        <width>4</width><height>3.4</height>
+        <allowRotation>true</allowRotation>
+        <allowContinuousRotation>true</allowContinuousRotation>
+        <allowFolded>true</allowFolded>
+      </li>
+      <li>
+        <id>surface-x</id>
+        <kind>Surface</kind>
+        <x>-6</x><y>0</y><z>0</z>
+        <normalX>-1</normalX><normalY>0</normalY><normalZ>0</normalZ>
+        <upX>0</upX><upY>1</upY><upZ>0</upZ>
+        <width>4</width><height>3.4</height>
+        <allowRotation>true</allowRotation>
+        <allowContinuousRotation>true</allowContinuousRotation>
+        <allowFolded>true</allowFolded>
+      </li>
+      <li>
+        <id>surface+z</id>
+        <kind>Surface</kind>
+        <x>0</x><y>0</y><z>5</z>
+        <normalX>0</normalX><normalY>0</normalY><normalZ>1</normalZ>
+        <upX>0</upX><upY>1</upY><upZ>0</upZ>
+        <width>4</width><height>3</height>
+        <allowRotation>true</allowRotation>
+        <allowContinuousRotation>true</allowContinuousRotation>
+        <allowFolded>true</allowFolded>
+      </li>
+      <li>
+        <id>surface-z</id>
+        <kind>Surface</kind>
+        <x>0</x><y>0</y><z>-5</z>
+        <normalX>0</normalX><normalY>0</normalY><normalZ>-1</normalZ>
+        <upX>0</upX><upY>1</upY><upZ>0</upZ>
+        <width>4</width><height>3</height>
+        <allowRotation>true</allowRotation>
+        <allowContinuousRotation>true</allowContinuousRotation>
+        <allowFolded>true</allowFolded>
+      </li>
+      <li>
+        <id>surface-y</id>
+        <kind>Surface</kind>
+        <x>0</x><y>-2</y><z>0</z>
+        <normalX>0</normalX><normalY>-1</normalY><normalZ>0</normalZ>
+        <upX>0</upX><upY>0</upY><upZ>1</upZ>
+        <width>4</width><height>4</height>
+        <allowRotation>true</allowRotation>
+        <allowContinuousRotation>true</allowContinuousRotation>
+        <allowFolded>true</allowFolded>
+      </li>
+    </interfaces>
+  </ShipPartDef>
+</Defs>

@@ -16,8 +16,9 @@
     <passability>Standable</passability>
     <graphicData>
       <graphicClass>Graphic_Single</graphicClass>
-      <texPath>Things/Building/SpaceLaunchTechnology/LaunchPadS</texPath>
-      <drawSize>(2,2)</drawSize>
+      <drawRotated>false</drawRotated>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/UmbilicalTower</texPath>
+      <drawSize>(1,1)</drawSize>
     </graphicData>
     <statBases>
       <Flammability>0</Flammability>

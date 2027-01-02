@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_ShipPart_Debug_Radiator.label>Debug Radiator</PF_ShipPart_Debug_Radiator.label>
+  <PF_ShipPart_Debug_Radiator.description>Surface-mountable sample part: a thin radiator panel that snaps directly onto hull or part surface interfaces without a socket.</PF_ShipPart_Debug_Radiator.description>
+  <PF_ShipPart_Debug_ReactorUnit.label>Debug Reactor Unit</PF_ShipPart_Debug_ReactorUnit.label>
+  <PF_ShipPart_Debug_ReactorUnit.description>Heavy sample part: requires a real socket interface. It cannot snap onto a dynamic surface; mount it on a reactor mount first.</PF_ShipPart_Debug_ReactorUnit.description>
+  <PF_ShipPart_Debug_ReactorMount.label>Debug Reactor Mount</PF_ShipPart_Debug_ReactorMount.label>
+  <PF_ShipPart_Debug_ReactorMount.description>Socket sample part: mount it on a hull surface, then seat the reactor unit on its reactor_socket interface (2.6 m x 2.6 m bearing face).</PF_ShipPart_Debug_ReactorMount.description>
+  <PF_ShipPart_Debug_FoldRadiator.label>Debug Folding Radiator</PF_ShipPart_Debug_FoldRadiator.label>
+  <PF_ShipPart_Debug_FoldRadiator.description>Folding sample part: compact when folded and safe to mount, but its deployed clearance reaches well beyond the folded footprint. Folded-valid does not imply deployed-valid.</PF_ShipPart_Debug_FoldRadiator.description>
+  <PF_ShipPart_Debug_DockingPort.label>Debug Docking Port</PF_ShipPart_Debug_DockingPort.label>
+  <PF_ShipPart_Debug_DockingPort.description>Docking interface sample: exposes a standard docking port on its forward face for the physical docking core. Docking interfaces cannot accept external parts.</PF_ShipPart_Debug_DockingPort.description>
+  <PF_ShipPart_Debug_HullFrame.label>Debug Hull Frame</PF_ShipPart_Debug_HullFrame.label>
+  <PF_ShipPart_Debug_HullFrame.description>Debug hull interface layout: a 12 x 4 x 10 m box hull with three top mounting faces (center, bow, stern) and five side faces. It only supplies root hull interfaces and is not an attachable part.</PF_ShipPart_Debug_HullFrame.description>
+</LanguageData>

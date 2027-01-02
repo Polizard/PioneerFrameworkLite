@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    NFexp = PFL 的内容附属包（独立程序集）。
+    · 只引用 PFL 的已交付程序集（HintPath → 1.7/Assemblies/PioneerFrameworkLite.dll），
+      不使用 ProjectReference ⇒ 构建 NFexp 永远不会重建/覆盖 PFL 的交付件。
+    · Release 只把 NFexp.dll 写到 NFexp/1.7/Assemblies/；Debug 写项目内 bin/。
+    · 游戏引用（RimWorld / 0Harmony）由 Source/GameReferences.props 统一提供，不复制进 Mod 目录。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>NFexp</RootNamespace>
+    <AssemblyName>NFexp</AssemblyName>
+    <OutputPath Condition="'$(Configuration)' == 'Release'">..\..\NFexp\1.7\Assemblies\</OutputPath>
+    <OutputPath Condition="'$(Configuration)' != 'Release'">bin\$(Configuration)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Deterministic>true</Deterministic>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="**\*.cs" Exclude="obj\**;bin\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="PioneerFrameworkLite">
+      <HintPath>..\..\1.7\Assemblies\PioneerFrameworkLite.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Import Project="..\GameReferences.props" />
+</Project>

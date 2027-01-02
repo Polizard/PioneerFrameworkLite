@@ -1,6 +1,8 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：fd0a230
 using System;
 using PioneerFramework.Celestial;
 using PioneerFramework.Launch;
+using PioneerFramework.Megastructures;
 using RimWorld.Planet;
 using UnityEngine;
 using Verse;
@@ -132,5 +134,36 @@ internal static class WorldNativeCamera
         var parent = manager!.GetBodyById(body.ParentBodyId);
         return WorldCameraTuning.MaximumAltitude(layer.Radius, layer.ExtraCameraAltitude, WorldCameraDriver.MinAltitude,
             body.radius, body.OrbitPeriapsis, body.gravitationalParameter, parent?.gravitationalParameter);
+    }
+
+    /// <summary>
+    /// **换层后的唯一高度归一入口**（2026-11-27「相机高度跨层污染」）：
+    /// 相机高度是全局共享、但只对"当前层半径"有意义 ⇒ 每次我们改 <c>PlanetLayer.Selected</c> 之后，
+    /// 都要按 <c>newRadius / oldRadius</c> 缩放并夹到新层自身区间（下限 = 原生 MinAltitude，
+    /// 上限 = <see cref="MaximumAltitude(PlanetLayer)"/> 给出的 per-layer 上限）。
+    /// 源层缺失/半径退化时保持高度不动，只打一行 debug（宽容，不打断换层）。
+    /// 规则本体在数据层 <see cref="LayerCameraAltitude"/>（有 Pure.Tests）。
+    /// </summary>
+    internal static void NormalizeAltitudeForLayerSwitch(WorldCameraDriver? driver, PlanetLayer? from, PlanetLayer? to)
+    {
+        if (driver == null || to == null) return;
+        if (ReferenceEquals(from, to)) return;
+        float oldAltitude = driver.altitude;
+        float maximum = MaximumAltitude(to);
+        if (!LayerCameraAltitude.TryNormalizeAltitude(oldAltitude, from?.Radius, to.Radius,
+                WorldCameraDriver.MinAltitude, maximum, out float altitude))
+        {
+            Log.Message("[PFL Nav] 层高度归一：源层不可用，保持高度 alt=" + oldAltitude.ToString("F0")
+                        + " → #" + to.LayerID + " r=" + to.Radius.ToString("F0"));
+            return;
+        }
+        driver.altitude = altitude;
+        DesiredAltitude(driver) = altitude;
+        Log.Message("[PFL Nav] 层高度归一：#" + (from == null ? "-" : from.LayerID.ToString())
+                    + " r=" + (from == null ? "-" : from.Radius.ToString("F0"))
+                    + " alt=" + oldAltitude.ToString("F0")
+                    + " → #" + to.LayerID
+                    + " r=" + to.Radius.ToString("F0")
+                    + " alt=" + altitude.ToString("F0"));
     }
 }

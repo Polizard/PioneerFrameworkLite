@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using PioneerFramework;
 using Verse;
@@ -53,6 +54,39 @@ namespace PioneerFramework.Tests
                 };
                 Assert.True(dst.AddPart(part));
                 Assert.Equal(5, part.partId);
+            }
+            finally
+            {
+                SafeStop();
+                if (File.Exists(path)) File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void PartOwner_Rehooks_OnLoad()
+        {
+            // P0-4：owner 不序列化；读档必须重挂（headless 的 LoadingVars 路径 / 真读档 PostLoadInit 路径都挂）。
+            SafeStop();
+            var src = new SpaceEntity(44, 0);
+            var part = new SpacePart
+            {
+                partId = 1,
+                defName = "PF_ShipPart_Cube",
+                positionShip = new DVector3(1, 2, 3),
+                boundsSizeShip = new DVector3(2, 2, 2),
+            };
+            src.SetParts(new List<SpacePart> { part });
+            string path = SaveToTemp(src);
+            try
+            {
+                var dst = new SpaceEntity();
+                Scribe.loader.InitLoading(path);
+                dst.ExposeData();
+                Scribe.ExitNode();
+                Scribe.mode = LoadSaveMode.Inactive;
+
+                Assert.Single(dst.Parts);
+                Assert.Same(dst, dst.Parts[0].owner);
             }
             finally
             {

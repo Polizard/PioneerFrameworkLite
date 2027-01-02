@@ -48,9 +48,25 @@ namespace PioneerFramework
         /// **任何参数非正 ⇒ 返回惰性剖面**（`IsActive == false`、`Density` 恒 0）。
         /// </summary>
         public static AtmosphereProfile Build(double rho0, double scaleHeight, double topAltitude)
+            => Build(rho0, scaleHeight, topAltitude, 0.0, 0.0, 0.0);
+
+        /// <summary>
+        /// P0-3：带热力学的剖面（v2 压力大气）。p/T/a 要么全有（>0、有限），要么全无（v1 密度-only）；
+        /// 半份热力学 = 数据错误，抛 <see cref="ArgumentException"/>，不拿默认值补。
+        /// </summary>
+        public static AtmosphereProfile Build(double rho0, double scaleHeight, double topAltitude,
+            double pressureAtSurface, double temperatureKelvin, double soundSpeedMps)
         {
+            bool anyThermo = pressureAtSurface != 0.0 || temperatureKelvin != 0.0 || soundSpeedMps != 0.0;
+            if (anyThermo && (!(pressureAtSurface > 0.0) || !(temperatureKelvin > 0.0) || !(soundSpeedMps > 0.0) ||
+                !double.IsFinite(pressureAtSurface) || !double.IsFinite(temperatureKelvin) || !double.IsFinite(soundSpeedMps)))
+                throw new ArgumentException("InvalidAtmosphereThermodynamics");
+
             if (!(rho0 > 0.0) || !(scaleHeight > 0.0) || !(topAltitude > 0.0))
+            {
+                if (anyThermo) throw new ArgumentException("InvalidAtmosphereThermodynamics");
                 return default(AtmosphereProfile);
+            }
 
             double step = topAltitude / (TableSize - 1);
             var table = new double[TableSize];
@@ -59,7 +75,38 @@ namespace PioneerFramework
 
             anyActive++;
             return new AtmosphereProfile(rho0, scaleHeight, topAltitude,
-                (TableSize - 1) / topAltitude, table);
+                (TableSize - 1) / topAltitude, table,
+                pressureAtSurface, temperatureKelvin, soundSpeedMps);
+        }
+    }
+
+    /// <summary>
+    /// P0-3：一次大气采样（值类型；物理层每群按 `(时刻, 位置, 速度, 天体)` 缓存复用）。
+    /// · `hasMedium=false` ⇒ 无剖面/出大气顶 = 合法真空（不是数据错误）；
+    /// · `hasMedium=true &amp;&amp; !hasThermodynamics` ⇒ v1 密度-only 有介质但缺 p/T/a，
+    ///   消费者必须报红/失败，**不得**用 340 m/s 等常数补；
+    /// · `wind` 默认零（整层共转；将来风场填这里）。
+    /// </summary>
+    public readonly struct AtmosphereSample
+    {
+        public readonly double density;
+        public readonly double pressure;
+        public readonly double temperature;
+        public readonly double soundSpeed;
+        public readonly DVector3 wind;
+        public readonly bool hasMedium;
+        public readonly bool hasThermodynamics;
+
+        public AtmosphereSample(double density, double pressure, double temperature, double soundSpeed,
+            DVector3 wind, bool hasMedium, bool hasThermodynamics)
+        {
+            this.density = density;
+            this.pressure = pressure;
+            this.temperature = temperature;
+            this.soundSpeed = soundSpeed;
+            this.wind = wind;
+            this.hasMedium = hasMedium;
+            this.hasThermodynamics = hasThermodynamics;
         }
     }
 
@@ -83,6 +130,15 @@ namespace PioneerFramework
         /// <summary>大气顶高度 (m)（= `CelestialBodyInfo.atmosphereThickness`；h ≥ 它 ⇒ ρ ≡ 0）。惰性剖面 = 0。</summary>
         public readonly double topAltitude;
 
+        /// <summary>P0-3：地表压力 (Pa)；v1 密度-only 或惰性剖面 = 0。</summary>
+        public readonly double pressureAtSurface;
+
+        /// <summary>P0-3：温度 (K)（当前天体模型等温）；v1/惰性 = 0。</summary>
+        public readonly double temperatureKelvin;
+
+        /// <summary>P0-3：当地音速 (m/s)（等温；将来非等温时扩表）；v1/惰性 = 0。</summary>
+        public readonly double soundSpeedMps;
+
         /// <summary>`(TableSize−1)/topAltitude`：热路径一次乘法取索引（省一次除法）。</summary>
         private readonly double invStep;
 
@@ -90,17 +146,42 @@ namespace PioneerFramework
         private readonly double[]? table;
 
         internal AtmosphereProfile(double rho0, double scaleHeight, double topAltitude,
-            double invStep, double[] table)
+            double invStep, double[] table,
+            double pressureAtSurface, double temperatureKelvin, double soundSpeedMps)
         {
             this.rho0 = rho0;
             this.scaleHeight = scaleHeight;
             this.topAltitude = topAltitude;
             this.invStep = invStep;
             this.table = table;
+            this.pressureAtSurface = pressureAtSurface;
+            this.temperatureKelvin = temperatureKelvin;
+            this.soundSpeedMps = soundSpeedMps;
         }
 
         /// <summary>是否有效（参数齐、表已建）。false ⇒ <see cref="Density"/> 恒 0。</summary>
         public bool IsActive => table != null;
+
+        /// <summary>P0-3：剖面是否带齐 p/T/a（v2 压力大气）。v1 密度-only = false。</summary>
+        public bool HasThermodynamics => table != null && pressureAtSurface > 0.0 && temperatureKelvin > 0.0 && soundSpeedMps > 0.0;
+
+        /// <summary>
+        /// P0-3 唯一采样入口：ρ/p/T/a（wind 当前 0）。h≥顶/无剖面 ⇒ 无介质（合法零）；
+        /// h≤0 钳到地表；p 与 ρ 用同一张表/权重（p = p0·ρ/ρ0，不另建表）。
+        /// 热路径只做算术，无分配/超越函数。
+        /// </summary>
+        public AtmosphereSample Sample(double altitudeMeters)
+        {
+            if (table == null || !(altitudeMeters < topAltitude)) return default;
+            double rho = Density(altitudeMeters);
+            if (!(rho > 0.0)) return default;
+            bool thermo = HasThermodynamics;
+            return new AtmosphereSample(rho,
+                thermo ? pressureAtSurface * (rho / rho0) : 0.0,
+                thermo ? temperatureKelvin : 0.0,
+                thermo ? soundSpeedMps : 0.0,
+                DVector3.zero, true, thermo);
+        }
 
         /// <summary>
         /// **"气动不可忽略"判据（[A6] 的唯一语义）**：高度在 `k·H` 之下、且在大气顶之下。

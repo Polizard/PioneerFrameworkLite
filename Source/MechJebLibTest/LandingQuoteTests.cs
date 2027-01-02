@@ -147,6 +147,26 @@ namespace PioneerFramework.Tests
                 Assert.True(q.surfaceDistance > q.maxDistance);
         }
 
+        /// <summary>
+        /// ⭐ 逆行自转（omega &lt; 0）必须被接受：2026-12-09 游戏内月球（-1.98E-005 rad/s）三条报价红，
+        /// 根因是旧守卫 `omega > 0`。这里断言逆行时 Δv = vCirc + |omega|·R（地表同向速度取反）。
+        /// 0 仍由 `MissingParams_AreRejectedNotAssumed` 拒绝。
+        /// </summary>
+        [Fact]
+        public void RetrogradeOmega_IsAcceptedAndQuotesOppositeSurfaceMotion()
+        {
+            double r = R_Moon + 1_800_000.0;
+            double vCirc = System.Math.Sqrt(Mu_Moon / r);
+            double retrograde = -OmegaMoon;
+
+            var q = LandingQuote.Evaluate(new DVector3(r, 0, 0), new DVector3(0, 0, vCirc),
+                Zero, Zero, R_Moon, retrograde, new DVector3(1, 0, 0), 0.0);
+
+            Assert.True(q.ok, q.reason);
+            Assert.Equal(vCirc - retrograde * R_Moon, q.deltaV, 2);        // = vCirc + OmegaMoon·R_Moon
+            Assert.InRange(q.deltaV, 1250.0, 1350.0);                      // ≈1289.8
+        }
+
         /// <summary>参数不全 ⇒ **拒绝**（不冒充可行），且理由非空 —— 与本库"缺参不冒充"的既有纪律一致。</summary>
         [Fact]
         public void MissingParams_AreRejectedNotAssumed()

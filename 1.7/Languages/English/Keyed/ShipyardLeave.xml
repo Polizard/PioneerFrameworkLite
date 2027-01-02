@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <!-- T8 shipyard undock and first in-dock refuel (standalone file; Shipyard.xml / NFexp_UI*.xml untouched). -->
+  <PF_Shipyard_LeaveSection>Undock and first refuel</PF_Shipyard_LeaveSection>
+  <PF_Shipyard_LeaveCheck>Check undock</PF_Shipyard_LeaveCheck>
+  <PF_Shipyard_LeaveAction>Undock</PF_Shipyard_LeaveAction>
+  <PF_Shipyard_LeaveConfirm>Confirm undock?\nStation #{0} → ship under construction #{1} ({2} deck cells)\nAn independent vacuum map {3}x{4} will be created; the new ship gets its own entity/group and inherits station motion. The station map, order and workstation are released; failures roll back automatically.</PF_Shipyard_LeaveConfirm>
+  <PF_Shipyard_LeaveOk>Undock complete: {0}</PF_Shipyard_LeaveOk>
+  <PF_Shipyard_LeaveFailed>Undock failed: {0}</PF_Shipyard_LeaveFailed>
+  <PF_Shipyard_LeavePreview>Undock check: {0}</PF_Shipyard_LeavePreview>
+  <PF_Shipyard_LeavePreviewOk>Ready to undock · {0} deck cells → independent vacuum map {1}x{2} (anchor station #{3})</PF_Shipyard_LeavePreviewOk>
+  <PF_Shipyard_LeavePreviewBlocked>Cannot undock yet: {0}</PF_Shipyard_LeavePreviewBlocked>
+  <PF_Shipyard_LeaveTankPick>Target tank: {0}</PF_Shipyard_LeaveTankPick>
+  <PF_Shipyard_LeaveTankOption>{0} · {1} · {2}/{3} kg (free {4})</PF_Shipyard_LeaveTankOption>
+  <PF_Shipyard_RefuelLabel>Refuel from this station</PF_Shipyard_RefuelLabel>
+  <PF_Shipyard_RefuelPreview>Station available {0} kg (actual {1}/{2}, reserve {3}) · target tank free {4} kg · this transfer {5} kg</PF_Shipyard_RefuelPreview>
+  <PF_Shipyard_RefuelPreviewBlocked>Refuel check: {0}</PF_Shipyard_RefuelPreviewBlocked>
+  <PF_Shipyard_RefuelKg>Amount</PF_Shipyard_RefuelKg>
+  <PF_Shipyard_RefuelAction>Refuel</PF_Shipyard_RefuelAction>
+  <PF_Shipyard_RefuelOk>{0}</PF_Shipyard_RefuelOk>
+  <PF_Shipyard_RefuelFailed>Refuel failed: {0}</PF_Shipyard_RefuelFailed>
+  <PF_Shipyard_RefuelInvalidKg>Enter a valid refuel amount (kg).</PF_Shipyard_RefuelInvalidKg>
+  <PF_Shipyard_RefuelNoTank>no compatible tank</PF_Shipyard_RefuelNoTank>
+</LanguageData>

@@ -40,7 +40,9 @@ namespace PioneerFramework.SpaceAI
                 if (map == null) throw new InvalidOperationException("Encounter ship map generation failed");
                 map.Parent.SetFaction(faction);
                 var entity = new SpaceEntity(eid, faction.loadID) {GroupId = gid, HasMap = true, IsMovable = true, IsAffectedByGravity = true, CanInteract = true};
-                var hull = new SpacePart {partId = 1, defName = "PF_ShipPart_Cube", boundsSizeShip = new DVector3(template.width,8,template.height),
+                var hull = new SpacePart {partId = 1, defName = "PF_ShipPart_Cube",
+                    boundsSizeShip = MapPartEnvelope.Size(template.width, template.height),
+                    boundsCenterShip = MapPartEnvelope.CenterOffset,
                     hp = 100, isIndestructible = true};
                 hull.AddComponent(new HullMassComponent {mass = template.dryMass});
                 entity.SetParts(new List<SpacePart> {hull});

@@ -36,6 +36,7 @@ namespace PioneerFramework.Tests
             defName = "PF_ShipPart_Cube",
             positionShip = new DVector3(1.5, -2.0, 3.25),
             boundsSizeShip = new DVector3(4, 5, 6),
+            boundsCenterShip = new DVector3(0.25, 2.5, -0.75),
             hp = 42.5f,
             isDestroyed = true,
             isIndestructible = true,   // ★ 批 -1 修复点：此前漏盘 ⇒ 读档后站体变可毁
@@ -78,6 +79,9 @@ namespace PioneerFramework.Tests
                 Assert.Contains("<hp>42.5</hp>", xml);
                 Assert.Contains("<partId>7</partId>", xml);
                 Assert.Contains("<positionShip_x>1.5</positionShip_x>", xml);
+                Assert.Contains("<boundsCenterShip_x>0.25</boundsCenterShip_x>", xml);
+                Assert.Contains("<boundsCenterShip_y>2.5</boundsCenterShip_y>", xml);
+                Assert.Contains("<boundsCenterShip_z>-0.75</boundsCenterShip_z>", xml);
                 Assert.Contains("<rotationShip_w>", xml);
                 Assert.Contains("<shape>Cylinder</shape>", xml);
                 Assert.Contains("<stageId>3</stageId>", xml);
@@ -148,6 +152,9 @@ namespace PioneerFramework.Tests
                 Assert.Equal(4.0, dst.boundsSizeShip.x, 6);
                 Assert.Equal(5.0, dst.boundsSizeShip.y, 6);
                 Assert.Equal(6.0, dst.boundsSizeShip.z, 6);
+                Assert.Equal(0.25, dst.boundsCenterShip.x, 6);
+                Assert.Equal(2.5, dst.boundsCenterShip.y, 6);
+                Assert.Equal(-0.75, dst.boundsCenterShip.z, 6);
                 Assert.Equal(42.5f, dst.hp, 3);
                 Assert.True(dst.isDestroyed);
                 Assert.True(dst.isIndestructible, "★ isIndestructible 必须活过往返（批 -1 修复 #1 的判据）");

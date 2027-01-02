@@ -22,9 +22,10 @@ namespace PioneerFramework.Landing
             transit = null;
             if (group.FactionId != Faction.OfPlayer.loadID || Manager.FindForGroup(group.GroupId) != null || !string.IsNullOrEmpty(group.LandingTaskId))
             { report = LandingReport.Reject("PFL_LandingGroupUnavailable"); return false; }
-            if (!sg.TryQuoteLanding(group, bodyId, target, out var quote, out _, out _, out _, out string? reason))
-            { report = LandingReport.Reject("PFL_LandingQuoteRejected", reason ?? ""); return false; }
             if (!LandingSourceMapService.TryCollect(sg, group, out var sources, out var mapless, out report)) return false;
+            // 纯 mapless 编队没有源地图可回收，不能走"选 tile 主动降落"并先扣料；有图船保持原路径。
+            if (sources.Count == 0)
+            { report = LandingReport.Reject("PFL_LandingNoSourceMap"); return false; }
             var largest = new IntVec2(0, 0);
             foreach (var source in sources)
             {
@@ -32,13 +33,36 @@ namespace PioneerFramework.Landing
                 source.SourceCells = footprint!.SourceCells.ToList();
                 largest.x = Math.Max(largest.x, footprint.SourceBounds.Width); largest.z = Math.Max(largest.z, footprint.SourceBounds.Height);
             }
+            // P1-2：先解析实得格，再报价/扣料；否则无图/被占时报价的是原选格，实得格是 BFS 后的另一格。
+            PlanetTile originalTarget = target;
+            report = LandingDestinationService.TryResolveInitialTarget(target, out target);
+            if (!report.Success) return false;
             report = LandingDestinationService.Check(target, bodyId, LandingDestinationService.RequiredMapSize(largest));
             if (!report.Success) return false;
+            if (!sg.TryQuoteLanding(group, bodyId, target, out var quote, out _, out _, out var spot, out string? reason))
+            { report = LandingReport.Reject("PFL_LandingQuoteRejected", reason ?? ""); return false; }
+
+            var mgr = Current.Game?.GetComponent<CelestialBodyManager>();
+            if (mgr == null) { report = LandingReport.Reject("PFL_LandingDestinationUnavailable"); return false; }
+            double physicsTick = TimeScaleManager.GetPhysicsTickSafe();
+            bool provider = mgr.TryGetCelestialRuntime(out _);
+            var frame = provider ? mgr.BodyFrameOffset(bodyId, physicsTick) : default;
+            DVector3 offPos = provider ? frame.Position : mgr.GetBodyPositionParent(bodyId, physicsTick);
+            DVector3 offVel = provider ? frame.Velocity : mgr.GetBodyVelocityParent(bodyId, physicsTick);
+            var ll = Launch.GetSurfaceState.BodyLongLat(mgr, bodyId, quote.tilePos - offPos, physicsTick);
             var task = new LandingTaskData
             {
                 GroupId = group.GroupId, EntityIds = group.GetEntityIds().OrderBy(x => x).ToList(), MaplessEntityIds = mapless,
                 TargetBodyId = bodyId, TargetTile = target, StartPosition = group.CurrentOrbit.positionSystem,
-                DepartureCenter = (SystemVec3)ViewFrame.BodySystemPosition(bodyId, TimeScaleManager.GetPhysicsTickSafe()),
+                StartVelocity = group.CurrentOrbit.velocitySystem, StartPhysicsTick = physicsTick,
+                DepartureCenter = (SystemVec3)offPos, DepartureVelocity = (SystemVec3)offVel,
+                DestinationResolved = true,
+                Destination = new LandingDestinationSnapshot
+                {
+                    Tile = target, HasQuote = true, DeltaV = quote.deltaV,
+                    SurfaceDistance = quote.surfaceDistance, MaxSurfaceDistance = quote.maxDistance,
+                    LatitudeRad = ll.Latitude, LongitudeRad = ll.Longitude, Spot = spot
+                },
                 StartTick = Find.TickManager.TicksGame, DurationTicks = durationTicks > 0 ? durationTicks : 180, SourceMaps = sources
             };
             LandingTransitWorldObject? marker = null;
@@ -70,16 +94,34 @@ namespace PioneerFramework.Landing
                     }
                 }
                 Manager.Tasks.Remove(task);
-                foreach (var obj in Find.WorldObjects.AllWorldObjects.OfType<LandingTransitWorldObject>().Where(w => w.Task == task).ToArray()) obj.Destroy();
+                DestroyMarkers(task);
             }, out string error);
             transit = success ? marker : null;
-            report = success ? LandingReport.Ok() : LandingReport.Reject("PFL_LandingExecutionError", error); return success;
+            report = success ? LandingReport.Ok() : LandingReport.Reject("PFL_LandingExecutionError", error);
+            if (success && target != originalTarget)
+                Messages.Message("PFL_LandingSiteAdjusted".Translate(target.tileId, spot, originalTarget.tileId),
+                    MessageTypeDefOf.TaskCompletion, false);
+            return success;
+        }
+        public static void DestroyMarkers(LandingTaskData task)
+        {
+            foreach (var obj in Find.WorldObjects.AllWorldObjects.OfType<LandingTransitWorldObject>().Where(w => w.Task == task).ToArray())
+                obj.Destroy();
         }
         public static LandingTransitWorldObject? EnsureMarker(LandingTaskData task)
         {
             if (!task.TargetTile.Valid) return null;
-            var marker = Find.WorldObjects.AllWorldObjects.OfType<LandingTransitWorldObject>().FirstOrDefault(w => w.Task == task);
-            if (marker != null) return marker;
+            var markers = Find.WorldObjects.AllWorldObjects.OfType<LandingTransitWorldObject>()
+                .Where(w => w.Task == task).ToArray();
+            var marker = markers.FirstOrDefault();
+            if (marker != null && marker.Tile == task.TargetTile)
+            {
+                foreach (var extra in markers.Where(m => m != marker)) extra.Destroy();
+                return marker;
+            }
+            // WorldObject.Tile 是字段型属性；已入世界的对象直接改 Tile 不更新世界索引 ⇒ 销毁重建。
+            // 同时清掉同任务的其它陈旧 marker（失败/换格遗留）。
+            foreach (var old in markers) old.Destroy();
             marker = (LandingTransitWorldObject)WorldObjectMaker.MakeWorldObject(DefDatabase<WorldObjectDef>.GetNamed("PF_LandingTransit"));
             marker.Task = task; marker.Tile = task.TargetTile; marker.SetFaction(Faction.OfPlayer); Find.WorldObjects.Add(marker); return marker;
         }
@@ -94,6 +136,7 @@ namespace PioneerFramework.Landing
         {
             task.ResumeStage = resume; task.FailureReason = report.Text;
             task.Status = blocked ? LandingTransitStatus.Blocked : LandingTransitStatus.FailedRecoverable;
+            if (blocked) DestroyMarkers(task);
             Log.Error("[PFL Landing " + task.TaskId + "] " + task.FailureReason);
         }
         public static bool TryResume(string id, out LandingReport report)

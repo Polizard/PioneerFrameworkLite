@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_EngineTestStand.label>open-air engine test stand</DMSNF_EngineTestStand.label>
+  <DMSNF_EngineTestStand.description>Test engines outdoors with a test console within 30 cells.</DMSNF_EngineTestStand.description>
+  <DMSNF_EngineTestConsole.label>engine test console</DMSNF_EngineTestConsole.label>
+  <DMSNF_EngineTestConsole.description>Researchers operate a test stand within 30 cells. Requires power.</DMSNF_EngineTestConsole.description>
+</LanguageData>

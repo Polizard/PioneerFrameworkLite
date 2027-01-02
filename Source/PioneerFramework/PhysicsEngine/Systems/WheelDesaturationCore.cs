@@ -75,6 +75,20 @@ namespace PioneerFramework
             }
         }
 
+        /// <summary>
+        /// **P0-1**：本步轮子**未能吸收**的引擎偏心力矩（船体系，N·m）——留给船体/控制闭环的部分。
+        /// 无轮（cap≤0）或 dt≤0 ⇒ 全矩；轮容量够 ⇒ 0；容量不够 ⇒ 与 <see cref="Step"/> 同一夹紧后的超出部分。
+        /// 本函数不改变 `Step` 的轮账本语义（RCS 卸载仍由调用方按 `Step` 走）。
+        /// </summary>
+        public static DVector3 UnabsorbedTorque(in DVector3 torqueBody, in DVector3 momentum, double capacity, double dt)
+        {
+            if (!(capacity > 0.0) || !(dt > 0.0)) return torqueBody;
+            DVector3 after = momentum - torqueBody * dt;
+            double mag = after.magnitude;
+            if (mag > capacity) after = after * (capacity / mag);
+            return torqueBody + (after - momentum) / dt;
+        }
+
         public static Outputs Step(in Inputs x)
         {
             double cap = x.Capacity > 0.0 ? x.Capacity : 0.0;

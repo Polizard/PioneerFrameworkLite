@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Patch>
+  <!--
+    船坞工程研究门（2026-12-27）：把 DMSNF_ShipyardEngineering 挂到 PFL 船坞/地表飞船装配/整箭总装相关 ThingDef 的
+    researchPrerequisites，使玩家在未完成研究前看不到这些建筑（原版建造菜单按 ThingDef 研究前置过滤）。
+    由 NFexp 内容包补丁实现：不修改 PFL 源文件；PFL 侧这些 Def 当前均无 researchPrerequisites。
+    ⚠ 本补丁目前只适用于这些 PFL Def 尚无 researchPrerequisites 的现状（PatchOperationAdd 直接加在 ThingDef 级）；
+       若 PFL 未来给这些 Def 自带研究前置，本补丁会产生重复元素，届时请改为向 researchPrerequisites 列表追加。
+       ContentValidationTests.ShipyardResearchGate_TargetsExistAndAreCurrentlyUngated 会核对目标存在且当前未带研究前置。
+  -->
+  <Operation Class="PatchOperationSequence">
+    <operations>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_Shipyard_Prefab"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_Shipyard_Core"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_Shipyard_Arm"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_Shipyard_Automation"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_Shipyard_Access"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_GroundCraft_Foundry"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_GroundCraft_FinalAssembly"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_GroundCraft_LaunchPad"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_GroundCraft_Shipyard"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_Building_RocketAssembler"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_Building_Rocket_Basic"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_Building_Rocket_Recoverable_Basic"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_Building_Booster_Returned_Basic"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_Building_Launchpad_Small"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_FinishedAssemblyRocket"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_Building_Control_Terminal"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_CraftModule_CommandConsole"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_CraftModule_ExpansionDock"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_CraftModule_LifeSupport"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+      <li Class="PatchOperationAdd">
+        <xpath>Defs/ThingDef[defName="PF_CraftModule_ShipyardCradle"]</xpath>
+        <value>
+          <researchPrerequisites>
+            <li>DMSNF_ShipyardEngineering</li>
+          </researchPrerequisites>
+        </value>
+      </li>
+    </operations>
+  </Operation>
+</Patch>

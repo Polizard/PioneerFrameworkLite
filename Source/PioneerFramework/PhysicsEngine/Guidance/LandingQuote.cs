@@ -77,7 +77,10 @@ namespace PioneerFramework
         {
             double maxDist = MaxSurfaceDistance(bodyRadius);
             bool badDir = !(tileDirFixed.sqrMagnitude > 1e-12);
-            if (!(bodyRadius > 0.0) || !(omega > 0.0) || badDir)
+            // 2026-12-09（用户授权，提案-20261209-逆行自转报价）：omega 允许为负（逆行自转）；
+            // 仍拒绝 0/NaN/Infinity —— 0 的既有 noOmega 判据不软化。
+            if (!(bodyRadius > 0.0) || double.IsNaN(omega) || double.IsInfinity(omega) ||
+                Math.Abs(omega) <= 1e-12 || badDir)
                 return new Result(false, 0.0, double.NaN, maxDist, DVector3.zero, DVector3.zero,
                     $"参数不完整（天体半径 {bodyRadius:F0} m、自转角速度 {omega:E2} rad/s、落点方向{(badDir ? "未给" : "已给")}）");
 

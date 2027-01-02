@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_UniversalDockingPort.label>Universal Docking Port</DMSNF_UniversalDockingPort.label>
+  <DMSNF_UniversalDockingPort.description>Universal docking port building for the station. Supports mechanical docking and traversable docking and can share power, propellant and cargo; it can be deconstructed, replaced or rebuilt. The fixed first-station core includes two, placed inside the left and right hull walls.</DMSNF_UniversalDockingPort.description>
+  <DMSNF_StationReactor.label>First-station reactor power unit</DMSNF_StationReactor.label>
+  <DMSNF_StationReactor.description>Self-starting power source for the first-station core. Produces power continuously without external fuel; deconstructible, and station equipment needs power again after removal.</DMSNF_StationReactor.description>
+  <DMSNF_StationHabitat.label>First-station habitat support unit</DMSNF_StationHabitat.label>
+  <DMSNF_StationHabitat.description>Habitat support device for the first-station core. Provides the actual Independent Map Habitat and Service capabilities; removing or destroying it removes those capabilities. Can be rebuilt inside the station.</DMSNF_StationHabitat.description>
+</LanguageData>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_StationCore.label>First-Station Core Section</DMSNF_StationCore.label>
+  <DMSNF_StationCore.description>Integrated external part of the first-station core: built-in propulsion, a control core and a 20,000 kg chemical propellant tank, with a 12 t dry mass. One universal docking port on each side (port-a / port-b). It can manoeuvre, operate autonomously, be remote-controlled, communicate and be refuelled. Habitat, docking-host and primary-map capabilities come from the deployed station and its real equipment.</DMSNF_StationCore.description>
+</LanguageData>

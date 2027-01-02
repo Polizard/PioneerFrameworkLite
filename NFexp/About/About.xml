@@ -15,9 +15,16 @@
       <displayName>先驱框架Lite</displayName>
       <downloadUrl>https://github.com/Polizard/PioneerFrameworkLite</downloadUrl>
     </li>
+    <li>
+      <packageId>brrainz.harmony</packageId>
+      <displayName>Harmony</displayName>
+      <downloadUrl>https://github.com/pardeike/HarmonyRimWorld/releases/latest</downloadUrl>
+      <steamWorkshopUrl>https://steamcommunity.com/workshop/filedetails/?id=2009463077</steamWorkshopUrl>
+    </li>
   </modDependencies>
 
   <loadAfter>
+    <li>brrainz.harmony</li>
     <li>NewFrontierTeam.PioneerFrameworkLite</li>
   </loadAfter>
 

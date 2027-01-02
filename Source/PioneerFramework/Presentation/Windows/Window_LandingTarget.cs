@@ -1,3 +1,4 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：fd0a230
 using System.Linq;
 using System;
 using PioneerFramework.Landing;
@@ -45,7 +46,7 @@ namespace PioneerFramework
         }
         public override void DoWindowContents(Rect inRect)
         {
-            if (!PhysicsApi.TryGetSpacecraft(groupId, out var craft) || !craft.IsActive) { Close(); return; }
+            if (!WorldGroupAccess.CanCommand(groupId) || !PhysicsApi.TryGetSpacecraft(groupId, out var craft) || !craft.IsActive) { Close(); return; }
             var mgr = Current.Game.GetComponent<CelestialBodyManager>();
             var selected = Find.WorldSelector.SelectedTile;
             if (selected != observedTile)
@@ -109,6 +110,7 @@ namespace PioneerFramework
             {
                 preparing = false;
                 if (!session.Accepts(token) || !startDescent) return;
+                if (!WorldGroupAccess.CanCommand(groupId)) { WorldGroupAccess.Reject(); return; }
                 if (PhysicsCommands.LandAtTile(groupId, bodyId, tile, out string? reason)) Close();
                 else error = reason ?? "";
             }, report => { preparing = false; if (session.Accepts(token)) error = report; });

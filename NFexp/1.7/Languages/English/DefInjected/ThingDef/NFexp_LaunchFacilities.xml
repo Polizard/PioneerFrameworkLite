@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_SimpleLaunchPad.label>simple rocket assembly-launch pad</DMSNF_SimpleLaunchPad.label>
+  <DMSNF_SimpleLaunchPad.description>Assemble and launch sounding rockets. Haulers fuel the vehicle, install the payload and collect it on return.</DMSNF_SimpleLaunchPad.description>
+  <DMSNF_AssemblyCenter.label>spacecraft assembly center</DMSNF_AssemblyCenter.label>
+  <DMSNF_AssemblyCenter.description>Design a craft and select a nearby pad. Builders assemble the vehicle on the pad.</DMSNF_AssemblyCenter.description>
+  <DMSNF_LaunchPad.label>launch vehicle pad</DMSNF_LaunchPad.label>
+  <DMSNF_LaunchPad.description>Build and launch orbital vehicles. Haulers connect a hose from a tank to the powered pump. Link a console before launch.</DMSNF_LaunchPad.description>
+  <DMSNF_PropellantStore.label>propellant tank</DMSNF_PropellantStore.label>
+  <DMSNF_PropellantStore.description>Enable intake to have haulers deliver nearby chemfuel. A hose supplies pads in range and returns unused fuel.</DMSNF_PropellantStore.description>
+  <DMSNF_LaunchConsole.label>launch control console</DMSNF_LaunchConsole.label>
+  <DMSNF_LaunchConsole.description>Link a nearby launch pad. Countdown starts when the console has power and an operator.</DMSNF_LaunchConsole.description>
+  <DMSNF_ReturningRocket.label>returning rocket</DMSNF_ReturningRocket.label>
+</LanguageData>

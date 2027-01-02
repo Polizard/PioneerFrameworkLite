@@ -1,3 +1,4 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：c9003a3
 using System;
 using HarmonyLib;
 using RimWorld;
@@ -129,7 +130,8 @@ namespace PioneerFramework
                 return false;
             }
 
-            Vector2 naturalLongLat = Find.WorldGrid.LongLatOf(map.Tile);
+            // 1221 新瓦片坐标适配（离球面瓦片安全）；物理光照 v2 快路径以当前分支（Aero/master）为准。
+            Vector2 naturalLongLat = Celestial.CelestialTileCoordinates.LongLat(map.Tile);
             if (Celestial.CelestialEnvironmentBridge.TryEvaluate(map.Tile.Layer,
                 new(GetCelestialDisplayTicksAbs(), naturalLongLat.x, naturalLongLat.y, map.Biome.defName), out var natural))
             {
@@ -140,7 +142,7 @@ namespace PioneerFramework
             // 用 Map 所在 tile 的天体自转周期，而非当前查看的星球
             float dayLength = CelestialBodyLayerManager.GetDayLengthForMap(map);
             long celestialTicks = GetCelestialScaledTicksAbs(dayLength);
-            Vector2 longLat = Find.WorldGrid.LongLatOf(map.Tile);
+            Vector2 longLat = Celestial.CelestialTileCoordinates.LongLat(map.Tile);
 
             // 绕过 GenDate：等价于 GenDate.DayPercent / GenDate.DayOfYear
             // DayPercent = PositiveMod(adjustedTicks, 60000) / 60000f (fractional part of days)
@@ -175,7 +177,8 @@ namespace PioneerFramework
                 return false;
             }
 
-            Vector2 naturalLongLat = Find.WorldGrid.LongLatOf(map.Tile);
+            // 1221 新瓦片坐标适配；保留当前分支的物理光照 v2 快路径。
+            Vector2 naturalLongLat = Celestial.CelestialTileCoordinates.LongLat(map.Tile);
             // 2026-11-23：v2（物理光照）的地图太阳方向必须跟物理姿态，而不是日历相位。
             // TrySample 自带按 (world, layer, tile, 显示时刻) 的缓存，和 GetLightSourceInfo 复用同一份样本。
             if (Celestial.CelestialPlanetEnvironmentHooks.TrySample(map.Tile, out var physical) && physical.UsesCommittedLight)

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- P3b-3a/P3d：Odyssey 式船用地板。isFoundation=true + Floor 标签；**不写 Substructure**，
+       否则原版 SectionLayer_GravshipHull 会去读未接的 substructureGrid 并越界。船格只认这一种地板。 -->
+  <TerrainDef>
+    <defName>PFL_ShipFloor</defName>
+    <label>船用甲板</label>
+    <description>专用船用地板：既作为飞船甲板，也作为船体基架。船格只认这种地板；剥离时按它收集，不再逐格判定自然/水面/承重。</description>
+    <texturePath>Terrain/Surfaces/Concrete</texturePath>
+    <edgeType>Hard</edgeType>
+    <renderPrecedence>399</renderPrecedence>
+    <affordances>
+      <li>Light</li>
+      <li>Medium</li>
+      <li>Heavy</li>
+      <li>Walkable</li>
+    </affordances>
+    <layerable>true</layerable>
+    <takeFootprints>false</takeFootprints>
+    <natural>false</natural>
+    <holdSnowOrSand>true</holdSnowOrSand>
+    <isPaintable>true</isPaintable>
+    <supportsRock>true</supportsRock>
+    <preventCraters>true</preventCraters>
+    <isFoundation>true</isFoundation>
+    <tags>
+      <li>Floor</li>
+    </tags>
+    <statBases>
+      <WorkToBuild>200</WorkToBuild>
+      <Flammability>0</Flammability>
+      <CleaningTimeFactor>1</CleaningTimeFactor>
+    </statBases>
+    <passability>Standable</passability>
+    <pathCost>0</pathCost>
+    <fertility>0</fertility>
+    <costList>
+      <Steel>4</Steel>
+    </costList>
+    <designationCategory>Floors</designationCategory>
+    <canGenerateDefaultDesignator>true</canGenerateDefaultDesignator>
+    <terrainAffordanceNeeded>Walkable</terrainAffordanceNeeded>
+  </TerrainDef>
+</Defs>

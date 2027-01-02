@@ -13,6 +13,20 @@ using PioneerFramework.Components;
 namespace PioneerFramework
 {
     /// <summary>
+    /// 零件角色位（2026-11-29 次生影响批）：渲染快照每帧要判"是不是引擎/载荷舱/控制核心"。
+    /// 旧写法每 part 每帧 3 次 `GetComponent`（线性扫组件表）⇒ 256 件船 × 每帧 = 768 次扫描。
+    /// 这里一次算好，组件增删走唯一入口置脏（`AddComponent` / `RemoveComponent` / `RemoveComponents` / `PostLoad`）。
+    /// </summary>
+    [System.Flags]
+    public enum PartRoleFlags
+    {
+        None = 0,
+        Engine = 1 << 0,
+        PayloadBay = 1 << 1,
+        ControlCore = 1 << 2,
+    }
+
+    /// <summary>
     /// 飞船部件的运行时数据。记录部件在 Entity 本地坐标下的位置、尺寸、生命值，
     /// 以及组件实例数据（引擎/储罐/货舱/舱室等功能由组件承载）。
     /// 坐标使用 DVector3（物理米），存档持久化。
@@ -25,8 +39,32 @@ namespace PioneerFramework
         public string defName = null!;   // null!：引擎/Def/存档绑定（N2 可空族家规）
         public DVector3 positionShip;    // 相对 Entity 原点（物理米）
         public DVector3 boundsSizeShip;  // AABB 尺寸（物理米）
+        /// <summary>
+        /// 物理包络中心相对 `positionShip` 的**件局部**偏移（默认 0 = 盒心就在 positionShip；随 rotationShip 旋转）。
+        /// 地图件 = 地图体素带的中心 (0, +2.5, 0)，见 <see cref="MapPartEnvelope"/>：
+        /// 盒中心 = positionShip + R_part·boundsCenterShip、尺寸 = boundsSizeShip。
+        /// 不搬 positionShip：MapCoordMapper 的“地图中心 = part.positionShip、地面 y=0”约定不变。
+        /// </summary>
+        public DVector3 boundsCenterShip;
         /// <summary>B3：零件自身在船体系里的姿态（默认 identity）。碰撞/命中/惯量/渲染共用。</summary>
         public DQuaternion rotationShip = DQuaternion.identity;
+
+        /// <summary>
+        /// **几何事件源**（P0-4，2026-12-20）：这些字段是物理形状的真相；运行时修改它们必须同时
+        /// 调用 <see cref="NotifyGeometryChanged"/>（或走 `SpaceEntity` 的几何 API，由它统一递增版本）。
+        /// HP/condition/燃料/控制偏转不调本方法。owner = 所属实体（不序列化；SetParts/AddPart/读档时重挂）。
+        /// </summary>
+        [Unsaved] internal SpaceEntity? owner;
+
+        /// <summary>B2a：气动零件数据瞬态解析缓存（主线程从 ShipPartDef.aeroRef 解析；不序列化）。
+        /// aeroDef 直接引用供测试/调试注入；aeroDefInvalid = 有 aeroRef 但解析失败（失败，不退回 T1）。</summary>
+        [Unsaved] internal AeroPartDef? aeroDef;
+        [Unsaved] internal bool aeroDefResolved;
+        [Unsaved] internal bool aeroDefInvalid;
+
+        /// <summary>形状/位置/旋转/摧毁等几何变化后通知所属实体（几何版本递增）。无 owner 时无事发生
+        /// （创建期由 SetParts/AddPart 统一递增）。</summary>
+        internal void NotifyGeometryChanged() => owner?.NotifyPartGeometryChanged();
         /// <summary>B3：形状预设（Box/Cylinder/Sphere）；`PartInertiaComponent` 存在时以组件为准。</summary>
         public InertiaTensor.Shape shape = InertiaTensor.Shape.Box;
         /// <summary>B3：分级预留（只存不用；分级行为后置）。</summary>
@@ -111,6 +149,34 @@ namespace PioneerFramework
         // 舱室类型缓存（不序列化）
         [Unsaved] private RoomTypeDef cachedRoomTypeDef = null!;   // null!：引擎/Def/存档绑定（N2 可空族家规）;
 
+        // 角色位缓存（不序列化；-1 = 未算，组件增删/读档后置脏）
+        [Unsaved] private int roleBits = -1;
+
+        /// <summary>零件角色位（引擎/载荷舱/控制核心）：一次算好，渲染快照只读它。</summary>
+        public PartRoleFlags Roles
+        {
+            get
+            {
+                if (roleBits < 0) roleBits = (int)ComputeRoles();
+                return (PartRoleFlags)roleBits;
+            }
+        }
+
+        private PartRoleFlags ComputeRoles()
+        {
+            PartRoleFlags roles = PartRoleFlags.None;
+            for (int i = 0; i < components.Count; i++)
+            {
+                switch (components[i])
+                {
+                    case EngineComponentData: roles |= PartRoleFlags.Engine; break;
+                    case PayloadBayComponentData: roles |= PartRoleFlags.PayloadBay; break;
+                    case ControlCoreComponentData: roles |= PartRoleFlags.ControlCore; break;
+                }
+            }
+            return roles;
+        }
+
         // ── 部件级 stats 热缓存（不序列化）──
         private ShipStats cachedStats;
         private bool statsDirty = true;
@@ -145,6 +211,7 @@ namespace PioneerFramework
         {
             if (c == null) return;
             components.Add(c);
+            roleBits = -1;
             c.OnAttached();
             InvalidateStats();
         }
@@ -154,6 +221,7 @@ namespace PioneerFramework
         {
             if (components.Remove(c))
             {
+                roleBits = -1;
                 c.OnDetached();
                 InvalidateStats();
                 return true;
@@ -175,7 +243,10 @@ namespace PioneerFramework
                 }
             }
             if (removed)
+            {
+                roleBits = -1;
                 InvalidateStats();
+            }
             return removed;
         }
 
@@ -351,6 +422,8 @@ namespace PioneerFramework
                 condition = 0f;         // §11.6 判据：摧毁 ⇒ 维护值归零
                 NotifyDestroyed();
                 InvalidateStats();
+                // P0-4：真正摧毁是几何变化（气动来源消失）；HP 下降不是。
+                NotifyGeometryChanged();
             }
         }
 
@@ -416,6 +489,7 @@ namespace PioneerFramework
             Scribe_Values.Look(ref defName, "defName");
             DVector3.Scribe("positionShip", ref positionShip);
             DVector3.Scribe("boundsSizeShip", ref boundsSizeShip);
+            DVector3.Scribe("boundsCenterShip", ref boundsCenterShip);
             DQuaternion.Scribe("rotationShip", ref rotationShip);
             Scribe_Values.Look(ref shape, "shape", InertiaTensor.Shape.Box);
             Scribe_Values.Look(ref stageId, "stageId", 0);
@@ -440,6 +514,7 @@ namespace PioneerFramework
             if (Scribe.mode == LoadSaveMode.LoadingVars)
             {
                 ClampConditionToCap();   // §11：读档后维护值不得高于结构上限
+                roleBits = -1;           // 组件表被 Scrib 整体替换 ⇒ 角色位必须重算
                 InvalidateStats();
             }
         }
@@ -447,6 +522,7 @@ namespace PioneerFramework
         public void PostLoad()
         {
             ClampConditionToCap();
+            roleBits = -1;
             for (int i = 0; i < components.Count; i++)
                 components[i].PostLoad();
             InvalidateStats();

@@ -1,3 +1,4 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：fd0a230
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -51,7 +52,7 @@ internal static class WorldCelestialHost
             name == null ? null : new HarmonyMethod(typeof(WorldCelestialHost), name);
     }
 
-    private static bool CanUseWorld() => Current.ProgramState == ProgramState.Playing &&
+    internal static bool CanUseWorld() => Current.ProgramState == ProgramState.Playing &&
         Find.World?.renderer != null && WorldRendererUtility.WorldSelected &&
         Find.WorldInterface is { } ui && !ui.routePlanner.Active && !ui.tilePicker.Active && !ui.targeter.IsTargeting &&
         Find.MainTabsRoot.OpenTab == null;
@@ -91,6 +92,7 @@ internal static class WorldCelestialHost
         if (!TryHost(out var manager, out var runtime, out var layer, out var camera, out var driver)) return false;
         Navigation = WorldCelestialNavigation.TryCreate(manager, runtime, layer, camera, driver);
         if (Navigation == null) return false;
+        SpaceGroupVisualManager.Selection.StopFollowing();
         Find.WorldSelector.dragBox.active = false;
         if (stellar) Navigation.ShowSystem();
         return true;
@@ -182,7 +184,9 @@ internal static class WorldCelestialHost
     {
         if (Active) return false;
         var e = Event.current;
-        if (PlanetViewLocked || e.type != EventType.ScrollWheel || e.delta.y <= 0 ||
+        if (e.type != EventType.ScrollWheel) return true;
+        if (CanUseWorld() && SpaceGroupVisualManager.PointerOverControls(e.mousePosition)) return false;
+        if (PlanetViewLocked || e.delta.y <= 0 ||
             Find.WindowStack.WindowsPreventCameraMotion ||
             Find.WindowStack.GetWindowAt(UI.MousePositionOnUIInverted) != null ||
             !TryHost(out _, out _, out var layer, out var camera, out _) ||
@@ -200,7 +204,8 @@ internal static class WorldCelestialHost
         {
             int mask = 1 << e.button;
             capturedButtons &= ~mask;
-            if (Active && !OverMainButtonBar() && Find.WindowStack.GetWindowAt(UI.MousePositionOnUIInverted) == null)
+            if ((Active || (CanUseWorld() && SpaceGroupVisualManager.PointerOverControls(e.mousePosition)))
+                && !OverMainButtonBar() && Find.WindowStack.GetWindowAt(UI.MousePositionOnUIInverted) == null)
                 capturedButtons |= mask;
         }
         if (e.rawType == EventType.MouseUp && e.button is >= 0 and <= 2)
@@ -211,7 +216,7 @@ internal static class WorldCelestialHost
             if (captured)
             {
                 releasedButtons |= mask;
-                if (!Active && e.type != EventType.Used) e.Use();
+                // 先让面板控件接收 MouseUp。SelectorInput 再拦下原生 rawType 处理。
             }
         }
         if (!Active) return true;
@@ -239,10 +244,53 @@ internal static class WorldCelestialHost
         }
         else
         {
-            if (Widgets.ButtonText(new Rect(12, 112, 126, 28), "PF_WorldCelestial_System".Translate()))
-                Start(true);
-            DrawPlanetViewLock(new Rect(146, 112, 180, 28));
+            DrawToolbar(null);
         }
+    }
+
+    internal static void CaptureGroupClick() => capturedButtons |= 1;
+
+    internal static void DrawToolbar(WorldCelestialNavigation? view)
+    {
+        Rect r = SpaceGroupVisualManager.Layout.Toolbar;
+        var e = Event.current;
+        bool over = r.Contains(e.mousePosition);
+        Rect left = new(r.x, r.y, 154, r.height);
+        Rect middle = new(left.xMax + 6, r.y, 172, r.height);
+        Rect right = new(middle.xMax + 6, r.y, r.xMax - middle.xMax - 6, r.height);
+        string label = view == null ? "PF_WorldCelestial_FullSystem".Translate() : view.BackLabel;
+        if (Widgets.ButtonText(left, label.Truncate(left.width - 8)))
+        {
+            if (view == null) Start(true);
+            else view.Back();
+        }
+        TooltipHandler.TipRegion(left, label);
+        DrawPlanetViewLock(middle);
+        if (Widgets.ButtonText(right, "PFW_ViewOptions".Translate()))
+        {
+            var settings = PioneerFrameworkLiteMod.Settings;
+            var options = new List<FloatMenuOption>();
+            if (view != null)
+            {
+                options.Add(new((view.ShowsStar ? "PFW_ResetSystem" : "PF_WorldCelestial_FullSystem").Translate(), view.ShowSystem));
+                options.Add(new("PF_WorldCelestial_ChooseBody".Translate(), view.OpenBodyList));
+            }
+            if (settings != null)
+                options.Add(new((settings.showWorldRadarScanEffect ? "PF_WorldRadarEffectHide" : "PF_WorldRadarEffectShow").Translate(), () =>
+                {
+                    settings.showWorldRadarScanEffect = !settings.showWorldRadarScanEffect;
+                    settings.Write();
+                }));
+            options.Add(new("PFW_Help".Translate(), () =>
+                Find.WindowStack.Add(new Dialog_MessageBox("PFW_Gestures".Translate() + "\n\n" +
+                    string.Join("    ", Enum.GetValues<WorldGroupCommand>().Select(a =>
+                        (WorldViewKeys.Binding(a)?.LabelCap.ToString() ?? a.ToString()) + "  " + WorldViewKeys.Hint(a))) +
+                    "\n\n" + "PF_WorldRadarEffectTip".Translate()))));
+            Find.WindowStack.Add(new FloatMenu(options));
+        }
+        TooltipHandler.TipRegion(right, "PFW_Gestures".Translate());
+        if (over && e.type is EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag or EventType.ScrollWheel)
+            e.Use();
     }
 
     internal static void DrawPlanetViewLock(Rect rect)

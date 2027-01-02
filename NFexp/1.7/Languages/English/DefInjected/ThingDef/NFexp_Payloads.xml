@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_ScienceExperimentPayload.label>science experiment payload</DMSNF_ScienceExperimentPayload.label>
+  <DMSNF_ScienceExperimentPayload.description>For sounding, orbital insertion, orbital calibration and reentry experiments.</DMSNF_ScienceExperimentPayload.description>
+  <DMSNF_CommsNavPayload.label>comms/navigation payload</DMSNF_CommsNavPayload.label>
+  <DMSNF_CommsNavPayload.description>Payload for communications and navigation missions.</DMSNF_CommsNavPayload.description>
+  <DMSNF_RemoteSensingPayload.label>remote sensing payload</DMSNF_RemoteSensingPayload.label>
+  <DMSNF_RemoteSensingPayload.description>Payload for observing the surface from orbit.</DMSNF_RemoteSensingPayload.description>
+</LanguageData>

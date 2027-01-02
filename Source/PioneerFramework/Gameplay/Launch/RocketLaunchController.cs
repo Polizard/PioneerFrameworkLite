@@ -328,6 +328,47 @@ namespace PioneerFramework
             return true;
         }
 
+        /// <summary>保留气动表上界前的速度余量。限制指令大小，不截断实际速度或马赫数。</summary>
+        public static DVector3 LimitAscentImpulse(DVector3 requested, double airSpeed, double soundSpeed)
+        {
+            // 为冲量交付前的速度变化留出 0.06 Mach（地球约 20 m/s）。
+            const double marginMach = 0.06;
+            double room = (GroupAeroTable.MachGrid[GroupAeroTable.MachCount - 1] - marginMach) * soundSpeed - airSpeed;
+            if (!(room > 0.0)) return DVector3.zero;
+            double magnitude = requested.magnitude;
+            return magnitude > room ? requested * (room / magnitude) : requested;
+        }
+
+        /// <summary>以相对气流速度约束使用气动表的爬升段，包含引力档切换后到大气顶的稀薄层。</summary>
+        public static DVector3 ConstrainAscentCommand(SpaceEntityGroup group, CelestialBodyManager? manager,
+            int bodyId, DVector3 requested)
+        {
+            if (!group.useAeroTable || manager == null) return requested;
+            var body = manager.GetBodyById(bodyId);
+            if (body == null) return requested;
+            var position = group.positionBody;
+            double altitude = position.magnitude - body.radius;
+            if (altitude >= body.atmosphereThickness) return requested;
+            var sample = body.Atmosphere.Sample(altitude);
+            if (!sample.hasMedium || !sample.hasThermodynamics) return requested;
+            var flow = Launch.GetSurfaceState.CoRotationVelocity(manager, bodyId, position,
+                TimeScaleManager.GetPhysicsTickSafe()) + sample.wind;
+            return LimitAscentImpulse(requested, (GuidanceVelocity(group) - flow).magnitude, sample.soundSpeed);
+        }
+
+        /// <summary>每步原地更新爬升指令，保留点火质量与已排队的冲量。</summary>
+        public static void SubmitAscentCommand(SpaceEntityGroup group, DVector3 dv, double stepSeconds)
+        {
+            if (!(dv.sqrMagnitude > 1e-12) || !(stepSeconds > 0.0))
+            {
+                if (group.HasActiveBurn) group.EndBurn();
+                return;
+            }
+            group.SetBurnCommand(dv, dv.magnitude / stepSeconds);
+            // 连续燃烧时旧指令的 RTN 分量仍在。下一物理步须按本次方向重新分解。
+            group.burnComponentsInit = false;
+        }
+
         public override void GameComponentTick()
         {
             base.GameComponentTick();
@@ -395,8 +436,7 @@ namespace PioneerFramework
 
                 // **本步的可用加速度与步长**（MJ 口径：制导输出"油门 × 可用加速度 × dt"，
                 // 不再输出"速度目标"）。质量 = 零件干重 + 工质；推力 = Σ 网络推力。
-                var tsmNow = Current.Game?.GetComponent<TimeScaleManager>();
-                double dtNow = SpaceGameComp.UPDATE_INTERVAL_TICKS * (tsmNow != null ? tsmNow.PhysicsSpeedMultiplier : 1f);
+                double dtNow = Launch.LaunchService.GuidanceStepSeconds;
                 var srcNow = spaceGame.GetGroupPropulsionSource(group);
                 double thrustNow = 0.0;
                 if (srcNow != null)
@@ -494,6 +534,12 @@ namespace PioneerFramework
                     DVector3 dv = step.dv;
                     if (dvCap > 0.0 && dv.magnitude > dvCap)
                         dv = dv * (dvCap / dv.magnitude);
+                    dv = ConstrainAscentCommand(group, mgrNow, st.bodyId, dv);
+                    if (dv.sqrMagnitude <= 1e-12)
+                    {
+                        SubmitAscentCommand(group, DVector3.zero, dtNow);
+                        continue;
+                    }
 
                     // 2026-10-28（用户裁定 2）：**点火前预对准**。
                     // 主推轴还没进点火锥（25°）时只转向、不发点火命令：`pendingAlignDir` 会让主线程
@@ -520,8 +566,7 @@ namespace PioneerFramework
                     }
                     group.pendingAlignDir = DVector3.zero;
 
-                    double accel = dv.magnitude / System.Math.Max(dtNow, 1e-6);
-                    group.SetBurnCommand(dv, accel);
+                    SubmitAscentCommand(group, dv, dtNow);
                     st.ignited = true;   // 点过火之后，姿态由执行器锥门管，控制器不再掐油门
                 }
             }

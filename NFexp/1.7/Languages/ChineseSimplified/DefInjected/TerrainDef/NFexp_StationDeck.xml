@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_StationDeck.label>站用承重甲板</DMSNF_StationDeck.label>
+  <DMSNF_StationDeck.description>空间站扩建用承重甲板：可铺设在真空格上，提供 Light/Medium/Heavy 承重与可站立面。只能建造在太空站/航天器地图，且必须从已有可达甲板共边延伸；拆除后恢复真空。</DMSNF_StationDeck.description>
+</LanguageData>

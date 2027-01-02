@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+
+  <!-- NFexp 试车工作：Research（研究员在控制台值守试车）与 Hauling（搬运工向台体送料）。不新增 WorkTypeDef。 -->
+  <WorkGiverDef>
+    <defName>NFexp_EngineTest</defName>
+    <label>执行发动机试车</label>
+    <giverClass>NFexp.Testing.WorkGiver_EngineTest</giverClass>
+    <workType>Research</workType>
+    <priorityInType>60</priorityInType>
+    <verb>试车</verb>
+    <gerund>试车中</gerund>
+    <directOrderable>true</directOrderable>
+    <requiredCapacities>
+      <li>Manipulation</li>
+    </requiredCapacities>
+  </WorkGiverDef>
+
+  <WorkGiverDef>
+    <defName>NFexp_DeliverEngineTestMaterials</defName>
+    <label>运送试车材料</label>
+    <giverClass>NFexp.Testing.WorkGiver_DeliverEngineTestMaterials</giverClass>
+    <workType>Hauling</workType>
+    <priorityInType>16</priorityInType>
+    <verb>送试车材料</verb>
+    <gerund>运送试车材料至</gerund>
+    <directOrderable>true</directOrderable>
+    <requiredCapacities>
+      <li>Manipulation</li>
+    </requiredCapacities>
+  </WorkGiverDef>
+
+  <WorkGiverDef>
+    <defName>NFexp_GroundCrew</defName>
+    <label>航天地勤</label>
+    <giverClass>NFexp.Ground.WorkGiver_GroundCrew</giverClass>
+    <workType>Hauling</workType>
+    <priorityInType>17</priorityInType>
+    <verb>地勤作业</verb>
+    <gerund>执行地勤作业</gerund>
+    <directOrderable>true</directOrderable>
+    <requiredCapacities>
+      <li>Manipulation</li>
+    </requiredCapacities>
+  </WorkGiverDef>
+</Defs>

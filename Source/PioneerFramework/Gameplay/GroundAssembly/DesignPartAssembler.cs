@@ -30,9 +30,6 @@ namespace PioneerFramework.GroundAssembly
         /// <summary>**整船 part 总数上限**（含舱盒 Part[0]）——2026-10-17 用户裁定"上限到 256 parts"。</summary>
         public const int MaxTotalParts = 256;
 
-        /// <summary>舱盒厚度（m）——与 SpaceMapGenerator 的 50 同源（这里复制常量是为了本类零地图依赖）。</summary>
-        public const float CabinThicknessMeters = 50f;
-
         /// <summary>
         /// 构建完整 part 列表（**舱盒永远第一件**，`LinkEntityToMap` 取首个非销毁 part 的语义不变）。
         /// </summary>
@@ -56,9 +53,11 @@ namespace PioneerFramework.GroundAssembly
                     partId = 1,
                     defName = "PF_ShipPart_Cube",
                     positionShip = DVector3.zero,
-                    // 2026-10-28（用户令"横着飞的，改吧"）：厚度沿 **−Z（箭尾方向）**，
-                    // 与"机头 = +Z"的推力轴一致；旧口径把厚度放在 Y 上，整船等于侧躺。
-                    boundsSizeShip = new DVector3(mw, mh, CabinThicknessMeters),
+                    // 2026-12-20：物理包络 = 地图体素带（授权件 50mAABB 改 MapPart 尺寸）。
+                    // 厚度回到 **Y**（7 m 带，y ∈ [-1,6)，中心 +2.5）；平面 = 地图 x–z 足迹，
+                    // 与 MapCoordMapper 的“地图 xz 平面 = 件局部 xz”一致。旧 (mw, mh, 50) 把厚度放在 Z，已撤。
+                    boundsSizeShip = MapPartEnvelope.Size(mw, mh),
+                    boundsCenterShip = MapPartEnvelope.CenterOffset,
                     hp = 100f,
                     // 地图载体：存亡由 Map 内建筑决定（与 CreateStationEntity 同口径）
                     isIndestructible = true,
@@ -72,7 +71,7 @@ namespace PioneerFramework.GroundAssembly
                 });
                 parts.Add(cabin);
                 if (spec?.parts == null) return parts;
-                zCursor = (float)(-cabin.boundsSizeShip.z * 0.5);   // 舱盒底面
+                zCursor = (float)(-cabin.boundsSizeShip.z * 0.5);   // 舱盒后面（z 半长 = mapHeight/2）
             }
             else
             {
@@ -169,6 +168,23 @@ namespace PioneerFramework.GroundAssembly
                         // B4a：目录命中 ⇒ 把推进元数据挂到 part（运行时聚合仍按 M2 甲留在地图/实体级）
                         if (def != null)
                         {
+                            // B9（2026-12-21）：目录 aeroRef 落到件的瞬态 aeroDef（否则装配出来的飞机没有翼面/操纵面）。
+                            // 带 aeroRef 的件保留目录 defName：读档后 aeroDef 不在档里，靠 defName 重解析 aeroRef。
+                            if (def.aeroRef != null)
+                            {
+                                part.defName = entry.defName;
+                                AeroPartDef? aeroDef = def.aeroRef.Resolve();
+                                if (aeroDef != null)
+                                {
+                                    part.aeroDef = aeroDef;
+                                    part.aeroDefResolved = true;
+                                }
+                                else
+                                {
+                                    part.aeroDefInvalid = true;
+                                    part.aeroDefResolved = true;
+                                }
+                            }
                             if (def.category == "thruster")
                             {
                                 part.AddComponent(new EngineComponentData

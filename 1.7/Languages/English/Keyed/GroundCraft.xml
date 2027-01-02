@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+
+  <!-- Ground assembly window (work item G / T13). Keys mirror ChineseSimplified/Keyed/GroundCraft.xml. -->
+  <PF_GroundCraft_Title>Ground Assembly · {0} ({1})</PF_GroundCraft_Title>
+  <PF_GroundCraft_FacilityMeta>Facility #{0} · transport anchor ({1},{2}) · work {3}/s · transport {4} ticks/cell</PF_GroundCraft_FacilityMeta>
+  <PF_GroundCraft_Close>Close</PF_GroundCraft_Close>
+  <PF_GroundCraft_FacilityGone>The facility no longer exists or was deconstructed.</PF_GroundCraft_FacilityGone>
+
+  <PF_GroundCraft_Orders>Orders at this facility</PF_GroundCraft_Orders>
+  <PF_GroundCraft_NoOrders>No orders yet. Pick a design on the right and queue manufacturing.</PF_GroundCraft_NoOrders>
+  <PF_GroundCraft_OrderHead>#{0} {1} "{2}" — {3}</PF_GroundCraft_OrderHead>
+  <PF_GroundCraft_MergedInto>Merged into rocket stack order #{0} (assembly complete).</PF_GroundCraft_MergedInto>
+  <PF_GroundCraft_PausedLine>Order paused: manufacturing, transport and assembly are halted.</PF_GroundCraft_PausedLine>
+  <PF_GroundCraft_Work>Work {0:0.#} / {1:0.#} ({2})</PF_GroundCraft_Work>
+  <PF_GroundCraft_WaitingLine>Waiting: {0}</PF_GroundCraft_WaitingLine>
+  <PF_GroundCraft_FailureLine>Failed: {0} (at {1})</PF_GroundCraft_FailureLine>
+  <PF_GroundCraft_TransportLine>Transport #{0}: ({1},{2}) → ({3},{4}), progress {5}, destination: {6}</PF_GroundCraft_TransportLine>
+  <PF_GroundCraft_TransportParked>Rocket stack is parked at the launch pad, awaiting launch trigger.</PF_GroundCraft_TransportParked>
+  <PF_GroundCraft_DestinationAssembly>final assembly</PF_GroundCraft_DestinationAssembly>
+  <PF_GroundCraft_DestinationLaunchPad>launch pad</PF_GroundCraft_DestinationLaunchPad>
+
+  <PF_GroundCraft_LaunchTrigger>Trigger: {0} (entity {1}, group {2})</PF_GroundCraft_LaunchTrigger>
+  <PF_GroundCraft_LaunchTriggerRejected>Trigger: rejected — {0}</PF_GroundCraft_LaunchTriggerRejected>
+  <PF_GroundCraft_LaunchOrbit>Orbit: {0} — {1}</PF_GroundCraft_LaunchOrbit>
+  <PF_GroundCraft_LaunchPayload>Payload: {0} — {1}</PF_GroundCraft_LaunchPayload>
+  <PF_GroundCraft_LaunchMap>Map: {0}</PF_GroundCraft_LaunchMap>
+
+  <PF_GroundCraft_Pause>Pause</PF_GroundCraft_Pause>
+  <PF_GroundCraft_Resume>Resume</PF_GroundCraft_Resume>
+  <PF_GroundCraft_Cancel>Cancel</PF_GroundCraft_Cancel>
+  <PF_GroundCraft_Retry>Retry</PF_GroundCraft_Retry>
+  <PF_GroundCraft_Assemble>Assemble</PF_GroundCraft_Assemble>
+  <PF_GroundCraft_Launch>Launch</PF_GroundCraft_Launch>
+  <PF_GroundCraft_OpenDesigner>Designer</PF_GroundCraft_OpenDesigner>
+  <PF_GroundCraft_ActionDone>Done.</PF_GroundCraft_ActionDone>
+  <PF_GroundCraft_TriggerOk>Order #{0} launch triggered; orbit status awaits actual entity/group verification (not inferred from ignition logs).</PF_GroundCraft_TriggerOk>
+
+  <PF_GroundCraft_Designs>Design library (CraftDesignStore)</PF_GroundCraft_Designs>
+  <PF_GroundCraft_NoDesigns>No saved designs yet; create one with the buttons above.</PF_GroundCraft_NoDesigns>
+  <PF_GroundCraft_NewShipWithMap>New ship (with map)</PF_GroundCraft_NewShipWithMap>
+  <PF_GroundCraft_NewShipPure>New pure-part ship</PF_GroundCraft_NewShipPure>
+  <PF_GroundCraft_NewLauncher>New launch vehicle</PF_GroundCraft_NewLauncher>
+  <PF_GroundCraft_NewPayload>New payload</PF_GroundCraft_NewPayload>
+  <PF_GroundCraft_NewShipName>New ship</PF_GroundCraft_NewShipName>
+  <PF_GroundCraft_NewShipPureName>New ship (pure part)</PF_GroundCraft_NewShipPureName>
+  <PF_GroundCraft_NewLauncherName>New launch vehicle</PF_GroundCraft_NewLauncherName>
+  <PF_GroundCraft_NewPayloadName>New payload</PF_GroundCraft_NewPayloadName>
+  <PF_GroundCraft_DesignLine>{0} · {1} · rev {2} · {3} parts · {4}</PF_GroundCraft_DesignLine>
+  <PF_GroundCraft_HasMap>map {0}×{1}</PF_GroundCraft_HasMap>
+  <PF_GroundCraft_NoMap>no map (pure part)</PF_GroundCraft_NoMap>
+  <PF_GroundCraft_Order>Manufacture</PF_GroundCraft_Order>
+  <PF_GroundCraft_Standalone>Solo assembly</PF_GroundCraft_Standalone>
+  <PF_GroundCraft_OrderOk>Order #{0} queued: {1} "{2}"</PF_GroundCraft_OrderOk>
+  <PF_GroundCraft_DesignSaved>Design saved: {0} (rev {1}, {2} parts)</PF_GroundCraft_DesignSaved>
+  <PF_GroundCraft_OtherFacilities>Facilities on this map</PF_GroundCraft_OtherFacilities>
+  <PF_GroundCraft_NoOtherFacilities>(no other ground assembly facilities on this map)</PF_GroundCraft_NoOtherFacilities>
+  <PF_GroundCraft_OpenFacility>Open {0}: {1} #{2}</PF_GroundCraft_OpenFacility>
+  <PF_GroundCraft_DirectRocketHint>Whole-rocket direct design still uses the existing rocket assembler (CompRocketAssembler); this window handles separately manufactured ships/launch vehicles, final assembly and transport.</PF_GroundCraft_DirectRocketHint>
+  <PF_GroundCraft_FacilityCaps>Facility capabilities: {0}</PF_GroundCraft_FacilityCaps>
+  <PF_GroundCraft_Caps_None>none (cannot build independent-map crewed ships / map-carrying ships; needs a facility with the Shipyard capability)</PF_GroundCraft_Caps_None>
+  <PF_GroundCraft_RequiresShipyard>Requires Shipyard capability: this facility satisfies it</PF_GroundCraft_RequiresShipyard>
+  <PF_GroundCraft_MissingShipyard>Requires Shipyard capability: this facility lacks it; ordering will be rejected</PF_GroundCraft_MissingShipyard>
+  <PF_GroundCraft_ReuseOrder>Reuse recovered stage</PF_GroundCraft_ReuseOrder>
+  <PF_GroundCraft_ReuseLine>Whole-stage reuse: recovered stage #{0}, reused {1} parts / missing {2} (work saved {3:0.#}, work required {4:0.#})</PF_GroundCraft_ReuseLine>
+  <PF_GroundCraft_ReuseOk>Order #{0} reuses recovered stage #{1}: {2} parts reused, only {3} missing parts manufactured (work {4:0.#}); no double charging.</PF_GroundCraft_ReuseOk>
+  <PF_GroundCraft_ReuseIncompatible>Recovered stage incompatible; no order placed: {0}</PF_GroundCraft_ReuseIncompatible>
+  <PF_GroundCraft_RecoveredStages>Recovered stages (whole-stage reuse)</PF_GroundCraft_RecoveredStages>
+  <PF_GroundCraft_NoRecoveredStages>No recovered stages registered yet. A recovered first stage is registered automatically when it lands.</PF_GroundCraft_NoRecoveredStages>
+  <PF_GroundCraft_ReuseHint>On a launch vehicle design press "Reuse recovered stage": checks interface/size/stage/part compatibility. Compatible stages are reused whole and only missing parts are manufactured; incompatible stages report the reason and you can still order a new build.</PF_GroundCraft_ReuseHint>
+
+  <PF_GroundCraft_Role_Ship>Ship</PF_GroundCraft_Role_Ship>
+  <PF_GroundCraft_Role_LaunchVehicle>Launch vehicle</PF_GroundCraft_Role_LaunchVehicle>
+  <PF_GroundCraft_Role_Payload>Payload</PF_GroundCraft_Role_Payload>
+  <PF_GroundCraft_Role_RocketStack>Rocket stack</PF_GroundCraft_Role_RocketStack>
+  <PF_GroundCraft_Role_Unknown>Unknown</PF_GroundCraft_Role_Unknown>
+  <PF_GroundCraft_FacilityRole_Foundry>Foundry</PF_GroundCraft_FacilityRole_Foundry>
+  <PF_GroundCraft_FacilityRole_FinalAssembly>Final assembly</PF_GroundCraft_FacilityRole_FinalAssembly>
+  <PF_GroundCraft_FacilityRole_LaunchPad>Launch pad</PF_GroundCraft_FacilityRole_LaunchPad>
+
+  <PF_GroundCraft_Stage_Design>Design</PF_GroundCraft_Stage_Design>
+  <PF_GroundCraft_Stage_Manufacturing>Manufacturing</PF_GroundCraft_Stage_Manufacturing>
+  <PF_GroundCraft_Stage_AwaitingTransport>Awaiting transport</PF_GroundCraft_Stage_AwaitingTransport>
+  <PF_GroundCraft_Stage_TransportingToAssembly>Transporting to assembly</PF_GroundCraft_Stage_TransportingToAssembly>
+  <PF_GroundCraft_Stage_AtAssembly>At assembly (waiting for both)</PF_GroundCraft_Stage_AtAssembly>
+  <PF_GroundCraft_Stage_AssemblyComplete>Assembly complete</PF_GroundCraft_Stage_AssemblyComplete>
+  <PF_GroundCraft_Stage_TransportingToLaunchPad>Transporting to launch pad</PF_GroundCraft_Stage_TransportingToLaunchPad>
+  <PF_GroundCraft_Stage_AtLaunchPad>Awaiting launch</PF_GroundCraft_Stage_AtLaunchPad>
+  <PF_GroundCraft_Stage_LaunchTriggered>Launch triggered (orbit unverified)</PF_GroundCraft_Stage_LaunchTriggered>
+  <PF_GroundCraft_Stage_OrbitAchieved>In orbit</PF_GroundCraft_Stage_OrbitAchieved>
+  <PF_GroundCraft_Stage_Failed>Failed</PF_GroundCraft_Stage_Failed>
+  <PF_GroundCraft_Stage_Cancelled>Cancelled</PF_GroundCraft_Stage_Cancelled>
+
+  <PF_GroundCraft_Trigger_NotTriggered>Not triggered</PF_GroundCraft_Trigger_NotTriggered>
+  <PF_GroundCraft_Trigger_Triggered>Triggered</PF_GroundCraft_Trigger_Triggered>
+  <PF_GroundCraft_Trigger_Rejected>Rejected</PF_GroundCraft_Trigger_Rejected>
+  <PF_GroundCraft_Orbit_Unknown>Unknown</PF_GroundCraft_Orbit_Unknown>
+  <PF_GroundCraft_Orbit_Pending>Pending (awaiting actual circular orbit)</PF_GroundCraft_Orbit_Pending>
+  <PF_GroundCraft_Orbit_Achieved>Achieved (actual circular orbit)</PF_GroundCraft_Orbit_Achieved>
+  <PF_GroundCraft_Orbit_Failed>Failed or lost</PF_GroundCraft_Orbit_Failed>
+  <PF_GroundCraft_Payload_Unknown>Unknown / unverified</PF_GroundCraft_Payload_Unknown>
+  <PF_GroundCraft_Payload_Reported>Reported by payload (unverified)</PF_GroundCraft_Payload_Reported>
+  <PF_GroundCraft_Payload_Verified>Verified operating</PF_GroundCraft_Payload_Verified>
+  <PF_GroundCraft_Payload_NotOperating>Confirmed not operating</PF_GroundCraft_Payload_NotOperating>
+
+</LanguageData>

@@ -1,3 +1,4 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：c9003a3
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -5,6 +6,7 @@ using System.Linq;
 using PioneerFramework.Celestial;
 using RimWorld;
 using RimWorld.Planet;
+using UnityEngine;
 using Verse;
 
 namespace PioneerFramework.MapGeneration
@@ -95,7 +97,7 @@ namespace PioneerFramework.MapGeneration
             if (!TryGetOwnedLayer(address, out var owned)) throw new ArgumentException("Map has no owned planetary source.");
             var layer = owned!;
             var tile = layer[address.tileId];
-            var coords = layer.LongLatOf(address.tileId);
+            var coords = CelestialTileCoordinates.LongLat(layer, address.tileId);
             double geology = CelestialPlanetTerrain.Sample(terrain ?? new(), coords.x, coords.y, terrain?.FieldSeed ?? layer.Header.GenerationSeed).Geology;
             var numeric = new Dictionary<string, double>(StringComparer.Ordinal) {
                 ["temperature"] = tile.temperature, ["elevation"] = tile.elevation, ["rainfall"] = tile.rainfall,
@@ -114,5 +116,6 @@ namespace PioneerFramework.MapGeneration
             return new MapSourceContext(layer.Header.OwnerId.Value, unchecked((ulong)layer.Header.GenerationSeed), address.tileId,
                 sizeX, sizeZ, tile.PrimaryBiome.defName, numeric, tags);
         }
+
     }
 }

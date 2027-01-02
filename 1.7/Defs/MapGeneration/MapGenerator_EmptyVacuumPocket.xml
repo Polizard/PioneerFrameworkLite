@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- 纯真空空口袋：不带 PF_SpacePocket 的外壳/铁墙/ScenParts/FogSpace。
+       起飞专用；地图内容由 ShipTakeoffService 搬运，地形由 GenStep_EmptyVacuum 铺 Space。 -->
+  <GenStepDef>
+    <defName>PFL_EmptyVacuumBase</defName>
+    <order>800</order>
+    <genStep Class="PioneerFramework.GenStep_EmptyVacuum" />
+  </GenStepDef>
+
+  <MapGeneratorDef>
+    <defName>PFL_EmptyVacuumPocket</defName>
+    <label>empty vacuum pocket</label>
+    <defaultUnderGridTerrain>Concrete</defaultUnderGridTerrain>
+    <disableCallAid>true</disableCallAid>
+    <disableMapClippers>true</disableMapClippers>
+    <genSteps>
+      <li>PFL_EmptyVacuumBase</li>
+    </genSteps>
+    <ignoreAreaRevealedLetter>true</ignoreAreaRevealedLetter>
+    <pocketMapProperties>
+      <biome>Orbit</biome>
+      <temperature>-75</temperature>
+      <destroyOnParentMapAbandoned>false</destroyOnParentMapAbandoned>
+      <preventPrisonerEscape>false</preventPrisonerEscape>
+      <canLaunchGravship>false</canLaunchGravship>
+    </pocketMapProperties>
+    <renderWorld>true</renderWorld>
+  </MapGeneratorDef>
+</Defs>

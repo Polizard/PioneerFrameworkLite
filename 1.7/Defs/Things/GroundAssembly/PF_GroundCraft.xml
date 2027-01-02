@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+
+  <!-- ════════════════════════════════════════════════════════════════════
+       地表装配（工作项 G / T03 / T13，2026-12-27）：
+       · Foundry = 制造车间（把已保存的 CraftDesign 造成 kit）
+       · FinalAssembly = 总装工位（Ship kit + LaunchVehicle kit 到齐后总装成 RocketStack）
+       · LaunchPad = 发射台（触发既有 LaunchService.LaunchFromGround）
+       另加 PF_GroundTransportUnit：由 GroundCraftService 用 GenSpawn/DeSpawn 移动的可见转运物。
+       既有火箭组装器 PF_Building_RocketAssembler（整箭直接设计路线）保持不动。
+       地表设施与转运单元各用独立俯视图，按实际占地绘制。
+       ════════════════════════════════════════════════════════════════════ -->
+
+  <ThingDef ParentName="BuildingBase">
+    <defName>PF_GroundCraft_Foundry</defName>
+    <label>地表制造车间</label>
+    <description>按已保存的飞船 / 运载器 / 载荷设计制造 kit；完工后自动生成可见转运物送出。整箭直接设计仍使用火箭组装器。</description>
+    <thingClass>Building</thingClass>
+    <tickerType>Normal</tickerType>
+    <graphicData>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/GroundFoundry</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(3,3)</drawSize>
+    </graphicData>
+    <drawerType>MapMeshAndRealTime</drawerType>
+    <size>(3,3)</size>
+    <rotatable>false</rotatable>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <passability>Standable</passability>
+    <designationCategory>Misc</designationCategory>
+    <uiOrder>2220</uiOrder>
+    <canOverlapZones>true</canOverlapZones>
+    <terrainAffordanceNeeded>Heavy</terrainAffordanceNeeded>
+    <costList>
+      <Steel>180</Steel>
+      <ComponentIndustrial>6</ComponentIndustrial>
+    </costList>
+    <building>
+      <isEdifice>false</isEdifice>
+      <hasFuelingPort>false</hasFuelingPort>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <statBases>
+      <MaxHitPoints>600</MaxHitPoints>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_GroundCraftFacility">
+        <role>Foundry</role>
+        <workPerSecond>4</workPerSecond>
+        <ticksPerCell>15</ticksPerCell>
+        <autoAssemble>false</autoAssemble>
+      </li>
+    </comps>
+    <placeWorkers>
+      <li>PlaceWorker_NotUnderRoof</li>
+    </placeWorkers>
+  </ThingDef>
+
+  <ThingDef ParentName="BuildingBase">
+    <defName>PF_GroundCraft_FinalAssembly</defName>
+    <label>地表总装工位</label>
+    <description>接收分别制造的飞船/载荷 kit 与运载器 kit；双方到齐后总装成整箭，再自动生成可见转运物送往发射台。</description>
+    <thingClass>Building</thingClass>
+    <tickerType>Normal</tickerType>
+    <graphicData>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/FinalAssembly</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(5,5)</drawSize>
+    </graphicData>
+    <drawerType>MapMeshAndRealTime</drawerType>
+    <size>(5,5)</size>
+    <rotatable>false</rotatable>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <passability>Standable</passability>
+    <designationCategory>Misc</designationCategory>
+    <uiOrder>2221</uiOrder>
+    <canOverlapZones>true</canOverlapZones>
+    <terrainAffordanceNeeded>Heavy</terrainAffordanceNeeded>
+    <costList>
+      <Steel>240</Steel>
+      <ComponentIndustrial>8</ComponentIndustrial>
+    </costList>
+    <building>
+      <isEdifice>false</isEdifice>
+      <hasFuelingPort>false</hasFuelingPort>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <statBases>
+      <MaxHitPoints>700</MaxHitPoints>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_GroundCraftFacility">
+        <role>FinalAssembly</role>
+        <workPerSecond>4</workPerSecond>
+        <ticksPerCell>15</ticksPerCell>
+        <autoAssemble>true</autoAssemble>
+      </li>
+    </comps>
+    <placeWorkers>
+      <li>PlaceWorker_NotUnderRoof</li>
+    </placeWorkers>
+  </ThingDef>
+
+  <ThingDef ParentName="BuildingBase">
+    <defName>PF_GroundCraft_LaunchPad</defName>
+    <label>地表发射台</label>
+    <description>接收总装完成的整箭；由玩家在设施窗口触发发射（沿用既有 LaunchService）。入轨/载荷状态另行验证，不由点火日志推断。</description>
+    <thingClass>Building</thingClass>
+    <tickerType>Normal</tickerType>
+    <graphicData>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/GroundLaunchPad</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(7,7)</drawSize>
+    </graphicData>
+    <drawerType>MapMeshAndRealTime</drawerType>
+    <size>(7,7)</size>
+    <rotatable>false</rotatable>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <passability>Standable</passability>
+    <designationCategory>Misc</designationCategory>
+    <uiOrder>2222</uiOrder>
+    <canOverlapZones>true</canOverlapZones>
+    <terrainAffordanceNeeded>Heavy</terrainAffordanceNeeded>
+    <costList>
+      <Steel>300</Steel>
+      <ComponentIndustrial>10</ComponentIndustrial>
+    </costList>
+    <building>
+      <isEdifice>false</isEdifice>
+      <hasFuelingPort>false</hasFuelingPort>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <statBases>
+      <MaxHitPoints>800</MaxHitPoints>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_GroundCraftFacility">
+        <role>LaunchPad</role>
+        <workPerSecond>4</workPerSecond>
+        <ticksPerCell>15</ticksPerCell>
+        <autoAssemble>true</autoAssemble>
+      </li>
+    </comps>
+    <placeWorkers>
+      <li>PlaceWorker_NotUnderRoof</li>
+    </placeWorkers>
+  </ThingDef>
+
+  <!-- S01 样例：带船坞能力（Shipyard）的地表制造设施。
+       独立 Map 载人飞船 / 带内部 Map 的船与站必须由具备 Shipyard 能力的设施建造（阶段二 §2）；
+       普通 PF_GroundCraft_Foundry 默认能力不变（无 Shipyard），无 Map 核心舱 / 无图载人艇 / 载荷仍可用普通 Foundry。
+       子模组可在自己的 ThingDef 上写 capabilityTags 追加能力（未知标签忽略，不凭空授予能力）。 -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>PF_GroundCraft_Shipyard</defName>
+    <label>地表船坞制造厂</label>
+    <description>带船坞能力的地表制造设施：可建造独立 Map 载人飞船与带内部 Map 的船/站；无图核心舱、无图载人艇、载荷也可在此制造。普通制造车间没有船坞能力。</description>
+    <thingClass>Building</thingClass>
+    <tickerType>Normal</tickerType>
+    <graphicData>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/GroundShipyard</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(4,4)</drawSize>
+    </graphicData>
+    <drawerType>MapMeshAndRealTime</drawerType>
+    <size>(4,4)</size>
+    <rotatable>false</rotatable>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <passability>Standable</passability>
+    <designationCategory>Misc</designationCategory>
+    <uiOrder>2223</uiOrder>
+    <canOverlapZones>true</canOverlapZones>
+    <terrainAffordanceNeeded>Heavy</terrainAffordanceNeeded>
+    <costList>
+      <Steel>260</Steel>
+      <ComponentIndustrial>10</ComponentIndustrial>
+    </costList>
+    <building>
+      <isEdifice>false</isEdifice>
+      <hasFuelingPort>false</hasFuelingPort>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <statBases>
+      <MaxHitPoints>800</MaxHitPoints>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_GroundCraftFacility">
+        <role>Foundry</role>
+        <workPerSecond>5</workPerSecond>
+        <ticksPerCell>15</ticksPerCell>
+        <autoAssemble>false</autoAssemble>
+        <capabilityTags>
+          <li>Shipyard</li>
+        </capabilityTags>
+      </li>
+    </comps>
+    <placeWorkers>
+      <li>PlaceWorker_NotUnderRoof</li>
+    </placeWorkers>
+  </ThingDef>
+
+  <!-- 可见转运物：不放入建造菜单（无 designationCategory）；由 GroundCraftService 生成/移动/回收。 -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>PF_GroundTransportUnit</defName>
+    <label>地表转运单元</label>
+    <description>地表装配的可见转运物：承载 kit/整箭在制造车间、总装工位与发射台之间移动；由设施按订单自动执行，无需玩家逐趟搬运。</description>
+    <thingClass>Building</thingClass>
+    <tickerType>Normal</tickerType>
+    <graphicData>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/GroundTransport</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(1,1)</drawSize>
+    </graphicData>
+    <drawerType>MapMeshAndRealTime</drawerType>
+    <size>(1,1)</size>
+    <rotatable>false</rotatable>
+    <altitudeLayer>BuildingOnTop</altitudeLayer>
+    <passability>PassThroughOnly</passability>
+    <castEdgeShadows>false</castEdgeShadows>
+    <selectable>true</selectable>
+    <canOverlapZones>true</canOverlapZones>
+    <building>
+      <isEdifice>false</isEdifice>
+      <deconstructible>false</deconstructible>
+      <hasFuelingPort>false</hasFuelingPort>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <statBases>
+      <MaxHitPoints>200</MaxHitPoints>
+      <Flammability>0</Flammability>
+    </statBases>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_CraftTransportUnit" />
+    </comps>
+  </ThingDef>
+
+</Defs>

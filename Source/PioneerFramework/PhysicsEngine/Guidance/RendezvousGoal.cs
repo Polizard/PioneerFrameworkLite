@@ -134,29 +134,12 @@ namespace PioneerFramework
             => IsMet(distance, relativeSpeed, phaseErrDeg: double.NaN);
 
         /// <summary>
-        /// 到达判据（三参，**含相位**）。
+        /// 到达判据（三参，**含相位**）。ECC-10：bool 入口保留，但权威结果来自纯覆盖的 Full。
         /// </summary>
         /// <param name="phaseErrDeg">**沿轨有符号相位差**（度；见 <see cref="SignedPhaseDeg"/>）。
         /// 只有 <see cref="Kind.PhaseSynced"/> 读它；其它目的传 NaN 即可。</param>
         public bool IsMet(double distance, double relativeSpeed, double phaseErrDeg)
-        {
-            switch (kind)
-            {
-                case Kind.Precise:
-                case Kind.Combat:
-                    return distance <= distanceTol && relativeSpeed <= speedTol;
-                case Kind.Loose:
-                    return distance <= distanceTol;
-                case Kind.PhaseSynced:
-                    // ⚠ `distance` 这一参在相位目的下被当作**半长轴差**用（调用方按目的传）
-                    if (double.IsNaN(phaseErrDeg)) return false;
-                    return distance <= distanceTol                      // ① 同轨（半长轴差）
-                        && relativeSpeed <= speedTol                    // ② 相对速度
-                        && Math.Abs(PhaseErrorDeg(phaseErrDeg)) <= phaseTolDeg;  // ③ 相位差
-                default:
-                    return distance <= distanceTol && relativeSpeed <= speedTol;
-            }
-        }
+            => ResolveCoverage(distance, relativeSpeed, phaseErrDeg).Outcome == EccOutcome.Full;
 
         /// <summary>与期望相位差的偏差（度，取 −180..+180 的短弧；正 = 目标比期望**更靠前**）。</summary>
         public double PhaseErrorDeg(double actualPhaseDeg)
@@ -167,9 +150,135 @@ namespace PioneerFramework
             return d;
         }
 
+        /// <summary>
+        /// **ECC-10 到达判据覆盖**（纯）：Full/TargetMet = 当前目的判据全部满足；
+        /// Partial/PartialCapability = 有显式距离/速度/相位残差；缺量 ⇒ Reject/NotAdmissible。
+        /// 不写状态、不改变终端律；`IsMet` 与 `IsRendezvousGoalMet` 都从这里取 Full。
+        /// </summary>
+        internal EccCoverage<bool, RendezvousGoalResidual> ResolveCoverage(
+            double distance, double relativeSpeed, double phaseErrDeg = double.NaN)
+        {
+            var input = new RendezvousGoalInput(this, distance, relativeSpeed, phaseErrDeg);
+            var ctx = new EccContext(0.0, 0.0, hold: false);
+            return Ecc.Resolve<RendezvousGoalKernel, RendezvousGoalInput,
+                RendezvousGoalDemand, bool, RendezvousGoalResidual>(in input, in ctx);
+        }
+
         public override string ToString()
             => kind == Kind.PhaseSynced
                 ? $"{kind}(相位 {phaseDeg:+0.0;-0.0;0}°±{phaseTolDeg:F1}°, Δa≤{distanceTol:F0} m, relVel≤{speedTol:F1})"
                 : $"{kind}(dist≤{distanceTol:F0} m, relVel≤{(double.IsInfinity(speedTol) ? "∞" : $"{speedTol:F1}")})";
+    }
+
+    /// <summary>ECC-10 交会到达残差：分别给出距离/速度/相位超出容差的部分（m、m/s、度）。</summary>
+    internal readonly struct RendezvousGoalResidual
+    {
+        public readonly double DistanceExcess;
+        public readonly double SpeedExcess;
+        public readonly double PhaseExcessDeg;
+
+        public RendezvousGoalResidual(double distanceExcess, double speedExcess, double phaseExcessDeg)
+        {
+            DistanceExcess = distanceExcess;
+            SpeedExcess = speedExcess;
+            PhaseExcessDeg = phaseExcessDeg;
+        }
+
+        public bool HasAny => DistanceExcess > 0.0 || SpeedExcess > 0.0 || PhaseExcessDeg > 0.0;
+    }
+
+    internal readonly struct RendezvousGoalInput
+    {
+        public readonly RendezvousGoal Goal;
+        public readonly double Distance;
+        public readonly double RelativeSpeed;
+        public readonly double PhaseErrDeg;
+
+        public RendezvousGoalInput(RendezvousGoal goal, double distance, double relativeSpeed, double phaseErrDeg)
+        {
+            Goal = goal;
+            Distance = distance;
+            RelativeSpeed = relativeSpeed;
+            PhaseErrDeg = phaseErrDeg;
+        }
+    }
+
+    internal readonly struct RendezvousGoalDemand
+    {
+        public readonly double Distance;
+        public readonly double RelativeSpeed;
+        public readonly double PhaseErrDeg;
+
+        public RendezvousGoalDemand(double distance, double relativeSpeed, double phaseErrDeg)
+        {
+            Distance = distance;
+            RelativeSpeed = relativeSpeed;
+            PhaseErrDeg = phaseErrDeg;
+        }
+    }
+
+    /// <summary>
+    /// ECC-10 交会目的内核：复用 `RendezvousGoal` 的判据与相位公式，输出 Full/Partial/残差；
+    /// 目标缺失/相位缺失/非有限量 ⇒ Valid=false（Reject/NotAdmissible，不冒充达成）。
+    /// </summary>
+    internal readonly struct RendezvousGoalKernel
+        : IEccKernel<RendezvousGoalInput, RendezvousGoalDemand, bool, RendezvousGoalResidual>
+    {
+        public static bool Valid(in RendezvousGoalInput input, in EccContext ctx, out EccReason why)
+        {
+            if (!double.IsFinite(input.Distance))
+            {
+                why = EccReason.NotAdmissible;
+                return false;
+            }
+            if (input.Goal.kind != RendezvousGoal.Kind.Loose && !double.IsFinite(input.RelativeSpeed))
+            {
+                why = EccReason.NotAdmissible;
+                return false;
+            }
+            if (input.Goal.kind == RendezvousGoal.Kind.PhaseSynced && !double.IsFinite(input.PhaseErrDeg))
+            {
+                why = EccReason.NotAdmissible;
+                return false;
+            }
+            why = EccReason.None;
+            return true;
+        }
+
+        public static RendezvousGoalDemand Demand(in RendezvousGoalInput input, in EccContext ctx)
+            => new(input.Distance, input.RelativeSpeed, input.PhaseErrDeg);
+
+        public static EccCoverage<bool, RendezvousGoalResidual> Cover(
+            in RendezvousGoalInput input, in RendezvousGoalDemand demand, in EccContext ctx)
+        {
+            var goal = input.Goal;
+            double distanceExcess = Math.Max(0.0, demand.Distance - goal.distanceTol);
+            double speedExcess = goal.kind == RendezvousGoal.Kind.Loose
+                ? 0.0
+                : Math.Max(0.0, demand.RelativeSpeed - goal.speedTol);
+            double phaseExcess = 0.0;
+            bool met;
+            switch (goal.kind)
+            {
+                case RendezvousGoal.Kind.PhaseSynced:
+                    phaseExcess = Math.Max(0.0,
+                        Math.Abs(goal.PhaseErrorDeg(demand.PhaseErrDeg)) - goal.phaseTolDeg);
+                    met = distanceExcess <= 0.0 && speedExcess <= 0.0 && phaseExcess <= 0.0;
+                    break;
+                case RendezvousGoal.Kind.Loose:
+                    met = distanceExcess <= 0.0;
+                    break;
+                default:
+                    // Precise / Combat（以及未知 kind 的旧默认）：距离 + 相对速度双判据。
+                    met = distanceExcess <= 0.0 && speedExcess <= 0.0;
+                    break;
+            }
+            if (met)
+                return new EccCoverage<bool, RendezvousGoalResidual>(
+                    EccOutcome.Full, EccReason.TargetMet, true, default);
+            return new EccCoverage<bool, RendezvousGoalResidual>(
+                EccOutcome.Partial, EccReason.PartialCapability, false,
+                new RendezvousGoalResidual(distanceExcess, speedExcess, phaseExcess));
+        }
     }
 }

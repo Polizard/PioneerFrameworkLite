@@ -7,11 +7,12 @@ using Verse;
 using RimWorld.Planet;
 using RimWorld;
 using HarmonyLib;
+using PioneerFramework.Ships;
 
 namespace PioneerFramework
 {
     [StaticConstructorOnStartup]
-    public static class SpaceGroupVisualManager
+    public static partial class SpaceGroupVisualManager
     {
         public static bool EnableVisualization = true;
 
@@ -19,12 +20,9 @@ namespace PioneerFramework
         // 与 `GameComponentRef` 的既有用法一致：按 Game 缓存、换局/读档自动失效、未命中不写缓存。
         private static readonly GameComponentRef<SensorManager> sensorMgrRef = new();
 
-        /// <summary>现有 RimWorld 世界对应的天体（地球）ID</summary>
-
-        private static int selectedGroupId = -1;
-        private static bool isFollowing ;
-        private static float followLerpSpeed = 5f;
-        private static float lastFollowTime;
+        public static WorldGroupSelection Selection { get; } = new();
+        private static int selectedGroupId => Selection.Selected;
+        private const float followLerpSpeed = 5f;
 
         // 视觉自转不再累积存储，改用 `ViewFrame.ToViewUnity` 即时计算（含被查看天体的自转周期）
 
@@ -60,14 +58,6 @@ namespace PioneerFramework
         private static readonly Color MarkerColorApoapsis = new(1f, 0.2f, 0.2f, 0.9f);          // Ap：红色
         private static readonly Color MarkerColorAn = new(1f, 1f, 0f, 0.8f);                    // AN：黄色
         private static readonly Color MarkerColorDn = new(0.7f, 0.3f, 1f, 0.8f);                // DN：紫色
-
-        // GUI 面板
-        private const float PanelWidth = 320f;
-        private const float PanelHeight = 500f;          // 基础高度（无 burn 区）
-        private const float BurnSectionHeight = 112f;    // 机动执行区附加高度
-        private const float RendezvousSectionHeight = 112f; // 交会引导区附加高度（旧范式显示：3 行）
-        private const float RendezvousSectionHeightNewLaw = 133f; // 新律显示多一行（相位/距离/相对速度）
-        private const float ApproachSectionHeight = 112f; // 近距离接近区附加高度
 
         // 面板配色（与机动队列窗口一致）
         private static readonly Color CyanColor = new(0.25f, 0.9f, 1f, 0.9f);
@@ -360,7 +350,7 @@ namespace PioneerFramework
             if (selectedGroupId != -1)
             {
                 var selected = spaceGame.GetGroupById(selectedGroupId);
-                if (selected != null && selected.IsActive && InViewedFrame(selected, celestialMgr, viewedFrame))
+                if (selected != null && WorldGroupAccess.Identified(selected) && InViewedFrame(selected, celestialMgr, viewedFrame))
                 {
                     // 画 Pe/Ap/AN/DN 标记
                     DrawOrbitMarkersForGroup(selected, camera);
@@ -521,25 +511,15 @@ namespace PioneerFramework
 
         internal static void WorldInterfaceOnGUIBody(WorldCelestialNavigation? navigation = null)
         {
-            if (WorldCelestialHost.Active && navigation == null) return;
-            if (navigation != null && !navigation.ShowsEntrySubsystem) return;
-            if (!EnableVisualization) return;
-            if (!WorldRendererUtility.WorldSelected) return;
-            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
-            if (spaceGame == null) return;
-
+            if (WorldCelestialHost.Active && navigation == null || navigation != null && !navigation.ShowsEntrySubsystem) return;
+            if (!EnableVisualization || !WorldCelestialHost.CanUseWorld() || Find.UIRoot.screenshotMode.FiltersCurrentEvent) return;
+            var space = Current.Game?.GetComponent<SpaceGameComp>();
+            if (space == null) return;
+            EnsureWorldContext();
             overlayNavigation = navigation;
             try
             {
-                if (!WorldCelestialHost.OverMainButtonBar() && !Find.WindowStack.WindowsPreventCameraMotion &&
-                    Find.WindowStack.GetWindowAt(UI.MousePositionOnUIInverted) == null)
-                    HandleInput(spaceGame);
-                DrawInfoPanel(spaceGame);
-                Rect? labelPanel = TryGetPanelRect(out var groupPanel) ? groupPanel : null;
-                WorldGroupLabels.Draw(spaceGame, selectedGroupId, navigation, labelPanel);
-                if (navigation != null && MouseIsOverPanel() && Event.current.type is
-                    EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag or EventType.ScrollWheel)
-                    Event.current.Use();
+                DrawWorldControls(space, navigation);
             }
             finally
             {
@@ -554,33 +534,17 @@ namespace PioneerFramework
         /// </summary>
         public static void ApplyFollowCameraFrame()
         {
-            if (!EnableVisualization) return;
-            if (!isFollowing) return;
-            if (!WorldRendererUtility.WorldSelected) return;
-
-            var driver = Find.WorldCameraDriver;
-            if (driver == null) return;
-
-            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
-            if (spaceGame == null) return;
-
-            var group = spaceGame.GetGroupById(selectedGroupId);
-            if (group == null || !group.IsActive)
+            EnsureWorldContext();
+            if (Selection.Followed < 0) return;
+            if (!EnableVisualization || !WorldRendererUtility.WorldSelected)
             {
-                isFollowing = false;
+                Selection.StopFollowing();
                 return;
             }
-
-            var manager = Current.Game?.GetComponent<CelestialBodyManager>();
-            if (!InViewedFrame(group, manager, manager?.GetReferenceFrameId(ViewFrame.ViewedBodyId) ?? -1)) return;
-            Vector3 viewPos = GetGroupWorldPositionUnity(group);
-            Vector3 origin = GetOrbitOrigin();
-            Vector3 direction = (viewPos - origin).normalized;
-            if (direction == Vector3.zero) return;
-
-            Quaternion targetRot = Quaternion.Inverse(Quaternion.LookRotation(-direction));
-            float t = Mathf.Clamp01(Time.deltaTime * followLerpSpeed);
-            driver.sphereRotation = Quaternion.Slerp(driver.sphereRotation, targetRot, t);
+            if (!WorldCelestialHost.CanUseWorld() || Find.WindowStack.WindowsPreventCameraMotion) return;
+            var g = SpaceGameComp.GetCached()?.GetGroupById(Selection.Followed);
+            if (!CanFocus(g)) { Selection.StopFollowing(); return; }
+            CenterNative(g!, Mathf.Clamp01(Time.unscaledDeltaTime * followLerpSpeed));
         }
 
         // ──────────── 摄像机拉远距离补丁 ────────────
@@ -1231,10 +1195,10 @@ namespace PioneerFramework
         {
             if (Event.current.type != EventType.MouseDown || Event.current.button != 0) return;
             if (!WorldRendererUtility.WorldSelected) return;
-            if (MouseIsOverPanel()) return;
-            if (Event.current.shift && WorldGroupLabels.ToggleAt(Event.current.mousePosition))
+            int hit = WorldGroupLabels.PickAt(Event.current.mousePosition);
+            if (hit >= 0)
             {
-                Event.current.Use();
+                PickGroup(hit, spaceGame);
                 return;
             }
 
@@ -1262,96 +1226,8 @@ namespace PioneerFramework
                 }
             }
 
-            if (clickedGroup != null)
-            {
-                if (Event.current.shift) WorldGroupLabels.TogglePinned(clickedGroup.GroupId);
-                else selectedGroupId = clickedGroup.GroupId;
-                Event.current.Use();
-            }
-            else if (!Event.current.shift)
-            {
-                selectedGroupId = -1;
-                isFollowing = false;
-            }
-        }
-
-        private static bool MouseIsOverPanel()
-        {
-            if (selectedGroupId == -1) return false;
-            if (!TryGetPanelRect(out Rect rect)) return false;
-            return rect.Contains(Event.current.mousePosition);
-        }
-
-        private static bool TryGetPanelRect(out Rect rect)
-        {
-            rect = default;
-            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
-            if (spaceGame == null) return false;
-
-            var group = spaceGame.GetGroupById(selectedGroupId);
-            if (group == null) return false;
-            if (!GetPanelAnchor(group, out Vector2 anchor, out _)) return false;
-            rect = CalculatePanelRect(anchor);
-            return true;
-        }
-
-        private static bool GetPanelAnchor(SpaceEntityGroup group, out Vector2 anchor, out bool occluded)
-        {
-            anchor = default;
-            occluded = false;
-            Vector3 viewPos = GetDisplayedGroupPosition(group, sensorMgrRef.Get());
-            if (IsViewPosVisible(viewPos, 2f))
-            {
-                anchor = GenWorldUI.WorldToUIPosition(viewPos);
-                return true;
-            }
-            // 被遮挡时，计算屏幕边缘指示点
-            Vector3 origin = GetOrbitOrigin();
-            Vector2 centerScreen = GenWorldUI.WorldToUIPosition(origin);
-            Vector2 dirScreen = (anchor - centerScreen).normalized;
-            float radius = Mathf.Min(UI.screenWidth, UI.screenHeight) * 0.22f;
-            anchor = centerScreen + dirScreen * radius;
-            anchor.x = Mathf.Clamp(anchor.x, 32f, UI.screenWidth - 32f);
-            anchor.y = Mathf.Clamp(anchor.y, 80f, UI.screenHeight - 130f);
-            occluded = true;
-            return true;
-        }
-
-        private static Rect CalculatePanelRect(Vector2 anchor)
-        {
-            // 固定边栏：贴屏幕左侧，完全静止（不跟随 Group 位置），与顶部游戏 UI 保持间距。
-            // burn 执行时加高，容纳机动执行区。
-            float h = PanelHeight;
-            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
-            var grp = selectedGroupId != -1 ? spaceGame?.GetGroupById(selectedGroupId) : null;
-            if (grp != null && grp.HasActiveBurn) h += BurnSectionHeight;
-            if (grp != null && grp.HasApproachGuidance) h += ApproachSectionHeight;
-            if (grp != null && grp.HasRendezvousGuidance && !grp.rendezvousIsApproach)
-                h += SpaceGameComp.UseNewRendezvousLaw ? RendezvousSectionHeightNewLaw : RendezvousSectionHeight;
-            return new Rect(24f, overlayNavigation != null ? 185f : 80f, PanelWidth, h);
-        }
-
-        private static void DrawInfoPanel(SpaceGameComp spaceGame)
-        {
-            if (selectedGroupId == -1) return;
-
-            var group = spaceGame.GetGroupById(selectedGroupId);
-            if (group == null) return;
-            if (!GetPanelAnchor(group, out Vector2 anchor, out bool occluded)) return;
-            Rect rect = CalculatePanelRect(anchor);
-            DrawPanelBackground(rect, occluded);
-
-            float y = rect.y + 10f;
-            DrawPanelHeader(group, rect, ref y);
-            DrawPanelInfo(group, rect, ref y, spaceGame);
-            if (group.HasActiveBurn)
-                DrawPanelBurn(group, rect, ref y, spaceGame);
-            if (group.HasRendezvousGuidance && !group.rendezvousIsApproach)
-                DrawPanelRendezvous(group, rect, ref y, spaceGame);
-            if (group.HasApproachGuidance)
-                DrawPanelApproach(group, rect, ref y, spaceGame);
-            DrawPanelActions(group, rect, ref y, spaceGame);
-            DrawPanelMap(group, rect, ref y, spaceGame);
+            if (clickedGroup != null) PickGroup(clickedGroup.GroupId, spaceGame);
+            else if (!Event.current.shift) Selection.Select(-1);
         }
 
         private static void DrawPanelBackground(Rect rect, bool occluded)
@@ -1378,509 +1254,71 @@ namespace PioneerFramework
             y += 28f;
         }
 
-        private static void DrawPanelHeader(SpaceEntityGroup group, Rect panel, ref float y)
+        /// <summary>T3：构建世界地图编队面板的附加动作上下文（真实实体与当前可用地图）。</summary>
+        private static SpaceGroupPanelActionContext BuildGroupActionContext(SpaceEntityGroup group, SpaceGameComp spaceGame)
         {
-            string status = group.HasActiveBurn ? "燃烧中"
-                : group.plannedManeuvers.Count > 0 ? "机动待执行"
-                : group.IsActive ? "运行中" : "离线";
-            Color statusColor = group.HasActiveBurn ? WarnColor
-                : group.plannedManeuvers.Count > 0 ? OkColor
-                : group.IsActive ? OkColor : DimColor;
-
-            Text.Font = GameFont.Medium;
-            GUI.color = statusColor;
-            Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, 28f),
-                $"Group {group.GroupId}");
-            GUI.color = Color.white;
-
-            string typeInfo = group.HasGravityWell ? "引力源" : (group.IsMovable ? "可移动" : "静态");
-            string orbitInfo = group.IsCircularOrbit ? "圆轨" : "积分";
-            // [V1] 探针（步 1/2/3）：匿踪闸门 / 侦测技术 / 信号强度都还没有消费方，用面板读数充当
-            // "存档往返存活"与"派生量是否正确"的可执行检查——设置 / 观测 / 存档 / 读档 / 再看一眼。
-            // 单次 string.Format：面板是每帧绘制路径，原写法（再套一层 Format + 拼接）每帧多两次分配。
-            Text.Font = GameFont.Tiny;
-            GUI.color = DimColor;
-            Widgets.Label(new Rect(panel.x + 12f, y + 30f, panel.width - 24f, 18f),
-                $"{typeInfo} · {orbitInfo} · {status} · {(group.IsStealth ? "匿踪" : "公开")}{(group.ActivePingEnabled ? "/主动" : "/被动")} · 灵{group.DetectTech.sensitivityMeters / 1000f:F0}km/抗压{group.DetectTech.ecmResist:F1}/抗骗{group.DetectTech.eccmResist:F1} · S={group.SignalStrength:F3}");
-            GUI.color = Color.white;
-            Text.Font = GameFont.Small;
-            y += 54f;
-
-            // [V-2/裁定⑥] 认知与 EW 读数：相位 / σ / 受扰强度（"我知道什么、我被压到什么程度"）
-            string? cog = CognitionLine(group);
-            if (cog != null)
+            var entityIds = new List<int>();
+            foreach (int eid in group.GetEntityIds()) entityIds.Add(eid);
+            var mapIds = new List<int>();
+            foreach (int eid in entityIds)
             {
-                Text.Font = GameFont.Tiny;
-                GUI.color = DimColor;
-                Widgets.Label(new Rect(panel.x + 12f, y - 8f, panel.width - 24f, 18f), cog);
-                GUI.color = Color.white;
-                Text.Font = GameFont.Small;
-                y += 14f;
-            }
-        }
-
-        /// <summary>[V-2] 一条认知/EW 读数：相位（自有/公开/实况/影子/无接触）+ σ + 受扰。</summary>
-        private static string? CognitionLine(SpaceEntityGroup group)
-        {
-            var sensor = sensorMgrRef.Get();
-            var player = Faction.OfPlayer;
-            if (sensor == null || player == null) return null;
-            int fid = player.loadID;
-
-            string phase;
-            string sigma = "";
-            if (group.FactionId == fid)
-            {
-                phase = "自有遥测";
-            }
-            else if (!group.IsStealth)
-            {
-                phase = "公开应答";
-            }
-            else
-            {
-                var ph = sensor.ContactPhaseOf(fid, group.GroupId);
-                phase = ph == TrackPhase.Live ? "实况" : ph == TrackPhase.Shadow ? "影子" : "无接触";
-                if (sensor.TryGetContact(fid, group.GroupId, out Contact c) && c.positionSigma > 0.5)
-                    sigma = $" σ={c.positionSigma / 1000.0:F1}km";
-            }
-
-            string jam = "";
-            if (sensor.TryGetJamInfo(group.GroupId, out SensorManager.JamInfo ji) && ji.jam > 0.0)
-            {
-                double ratio = ji.factorNoJam > 0.0 ? ji.factorWithJam / ji.factorNoJam : 1.0;
-                jam = $" · 受扰 J={ji.jam:F2} 灵敏度{ratio:P0}";
-            }
-
-            // 主动雷达/波束读数（[E2]/B1，2026-10-11）：**"看不见波束锥"要能一眼分流** ——
-            // 0°/0km = 这艘船没有可用的主动雷达（建筑投影为空）⇒ 世界视图里不会有锥（见 `[波束锥]` 日志）。
-            string beam = "";
-            if (group.ActivePingEnabled || group.RadarCap.beamHalfAngleDeg > 0f)
-            {
-                var rc = group.RadarCap;
-                beam = $" · 波束 {rc.beamHalfAngleDeg:F0}°/{rc.beamRangeMeters / 1000f:F0}km{(group.ActivePingEnabled ? "（开机）" : "")}";
-            }
-
-            return $"认知: {phase}{sigma}{jam}{beam}";
-        }
-
-        private static void DrawPanelInfo(SpaceEntityGroup group, Rect panel, ref float y, SpaceGameComp spaceGame)
-        {
-            DrawSectionTitle(panel, ref y, "轨道信息", CyanColor);
-
-            string centerInfo = "天体: ";
-            if (group.CelestialBodyId >= 0)
-            {
-                var mgr = Current.Game?.GetComponent<CelestialBodyManager>();
-                var body = mgr?.GetBodyById(group.CelestialBodyId);
-                centerInfo += body != null
-                    ? $"{body.label}(ID={group.CelestialBodyId})"
-                    : $"ID={group.CelestialBodyId}";
-            }
-            else
-            {
-                centerInfo += "深空";
-            }
-
-            DVector3 pos = group.CurrentOrbit.positionSystem.v;
-            double radiusKm = pos.magnitude / 1000.0;
-            double speed = group.IsCircularOrbit
-                ? group.GetCircularVelocityAtTick(TimeScaleManager.GetPhysicsTickSafe()).magnitude
-                : group.CurrentOrbit.velocitySystem.magnitude;
-            var (remainingDv, maxDv, propMass, propCap) = spaceGame.GetGroupDeltaV(group);
-
-            float rowH = 21f;
-            float leftW = panel.width * 0.5f - 6f;
-            float rightX = panel.x + panel.width * 0.5f;
-
-            // 行1：天体 | 距中心
-            Widgets.Label(new Rect(panel.x + 12f, y, leftW, rowH), centerInfo);
-            GUI.color = DimColor;
-            Widgets.Label(new Rect(rightX, y, panel.width * 0.5f - 12f, rowH),
-                $"距中心 {radiusKm:F0} km");
-            GUI.color = Color.white;
-            y += rowH;
-
-            // 行2：速度 | 位置
-            Widgets.Label(new Rect(panel.x + 12f, y, leftW, rowH),
-                $"速度 {speed:F0} m/s");
-            GUI.color = DimColor;
-            Widgets.Label(new Rect(rightX, y, panel.width * 0.5f - 12f, rowH),
-                $"({pos.x / 1000.0:F0},{pos.y / 1000.0:F0},{pos.z / 1000.0:F0})");
-            GUI.color = Color.white;
-            y += rowH;
-
-            // 行3：剩余 dV
-            GUI.color = remainingDv > 0f ? Color.white : DimColor;
-            Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, rowH),
-                $"剩余 dV: {remainingDv:F0} / 最大 {maxDv:F0} m/s");
-            GUI.color = Color.white;
-            y += rowH;
-
-            // 行4：工质
-            Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, rowH),
-                $"工质: {propMass:F0} / {propCap:F0} kg");
-            y += rowH + 12f;
-        }
-
-        private static void DrawPanelBurn(SpaceEntityGroup group, Rect panel, ref float y, SpaceGameComp spaceGame)
-        {
-            DrawSectionTitle(panel, ref y, "机动执行中", WarnColor);
-
-            double applied = group.appliedBurnDV;
-            double planned = applied + group.remainingBurnDV;
-            float frac = planned > 0.001 ? (float)(applied / planned) : 0f;
-            Rect barRect = new Rect(panel.x + 12f, y, panel.width - 24f, 16f);
-            Widgets.DrawBoxSolid(barRect, new Color(0.02f, 0.03f, 0.05f, 0.9f));
-            float fillW = barRect.width * Mathf.Clamp01(frac);
-            if (fillW > 2f)
-                Widgets.DrawBoxSolid(new Rect(barRect.x, barRect.y, fillW, barRect.height), WarnColor);
-            Widgets.DrawBox(barRect, 1);
-            y += 22f;
-
-            Text.Font = GameFont.Tiny;
-            Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, 18f),
-                $"已消耗 dV: {applied:F1} / {planned:F1} m/s ({frac:P0}) · 工质 {group.burnConsumedPropellant:F1} kg");
-            Text.Font = GameFont.Small;
-            y += 24f;
-
-            GUI.color = new Color(0.85f, 0.28f, 0.24f);
-            if (Widgets.ButtonText(new Rect(panel.x + 12f, y, panel.width - 24f, 28f), "紧急终止当前机动"))
-            {
-                spaceGame.EmergencyStopBurn(group);
-            }
-            GUI.color = Color.white;
-            y += 36f;
-        }
-
-        /// <summary>交会引导状态区：目标 / 状态 / 剩余 / 取消按钮（精确交会引导激活时显示）。
-        /// 读数按**当前引擎**给：新律要的是相位差（它的状态量），旧范式要的是到达倒计时——
-        /// 混着显示会出现"面板说还剩 3 小时，律根本不看这个数"的错配。</summary>
-        private static void DrawPanelRendezvous(SpaceEntityGroup group, Rect panel, ref float y, SpaceGameComp spaceGame)
-        {
-            DrawSectionTitle(panel, ref y, "交会引导", CyanColor);
-
-            var target = spaceGame.GetGroupById(group.rendezvousTargetId);
-            string targetLabel = target != null
-                ? $"Group {group.rendezvousTargetId}"
-                : $"Group {group.rendezvousTargetId}（已消失）";
-            double now = TimeScaleManager.GetPhysicsTickSafe();
-
-            float rowH = 21f;
-            Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, rowH),
-                $"目标: {targetLabel}");
-            y += rowH;
-
-            if (SpaceGameComp.UseNewRendezvousLaw)
-            {
-                // ── 阶梯引导读数（批5.B 2026-09-28 改）：状态 / 半长轴进度 / 相位与相对状态 ──
-                //   ⚠ **必须给"在干活"的证据**：交会要跑很多圈，面板只给一个"引导中"会让玩家以为"飞一半不干了"。
-                //   ⚠ 旧律的"变轨段/相位段"与"本段剩 X/Y h"**已退役**（用户："相位让我们的 MJ 接管"）：
-                //     那两处读的状态（`rendezvousLaw*`）只有旧入口会写 ⇒ 新路上它们恒为初值 = **撒谎读数**。
-                Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, rowH),
-                    $"状态: {(group.rendezvousArmed ? "引导中" : "待命")}");
-                y += rowH;
-
-                double aSelf = double.NaN, aTgt = double.NaN, phaseDeg = double.NaN, distKm = double.NaN, rel = double.NaN;
-                if (target != null)
+                SpaceEntity? entity = spaceGame.GetEntityById(eid);
+                if (entity == null) continue;
+                foreach (SpacePart part in entity.Parts)
                 {
-                    aSelf = OrbitMath.SemiMajorAxis(group.positionBody, group.velocityBody,
-                        spaceGame.GetBodyGM(group.CelestialBodyId));
-                    DVector3 vTgtNow = target.velocityBody;
-                    if (spaceGame.TryGetRendezvousReadout(group, target, out double phiDeg, out double dist, out double rv))
-                    {
-                        phaseDeg = phiDeg;      // 已是度（RendezvousGoal.SignedPhaseDeg）
-                        distKm = dist / 1000.0;
-                        rel = rv;
-                    }
-                    aTgt = OrbitMath.SemiMajorAxis(target.positionBody, vTgtNow,
-                        spaceGame.GetBodyGM(group.CelestialBodyId));
+                    if (part == null || part.isDestroyed || part.linkedMapId < 0) continue;
+                    if (!mapIds.Contains(part.linkedMapId) && SpaceMapGenerator.FindPocketMap(part.linkedMapId) != null)
+                        mapIds.Add(part.linkedMapId);
                 }
-
-                GUI.color = DimColor;
-                if (!double.IsNaN(aTgt))
-                {
-                    double remainA = (aTgt - aSelf) / 1000.0;
-                    Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, rowH),
-                        $"半长轴 {aSelf / 1000.0:F0} / {aTgt / 1000.0:F0} km（{(System.Math.Abs(remainA) < 1.0 ? "已对齐" : (remainA > 0 ? "待升 " : "待降 "))}{System.Math.Abs(remainA):F0} km）");
-                }
-                y += rowH;
-                Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, rowH),
-                    $"沿轨相位差 {phaseDeg:F1}°（+ = 目标在前）· 距离 {distKm:F0} km · 相对速度 {rel:F1} m/s");
-                GUI.color = Color.white;
-                y += rowH + 6f;
             }
-            else
+            return new SpaceGroupPanelActionContext
             {
-                // ── 旧范式读数：等待出发段 / 到达倒计时 ──
-                string state = group.rendezvousArmed ? "引导中" : "待命（等待出发段点火）";
-                double remain = group.rendezvousArrivalTick - now;
-                Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, rowH),
-                    $"状态: {state}");
-                y += rowH;
-                GUI.color = DimColor;
-                Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, rowH),
-                    remain > 0
-                        ? $"距到达约 {remain:F0} 秒（{remain / 60.0:F1} 分钟）"
-                        : "已过到达时刻");
-                GUI.color = Color.white;
-                y += rowH + 6f;
-            }
-
-            GUI.color = WarnColor;
-            if (Widgets.ButtonText(new Rect(panel.x + 12f, y, panel.width - 24f, 28f), "取消交会引导"))
-                group.ClearRendezvousGuidance();
-            GUI.color = Color.white;
-            y += 36f;
+                groupId = group.GroupId,
+                entityIds = entityIds.ToArray(),
+                mapIds = mapIds.ToArray()
+            };
         }
 
-        /// <summary>近距离接近状态区：目标 / 距离 / 相对速度 / 停止按钮（接近引导激活时显示）。</summary>
-        private static void DrawPanelApproach(SpaceEntityGroup group, Rect panel, ref float y, SpaceGameComp spaceGame)
+        private static List<(ISpaceGroupPanelAction action, string label, string tooltip)> VisibleGroupActions(SpaceGroupPanelActionContext context)
         {
-            DrawSectionTitle(panel, ref y, "近距离接近", OkColor);
-
-            var target = spaceGame.GetGroupById(group.ApproachTargetId);
-            string targetLabel = target != null
-                ? $"Group {group.ApproachTargetId}"
-                : $"Group {group.ApproachTargetId}（已消失）";
-            double dist = double.NaN, relvel = double.NaN;
-            if (target != null)
+            var list = new List<(ISpaceGroupPanelAction action, string label, string tooltip)>();
+            foreach (ISpaceGroupPanelAction action in SpaceGroupPanelActionRegistry.Actions)
             {
-                DVector3 dr = target.positionBody - group.positionBody;
-                DVector3 dv = target.velocityBody - group.velocityBody;
-                dist = dr.magnitude;
-                relvel = dv.magnitude;
+                if (action == null) continue;
+                if (action.TryGetButton(context, out string label, out string tooltip) && !string.IsNullOrWhiteSpace(label))
+                    list.Add((action, label, tooltip ?? ""));
             }
-
-            float rowH = 21f;
-            Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, rowH),
-                $"目标: {targetLabel}");
-            y += rowH;
-
-            GUI.color = DimColor;
-            Widgets.Label(new Rect(panel.x + 12f, y, panel.width - 24f, rowH),
-                double.IsNaN(dist)
-                    ? "距离 / 相对速度: --"
-                    : $"距离 {dist:F0} m · 相对速度 {relvel:F1} m/s");
-            GUI.color = Color.white;
-            y += rowH + 6f;
-
-            GUI.color = WarnColor;
-            if (Widgets.ButtonText(new Rect(panel.x + 12f, y, panel.width - 24f, 28f), "停止接近"))
-                group.ClearApproachGuidance();
-            GUI.color = Color.white;
-            y += 36f;
+            return list;
         }
 
-        private static void DrawPanelActions(SpaceEntityGroup group, Rect panel, ref float y, SpaceGameComp spaceGame)
+        /// <summary>T3：渲染并执行子模组注册的编队附加动作（例如 NFexp 首站部署）。</summary>
+        private static void DrawPanelGroupActions(Rect panel, ref float y, SpaceGroupPanelActionContext context,
+            List<(ISpaceGroupPanelAction action, string label, string tooltip)> visible, SpaceGameComp spaceGame)
         {
-            DrawSectionTitle(panel, ref y, "行动", CyanColor);
-            GUI.color = GrayButton; // 普通按钮统一灰色
-
-            float btnW = (panel.width - 24f - 10f) * 0.5f;
+            DrawSectionTitle(panel, ref y, "PFW_Extensions".Translate(), CyanColor);
+            GUI.color = GrayButton;
             float rowH = 28f;
             float rowGap = 6f;
+            float btnW = panel.width - 24f;
             float leftX = panel.x + 12f;
-            float rightX = panel.x + 12f + btnW + 10f;
-
-            // 行1：跟随 | 雷达特效（全局显示偏好，独立于编队的主动雷达开机状态）
-            string followLabel = isFollowing && selectedGroupId == group.GroupId ? "停止跟随" : "跟随";
-            if (Widgets.ButtonText(new Rect(leftX, y, btnW, rowH), followLabel))
+            foreach (var entry in visible)
             {
-                if (isFollowing && selectedGroupId == group.GroupId)
-                    isFollowing = false;
-                else
+                Rect buttonRect = new Rect(leftX, y, btnW, rowH);
+                if (Widgets.ButtonText(buttonRect, entry.label))
                 {
-                    selectedGroupId = group.GroupId;
-                    isFollowing = true;
-                    lastFollowTime = Time.time;
+                    var active = spaceGame.GetGroupById(context.groupId);
+                    if (active == null || !WorldGroupAccess.IsCurrent(active)) { WorldGroupAccess.Reject(); return; }
+                    var fresh = BuildGroupActionContext(active, spaceGame);
+                    if (!entry.action.TryGetButton(fresh, out _, out _)) { WorldGroupAccess.Reject(); return; }
+                    SpaceGroupPanelActionResult result = entry.action.Execute(fresh);
+                    if (!string.IsNullOrWhiteSpace(result.message))
+                        Messages.Message(result.message, result.success ? MessageTypeDefOf.PositiveEvent : MessageTypeDefOf.RejectInput, false);
                 }
-            }
-
-            var settings = PioneerFrameworkLiteMod.Settings;
-            if (settings != null)
-            {
-                Rect radarEffectRect = new Rect(rightX, y, btnW, rowH);
-                string radarEffectLabel = (settings.showWorldRadarScanEffect
-                    ? "PF_WorldRadarEffectHide" : "PF_WorldRadarEffectShow").Translate();
-                if (Widgets.ButtonText(radarEffectRect, radarEffectLabel))
-                {
-                    settings.showWorldRadarScanEffect = !settings.showWorldRadarScanEffect;
-                    settings.Write();
-                }
-                TooltipHandler.TipRegion(radarEffectRect, "PF_WorldRadarEffectTip".Translate());
-            }
-            y += rowH + rowGap;
-
-            // 行2：圆轨/退出圆轨 | 机动规划
-            if (group.IsCircularOrbit)
-            {
-                if (Widgets.ButtonText(new Rect(leftX, y, btnW, rowH), "退出圆轨"))
-                    group.ExitCircularOrbit();
-            }
-            else
-            {
-                if (Widgets.ButtonText(new Rect(leftX, y, btnW, rowH), "圆轨 (消耗dV)"))
-                {
-                    var celestialMgr = Current.Game?.GetComponent<CelestialBodyManager>();
-                    if (celestialMgr == null) return;
-                    var bodies = celestialMgr.GetGravitySources();
-                    if (bodies.Count == 0) return;
-                    var options = new List<FloatMenuOption>();
-                    foreach (var body in bodies)
-                    {
-                        string label = body.label;
-                        if (body.bodyId == group.CelestialBodyId)
-                            label += " (当前系统)";
-                        int capturedId = body.bodyId;
-                        options.Add(new FloatMenuOption(label, () =>
-                        {
-                            var sg = Current.Game?.GetComponent<SpaceGameComp>();
-                            if (sg != null)
-                                sg.BeginCircularize(group, capturedId);
-                        }));
-                    }
-                    Find.WindowStack.Add(new FloatMenu(options));
-                }
-            }
-            if (Widgets.ButtonText(new Rect(rightX, y, btnW, rowH), "机动规划"))
-                Find.WindowStack.Add(new ManeuverPlanner(group));
-            y += rowH + rowGap;
-
-            // 行3：转移到圆轨
-            // ⚠ 批5.B（2026-09-28）：本行左边原本是「交会」按钮 → 旧律的"选时间/燃料档"二级菜单
-            //   （`OpenRendezvousLegMenu`）——那是**已作废自制律**的旋钮（腿长/螺旋价），按用户裁定
-            //   **撤销**（原话："我们之前的冗余按钮就不需要了"）。交会入口现在只有「行7 · 交会（选目标）」。
-            if (Widgets.ButtonText(new Rect(leftX, y, btnW, rowH), "转移到圆轨"))
-                Find.WindowStack.Add(new OrbitTransferPlanner(group, spaceGame));
-            y += rowH + rowGap;
-
-            // 行4：近距离接近（目标选择 FloatMenu；接近中点击可重新选择/换目标）
-            string approachLabel = group.HasApproachGuidance
-                ? $"近距离接近中 → G{group.ApproachTargetId}"
-                : "近距离接近";
-            if (Widgets.ButtonText(new Rect(leftX, y, panel.width - 24f, rowH), approachLabel))
-            {
-                var candidates = spaceGame.GetAllGroups()
-                    .Where(g => g.IsActive && g.GroupId != group.GroupId
-                        && (g.positionBody - group.positionBody).magnitude < SpaceGameComp.ApproachMaxStartDistance)
-                    .ToList();
-                if (candidates.Count == 0)
-                {
-                    Messages.Message("附近（1000km 内）没有可接近的群组，距离太远建议用「交会（选目标）」", MessageTypeDefOf.RejectInput);
-                }
-                else
-                {
-                    var options = new List<FloatMenuOption>();
-                    foreach (var c in candidates)
-                    {
-                        int capturedId = c.GroupId;
-                        options.Add(new FloatMenuOption($"Group {c.GroupId}（{(c.positionBody - group.positionBody).magnitude / 1000.0:F0} km）", () =>
-                        {
-                            var sg = Current.Game?.GetComponent<SpaceGameComp>();
-                            if (sg == null) return;
-                            var grp = sg.GetGroupById(selectedGroupId); // 面板当前选中群组（最新引用）
-                            if (grp == null) return;
-                            HashSet<PropellantDef>? nets = grp.currentNetwork != null
-                                ? new HashSet<PropellantDef> { grp.currentNetwork } : null;
-                            grp.RegisterApproachGuidance(capturedId, nets);
-                        }));
-                    }
-                    Find.WindowStack.Add(new FloatMenu(options));
-                }
-            }
-            y += rowH + rowGap;
-
-            // 行5：机动队列（全宽）
-            string queueLabel = group.plannedManeuvers.Count > 0
-                ? $"机动队列 ({group.plannedManeuvers.Count})"
-                : "机动队列 (0)";
-            if (Widgets.ButtonText(new Rect(leftX, y, panel.width - 24f, rowH), queueLabel))
-                Find.WindowStack.Add(new ManeuverQueueWindow(group.GroupId));
-            y += rowH + rowGap;
-
-            // 行6：主动降落（选 tile + 付 Δv；结算在 SpaceGameComp.TryLandAtTile）
-            if (Widgets.ButtonText(new Rect(leftX, y, panel.width - 24f, rowH), "PFL_LandingOpen".Translate()))
-                Find.WindowStack.Add(new Window_LandingTarget(group.GroupId));
-            GUI.color = Color.white;
-            y += rowH + rowGap;
-
-            // 行7：交会（**独立入口**，2026-09-28 用户："把 MJ 的那套 UI 从机动节点下面迁移出来"）
-            //   = 选目标 + 接合/断开，照 MJ 的 `MechJebModuleRendezvousAutopilotWindow` 的控件面。
-            //   ✅ 批5.B（2026-09-28）：**前置已满足**（用户游戏内亲验"点击正常"）⇒ 旧律那串
-            //   "时间/燃料档"按钮（`OpenRendezvousLegMenu`）已随之撤销，本行是交会**唯一**的玩家入口。
-            if (Widgets.ButtonText(new Rect(leftX, y, panel.width - 24f, rowH), "交会（选目标）"))
-                Find.WindowStack.Add(new Window_Rendezvous(group.GroupId));
-            y += rowH + 12f;
-        }
-
-        // 批5.B（2026-09-28）：此处原有 `OpenRendezvousLegMenu`（旧律的第二级菜单：选时间/燃料档，
-        // 价目由 `SpaceGameComp.BuildRendezvousLawOptions` 现算）。它与那一族一起**撤销**——
-        // 旧律已作废（用户 2026-09-22 裁定），而阶梯**没有"腿长"这个旋钮**（价格由它自己出）。
-        // 要回看：git 历史 / `_backups/20260928-2315-pre-legacy-rendezvous-removal-459f7e2b1fc681fa/`。
-
-        private static void DrawPanelMap(SpaceEntityGroup group, Rect panel, ref float y, SpaceGameComp spaceGame)
-        {
-            var entries = new List<MapEntry>(4);
-            var mapEntity = GetMapEntityForGroup(group, entries);
-            if (mapEntity == null) return;
-
-            DrawSectionTitle(panel, ref y, entries.Count > 1 ? $"空间站地图（{entries.Count} 入口）" : "空间站地图", CyanColor);
-            GUI.color = GrayButton; // 普通按钮统一灰色
-
-            float btnW = (panel.width - 24f - 10f) * 0.5f;
-            float rowH = 28f;
-            float leftX = panel.x + 12f;
-            float rightX = panel.x + 12f + btnW + 10f;
-
-            // 进入空间站：单活图沿用旧行为；多图/仅封存图弹出入口列表（B8）。
-            bool useEntryMenu = entries.Count > 1 || (entries.Count == 1 && entries[0].archived);
-            string enterLabel = useEntryMenu ? "选择地图入口" : "进入空间站";
-            if (Widgets.ButtonText(new Rect(leftX, y, btnW, rowH), enterLabel))
-            {
-                if (useEntryMenu)
-                    OpenMapEntryMenu(entries, spaceGame);
-                else
-                    SpaceMapGenerator.EnterStation(mapEntity);
-            }
-
-            // 取档/封存中 → 进度条；否则 取出/封存 按钮
-            if (spaceGame.ActiveRestoreOperation != null && spaceGame.ActiveRestoreOperation.TargetEntity == mapEntity)
-            {
-                Rect progressRect = new Rect(rightX, y, btnW, rowH);
-                float progress = spaceGame.ActiveRestoreOperation.Progress;
-                Widgets.FillableBar(progressRect, progress, Texture2D.linearGrayTexture, Texture2D.whiteTexture, false);
-                Text.Anchor = TextAnchor.MiddleCenter;
-                Widgets.Label(progressRect, $"取出中 {progress:P0}");
-                Text.Anchor = TextAnchor.UpperLeft;
-            }
-            else if (spaceGame.ActiveArchiveOperation != null && spaceGame.ActiveArchiveOperation.TargetEntity == mapEntity)
-            {
-                Rect progressRect = new Rect(rightX, y, btnW, rowH);
-                float progress = spaceGame.ActiveArchiveOperation.Progress;
-                Widgets.FillableBar(progressRect, progress, Texture2D.linearGrayTexture, Texture2D.whiteTexture, false);
-                Text.Anchor = TextAnchor.MiddleCenter;
-                Widgets.Label(progressRect, $"封存中 {progress:P0}");
-                Text.Anchor = TextAnchor.UpperLeft;
-            }
-            else if (mapEntity.IsMapArchived)
-            {
-                if (Widgets.ButtonText(new Rect(rightX, y, btnW, rowH), "取出Map"))
-                    spaceGame.BeginRestoreMap(mapEntity);
-            }
-            else
-            {
-                if (Widgets.ButtonText(new Rect(rightX, y, btnW, rowH), "封存Map"))
-                {
-                    var pocketMap = SpaceMapGenerator.FindPocketMap(mapEntity.MapId);
-                    if (pocketMap != null && pocketMap.mapPawns.AllPawns.Any())
-                        Messages.Message("Cannot archive: pawns still present on the station.", MessageTypeDefOf.RejectInput, false);
-                    else
-                        spaceGame.BeginArchiveMap(mapEntity);
-                }
+                if (!string.IsNullOrWhiteSpace(entry.tooltip)) TooltipHandler.TipRegion(buttonRect, entry.tooltip);
+                y += rowH + rowGap;
             }
             GUI.color = Color.white;
-            y += rowH + 8f;
+            y += 4f;
         }
 
         /// <summary>B8：地图入口（一张图一行；归档图带 archived=true）。</summary>
@@ -1930,6 +1368,23 @@ namespace PioneerFramework
                     }
                 }
 
+                // T3 保图：已部署站图的挂图结构件失效但地图被保图策略保留时，仍给出地图入口（含已封存图）。
+                CraftRegistry? craftRegistry = CraftRegistry.Instance;
+                CraftDeploymentService? deployment = CraftDeploymentService.Instance;
+                if (craftRegistry != null && deployment != null)
+                {
+                    for (int ci = 0; ci < craftRegistry.Crafts.Count; ci++)
+                    {
+                        CraftRecord craft = craftRegistry.Crafts[ci];
+                        if (craft == null || craft.entityId != entityId) continue;
+                        CraftModulePayload? payload = deployment.FindPayload(craft.craftId);
+                        if (payload == null || !payload.deployed || payload.deployedMapId < 0 || !payload.mapPartFailurePending) continue;
+                        bool active = SpaceMapGenerator.FindPocketMap(payload.deployedMapId) != null;
+                        AddMapEntry(entries, entity, payload.deployedMapId, payload.failedMapPartId, archived: !active);
+                        anyPartEntry = true;
+                    }
+                }
+
                 // 旧式单图实体：图没挂到 part 上时仍给一个入口（partId=0 表示实体级主图）。
                 if (!anyPartEntry && entity.HasMap && entity.MapId >= 0)
                     AddMapEntry(entries, entity, entity.MapId, entity.GetPrimaryMapPart()?.partId ?? 0, archived: false);
@@ -1946,17 +1401,17 @@ namespace PioneerFramework
         }
 
         /// <summary>B8：多图入口菜单（进入活图 / 取档已封存图）。</summary>
-        private static void OpenMapEntryMenu(List<MapEntry> entries, SpaceGameComp spaceGame)
+        private static void OpenMapEntryMenu(SpaceEntityGroup owner, List<MapEntry> entries, SpaceGameComp spaceGame)
         {
             var options = new List<FloatMenuOption>(entries.Count);
             for (int i = 0; i < entries.Count; i++)
             {
                 MapEntry entry = entries[i];   // 捕获副本（struct）
-                string label = (entry.archived ? "取档 地图" : "进入 地图") + entry.mapId;
+                string label = (entry.archived ? "PFW_Restore" : "PFW_Enter").Translate() + " " + entry.mapId;
                 if (entry.partId > 0) label += " P" + entry.partId;
-                if (entry.archived) label += " [已封存]";
                 options.Add(new FloatMenuOption(label, () =>
                 {
+                    if (!CurrentEntry(owner, entry, spaceGame)) { WorldGroupAccess.Reject(); return; }
                     if (entry.archived)
                     {
                         spaceGame.BeginRestoreMap(entry.entity, entry.mapId, entry.partId);
@@ -1991,7 +1446,7 @@ namespace PioneerFramework
                 if (entity.HasMap || entity.IsMapArchived)
                     return entity;
             }
-            return null;
+            return entries is { Count: > 0 } ? entries[0].entity : null;
         }
 
     }

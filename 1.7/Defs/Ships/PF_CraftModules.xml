@@ -1,0 +1,380 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+
+  <!-- ════════════════════════════════════════════════════════════════════
+       阶段二 §1 / S01：预制舱段目录（部署前均为无 Map 载荷；部署时由实际布局生成地图）
+       · CraftModuleDef 只声明布局/条件/方式，不是 ThingDef，不进建造菜单；
+       · 居住/船坞/扩展能力来自实际建筑/设备上的 CompCraftCapabilitySource，
+         拆除设备后 CraftCapabilityService 扫描结果失去能力（不写死在船籍/模块上）；
+       · 设备贴图借用原版已登记白名单（CommsConsole / ShipSensorCluster）；
+       · 墙体/门/床/桌/椅/灯使用原版 BuildingDef（Steel 选材），甲板用 Concrete，屋顶 RoofConstructed。
+       ════════════════════════════════════════════════════════════════════ -->
+
+  <!-- ── 预制舱设备（真实建筑；能力来自 CompCraftCapabilitySource）── -->
+  <ThingDef ParentName="BuildingBase">
+    <defName>PF_CraftModule_CommandConsole</defName>
+    <label>预制舱控制台</label>
+    <description>核心舱的指挥/生命支持控制台。实际提供「独立地图居住」「载人」能力；拆除/摧毁后能力随之消失。</description>
+    <thingClass>Building</thingClass>
+    <graphicData>
+      <texPath>Things/Building/Misc/CommsConsole</texPath>
+      <graphicClass>Graphic_Multi</graphicClass>
+      <drawSize>(2,2)</drawSize>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <passability>Impassable</passability>
+    <blockWind>true</blockWind>
+    <fillPercent>0.5</fillPercent>
+    <statBases>
+      <MaxHitPoints>200</MaxHitPoints>
+      <WorkToBuild>1800</WorkToBuild>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <size>(2,2)</size>
+    <building>
+      <destroySound>BuildingDestroyed_Metal_Big</destroySound>
+    </building>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
+        <capabilityTags>
+          <li>IndependentMapHabitat</li>
+          <li>Crew</li>
+        </capabilityTags>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <ThingDef ParentName="BuildingBase">
+    <defName>PF_CraftModule_ExpansionDock</defName>
+    <label>扩建对接架</label>
+    <description>为后续舱段在轨组装提供扩展能力（Expansion）。拆除后扩建舱段部署会被拒绝。</description>
+    <thingClass>Building</thingClass>
+    <graphicData>
+      <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
+      <graphicClass>Graphic_Multi</graphicClass>
+      <drawSize>(2,2)</drawSize>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <passability>Impassable</passability>
+    <blockWind>true</blockWind>
+    <fillPercent>0.5</fillPercent>
+    <statBases>
+      <MaxHitPoints>180</MaxHitPoints>
+      <WorkToBuild>1600</WorkToBuild>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <size>(2,2)</size>
+    <building>
+      <destroySound>BuildingDestroyed_Metal_Big</destroySound>
+    </building>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
+        <capabilityTags>
+          <li>Expansion</li>
+        </capabilityTags>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <ThingDef ParentName="BuildingBase">
+    <defName>PF_CraftModule_LifeSupport</defName>
+    <label>预制舱生命维持机</label>
+    <description>扩建舱段里的实际生命维持设备，提供「独立地图居住」「载人」能力。</description>
+    <thingClass>Building</thingClass>
+    <graphicData>
+      <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
+      <graphicClass>Graphic_Multi</graphicClass>
+      <drawSize>(1,1)</drawSize>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <passability>Impassable</passability>
+    <blockWind>true</blockWind>
+    <fillPercent>0.5</fillPercent>
+    <statBases>
+      <MaxHitPoints>160</MaxHitPoints>
+      <WorkToBuild>1200</WorkToBuild>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <size>(1,1)</size>
+    <building>
+      <destroySound>BuildingDestroyed_Metal_Big</destroySound>
+    </building>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
+        <capabilityTags>
+          <li>IndependentMapHabitat</li>
+          <li>Crew</li>
+        </capabilityTags>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <ThingDef ParentName="BuildingBase">
+    <defName>PF_CraftModule_ShipyardCradle</defName>
+    <label>预制舱船坞托架</label>
+    <description>示例船坞设备：实际提供 Shipyard 能力（独立 Map 载人飞船制造门槛用）。拆除后失去船坞能力。</description>
+    <thingClass>Building</thingClass>
+    <graphicData>
+      <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
+      <graphicClass>Graphic_Multi</graphicClass>
+      <drawSize>(2,2)</drawSize>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <passability>Impassable</passability>
+    <blockWind>true</blockWind>
+    <fillPercent>0.5</fillPercent>
+    <statBases>
+      <MaxHitPoints>220</MaxHitPoints>
+      <WorkToBuild>2000</WorkToBuild>
+      <Flammability>0.4</Flammability>
+    </statBases>
+    <size>(2,2)</size>
+    <building>
+      <destroySound>BuildingDestroyed_Metal_Big</destroySound>
+    </building>
+    <comps>
+      <li Class="PioneerFramework.Ships.CompProperties_CraftCapabilitySource">
+        <capabilityTags>
+          <li>Shipyard</li>
+        </capabilityTags>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <!-- ── 核心舱：7×7 预制居住核心（部署前无 Map；建独立地图）── -->
+  <CraftModuleDef Class="PioneerFramework.CraftModuleDef">
+    <defName>PF_CraftModule_Core_Habitat</defName>
+    <label>预制核心舱（居住型）</label>
+    <description>由普通组装器制造的无 Map 核心舱载荷；入轨后部署为独立地图首站。居住/扩展能力来自舱内真实设备（控制台/扩建对接架），拆除设备即失去对应能力，不硬编码永久核心。</description>
+    <category>Core</category>
+    <crewCapacity>4</crewCapacity>
+    <requiresHostCore>false</requiresHostCore>
+    <deploymentMethod>independent_map</deploymentMethod>
+    <resultKind>Station</resultKind>
+    <layout>
+      <width>7</width>
+      <height>7</height>
+      <cells>
+      <li><x>0</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>5</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>5</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>6</x><z>6</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      </cells>
+      <buildings>
+      <li><x>0</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>2</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>5</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>0</z><width>1</width><height>1</height><defName>Door</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>2</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>5</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>6</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>1</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>1</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>2</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>2</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>3</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>3</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>5</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>6</x><z>5</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>1</z><width>1</width><height>2</height><defName>Bed</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>1</z><width>2</width><height>2</height><defName>Table2x2c</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>3</z><width>1</width><height>1</height><defName>DiningChair</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>5</x><z>1</z><width>1</width><height>1</height><defName>StandingLamp</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>4</z><width>2</width><height>2</height><defName>PF_CraftModule_CommandConsole</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>4</z><width>2</width><height>2</height><defName>PF_CraftModule_ExpansionDock</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      </buildings>
+    </layout>
+  </CraftModuleDef>
+
+  <!-- ── 扩建舱段：5×5 居住舱（在宿主图上在轨组装；需宿主有 Expansion 能力与实际扩建对接架）── -->
+  <CraftModuleDef Class="PioneerFramework.CraftModuleDef">
+    <defName>PF_CraftModule_Expansion_Bunk</defName>
+    <label>扩建舱段（居住舱）</label>
+    <description>部署前是无 Map 载荷；需宿主已部署核心且实际具备 Expansion 能力（扩建对接架在位）才能在其图上组装。带 2 人容量与真实生命维持设备。</description>
+    <category>Expansion</category>
+    <crewCapacity>2</crewCapacity>
+    <requiresHostCore>true</requiresHostCore>
+    <deploymentMethod>in_place_attach</deploymentMethod>
+    <resultKind>Ship</resultKind>
+    <requiredHostCapabilities>
+      <li>Expansion</li>
+    </requiredHostCapabilities>
+    <requiredFacilityDefNames>
+      <li>PF_CraftModule_ExpansionDock</li>
+    </requiredFacilityDefNames>
+    <layout>
+      <width>5</width>
+      <height>5</height>
+      <cells>
+      <li><x>0</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      </cells>
+      <buildings>
+      <li><x>0</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>2</x><z>0</z><width>1</width><height>1</height><defName>Door</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>2</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>1</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>1</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>2</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>2</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>3</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>3</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>1</z><width>1</width><height>2</height><defName>Bed</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>3</z><width>1</width><height>1</height><defName>PF_CraftModule_LifeSupport</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      </buildings>
+    </layout>
+  </CraftModuleDef>
+
+  <!-- ── 扩建舱段：5×5 船坞托架（实际提供 Shipyard 能力）── -->
+  <CraftModuleDef Class="PioneerFramework.CraftModuleDef">
+    <defName>PF_CraftModule_Expansion_Shipyard</defName>
+    <label>扩建舱段（船坞托架）</label>
+    <description>部署前是无 Map 载荷；在宿主图上组装后，由真实船坞托架设备提供 Shipyard 能力（用于独立 Map 载人飞船制造门槛）。</description>
+    <category>Expansion</category>
+    <requiresHostCore>true</requiresHostCore>
+    <deploymentMethod>in_place_attach</deploymentMethod>
+    <resultKind>Ship</resultKind>
+    <requiredHostCapabilities>
+      <li>Expansion</li>
+    </requiredHostCapabilities>
+    <requiredFacilityDefNames>
+      <li>PF_CraftModule_ExpansionDock</li>
+    </requiredFacilityDefNames>
+    <layout>
+      <width>5</width>
+      <height>5</height>
+      <cells>
+      <li><x>0</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>0</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>1</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>2</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>3</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>0</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>1</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>2</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>3</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      <li><x>4</x><z>4</z><terrainDefName>Concrete</terrainDefName><roofDefName>RoofConstructed</roofDefName></li>
+      </cells>
+      <buildings>
+      <li><x>0</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>0</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>2</x><z>0</z><width>1</width><height>1</height><defName>Door</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>2</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>4</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>1</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>1</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>2</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>2</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>0</x><z>3</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>4</x><z>3</z><width>1</width><height>1</height><defName>Wall</defName><stuffDefName>Steel</stuffDefName><rotation>0</rotation></li>
+      <li><x>1</x><z>1</z><width>2</width><height>2</height><defName>PF_CraftModule_ShipyardCradle</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      <li><x>3</x><z>3</z><width>1</width><height>1</height><defName>PF_CraftModule_LifeSupport</defName><stuffDefName></stuffDefName><rotation>0</rotation></li>
+      </buildings>
+    </layout>
+  </CraftModuleDef>
+
+</Defs>

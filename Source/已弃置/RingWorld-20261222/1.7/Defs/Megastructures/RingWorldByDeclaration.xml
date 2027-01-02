@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!--
+    T4（2026-11-26）：**声明式环世界** —— 环不再是"backend provider 直接建层"，
+    而是由节点声明瓦片、再由专业逻辑块（pfl.tilegen.ring）生成。
+
+    与旧的 PF_Megastructure_RingWorld 的区别：
+      - 旧：实例带 Backend 关联，CreateRing → RingBackendProvider.Ensure → 直接建层；
+      - 新：节点带 <tiles> 声明，实例创建后由 250 tick 对账 → RingTileGenerator → 建层。
+    两者最终产出的 RingSurfaceLayer 参数完全一致（同一套 RingParameters / 同一个 TryCreate）。
+
+    payload 里的 parentBodyId 留空（-1）= 用节点所在天体；半径默认 3.2×父天体半径，
+    与旧路径的 RingCreationDefaults 一致。
+  -->
+  <PioneerFramework.Megastructures.MegastructureDef>
+    <defName>PF_RingWorld_Node</defName>
+    <label>星环（声明式）</label>
+    <nodes>
+      <li>
+        <key>facility</key>
+        <spatialMode>BodyAnchored</spatialMode>
+        <bodyId>-1</bodyId>
+        <tiles>
+          <li>
+            <id>ring</id>
+            <generatorId>pfl.tilegen.ring</generatorId>
+            <distance>0</distance>
+            <!-- 旋转逐分量给（RimWorld 的 XML 加载器对 record struct 不可靠） -->
+            <rotationX>0</rotationX>
+            <rotationY>0</rotationY>
+            <rotationZ>0</rotationZ>
+            <rotationW>1</rotationW>
+            <payload>{"parentBodyId":-1,"seed":194913,"columns":256,"rows":3,"radiusMultiplier":3.2,"radius":{"op":"mul","args":[{"ref":"parent.radius"},{"ref":"radiusMultiplier"}]},"seedExpression":{"op":"add","args":[{"ref":"declaration.seed"},{"ref":"parent.radius"}]},"colonyNameKey":"PF_RingColonyName","motionAxisX":0,"motionAxisY":-1,"motionAxisZ":0,"motionPeriodTicks":60000,"parentAxialPose":true,"subdivisions":0,"viewAngle":180}</payload>
+            <enabled>true</enabled>
+            <!--
+              2026-11-27：**不声明 layerView**。曾有 layerView=true 把环接进世界图层图的缩放链
+              （行星.zoomOutToLayer → 环）。两个后果：
+                ① "从行星缩出"被环接管、而环没有外层 ⇒ 缩出进不了星系视图；
+                ② 地球层被写入 zoomOutToLayer 后，PFL 把世界相机上限抬到 50000 ⇒ 地球改走
+                   "烘焙缩略球"路径，观感就是**行星贴图变粗**（环在场才出现，正是这条）。
+              环的可见性由绘图层的 Ambient 语义保证（层在就在），不需要占用缩放链。
+              多层级能力（ILayerTileGenerator / LayerGraphLinker）留在框架里，将来要接必须先解决
+              "不许抢走原版缩放出口 + 不许改变相机高度上限"。
+            -->
+          </li>
+        </tiles>
+      </li>
+    </nodes>
+  </PioneerFramework.Megastructures.MegastructureDef>
+</Defs>

@@ -22,7 +22,7 @@ internal static class WorldGroupLabelCore
     internal readonly record struct Metrics(double Height, double Speed);
     internal readonly record struct Hit(int Id, Vector2 Icon, Rect Label);
     internal sealed record Observation(int BodyId, DVector3 Position, string Title, string Height, string Speed,
-        bool Stale, bool Identified);
+        bool Stale, bool Identified, double ObservedAt = -1);
 
     internal static Observation PreserveKnown(Observation? previous, Observation current) =>
         !current.Identified && previous is { Identified: true } && previous.BodyId == current.BodyId

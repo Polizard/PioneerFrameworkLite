@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_ScienceExperimentPayload.label>科学实验载荷</DMSNF_ScienceExperimentPayload.label>
+  <DMSNF_ScienceExperimentPayload.description>用于探空、入轨、在轨定标和再入试验。</DMSNF_ScienceExperimentPayload.description>
+  <DMSNF_CommsNavPayload.label>通导一体化载荷</DMSNF_CommsNavPayload.label>
+  <DMSNF_CommsNavPayload.description>用于通信与导航任务的载荷。</DMSNF_CommsNavPayload.description>
+  <DMSNF_RemoteSensingPayload.label>遥感载荷</DMSNF_RemoteSensingPayload.label>
+  <DMSNF_RemoteSensingPayload.description>用于从轨道观测地表的载荷。</DMSNF_RemoteSensingPayload.description>
+</LanguageData>

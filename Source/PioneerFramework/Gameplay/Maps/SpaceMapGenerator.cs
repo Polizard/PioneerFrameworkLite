@@ -99,7 +99,10 @@ namespace PioneerFramework
             );
 
             if (map != null)
+            {
                 Find.World.pocketMaps.Add(parent);
+                map.fogGrid.ClearAllFog();   // 飞船内景是玩家的，不该是未探索
+            }
 
             if (map == null)
             {
@@ -180,6 +183,8 @@ namespace PioneerFramework
                 return null;
             }
 
+            map.fogGrid.ClearAllFog();   // 飞船内景是玩家的，不该是未探索
+
             var mapComp = map.GetComponent<SpaceMapComp>();
             if (mapComp == null)
             {
@@ -248,17 +253,20 @@ namespace PioneerFramework
         }
 
         /// <summary>
-        /// 生成一个空白口袋地图（仅框架，无建筑无地形），用于取档恢复。
-        /// 使用相同的 SpaceStationMapParent + PF_SpacePocket 生成器。
+        /// 生成一个纯真空空口袋地图（仅框架，无建筑/地形/外壳），用于取档恢复与起飞。
+        /// 使用 <c>PFL_EmptyVacuumPocket</c>，不带 PF_SpacePocket 的铁墙/ScenParts/FogSpace。
         /// </summary>
         public static Map? GenerateEmptyPocketMap(int width, int height)
         {
             var anchorMap = GetAnchorMap();
             if (anchorMap == null) return null;
 
-            var generatorDef = DefDatabase<MapGeneratorDef>.GetNamedSilentFail("PF_SpacePocket")
-                ?? DefDatabase<MapGeneratorDef>.GetNamedSilentFail("SpacePocket")
-                ?? MapGeneratorDefOf.Encounter;
+            var generatorDef = DefDatabase<MapGeneratorDef>.GetNamedSilentFail("PFL_EmptyVacuumPocket");
+            if (generatorDef == null)
+            {
+                Log.Error("[PioneerFramework] PFL_EmptyVacuumPocket MapGeneratorDef not found.");
+                return null;
+            }
 
             if (generatorDef.pocketMapProperties == null)
             {
@@ -296,7 +304,10 @@ namespace PioneerFramework
             );
 
             if (map != null)
+            {
                 Find.World.pocketMaps.Add(parent);
+                map.fogGrid.ClearAllFog();   // 飞船内景是玩家的，不该是未探索
+            }
 
             if (map == null)
             {
@@ -351,8 +362,9 @@ namespace PioneerFramework
 
         /// <summary>
         /// 创建空间站实体并关联到地图。
-        /// 同时创建一个 Part（尺寸 = mapWidth × 50m × mapHeight）代表空间站物理体积。
-        /// 1 格 = 1 米，Part 厚度固定 50m。
+        /// 同时创建一个 Part：物理包络 = 地图体素带
+        /// （mapWidth × 7 m × mapHeight，y ∈ [−1, 6)，中心 +2.5），见 <see cref="MapPartEnvelope"/>。
+        /// 1 格 = 1 米。
         /// </summary>
         public static SpaceEntity CreateStationEntity(int entityId, int factionId, DVector3 initialPosition,
             int mapWidth, int mapHeight)
@@ -371,13 +383,14 @@ namespace PioneerFramework
             // 但它不是合法四元数——表现层（Matrix4x4.TRS）拿到它会把网格压成一个点（不可见）。
             entity.SetRotation(Quaternion.identity);
 
-            // 创建空间站主体 Part：宽=mapWidth, 高=50m(厚度), 深=mapHeight
+            // 创建空间站主体 Part：物理包络 = 地图体素带（7 m 厚，y ∈ [-1,6)，中心 +2.5）
             var part = new SpacePart
             {
                 partId = 1, // 空间站只有一个 Part，固定 ID
                 defName = "PF_ShipPart_Cube",
                 positionShip = DVector3.zero,
-                boundsSizeShip = new DVector3(mapWidth, 50.0, mapHeight),
+                boundsSizeShip = MapPartEnvelope.Size(mapWidth, mapHeight),
+                boundsCenterShip = MapPartEnvelope.CenterOffset,
                 hp = 100f,
                 // 空间站是地图载体：无 Part 血条，存亡由 Map 内建筑决定（射弹命中不扣 Part HP）
                 isIndestructible = true,

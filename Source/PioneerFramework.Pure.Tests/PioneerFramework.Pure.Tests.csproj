@@ -1,3 +1,4 @@
+<!-- [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：52d4137 -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -46,9 +47,12 @@
     <Compile Include="..\PioneerFramework\PhysicsEngine\Math\InertiaTensor.cs" Link="Pure\InertiaTensor.cs" />
     <Compile Include="..\PioneerFramework\Gameplay\SpaceAI\Core\*.cs" Link="SpaceAI\%(Filename)%(Extension)" />
     <Compile Include="..\PioneerFramework\World\RingWorld\Core\*.cs" Link="RingWorld\%(Filename)%(Extension)" />
-    <Compile Include="..\PioneerFramework\World\Megastructures\Core\**\*.cs" Link="Megastructures\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\PioneerFramework\World\Megastructures\Core\**\*.cs" Link="Megastructures\%(RecursiveDir)%(Filename)%(Extension)"
+             Exclude="..\PioneerFramework\World\Megastructures\Core\Tiles\NodeTileCore.cs" />
     <Compile Include="..\PioneerFramework\Gameplay\Launch\LaunchTransitPath.cs" Link="Pure\LaunchTransitPath.cs" />
     <Compile Include="..\PioneerFramework\Gameplay\Landing\LandingTransitPath.cs" Link="Pure\LandingTransitPath.cs" />
+    <!-- 2026-12-08：P0-1 找落点纯核（BFS 环 / 环内 tileId 升序 / 谓词）——只 System，无 Verse。 -->
+    <Compile Include="..\PioneerFramework\Gameplay\Landing\LandingSiteFinder.cs" Link="Pure\LandingSiteFinder.cs" />
     <!-- 批6 S3-3c（2026-09-30）：**系载体**（`SystemVec3` / `BodyVec3` / `FrameConvert`）——纯类型（无引擎依赖）
          ⇒ 链进来用纯测试钉住"薄"（算子逐位等于 `DVector3`）与"跨系换算逐位可逆"。 -->
     <Compile Include="..\PioneerFramework\PhysicsEngine\Math\FrameVec3.cs" Link="Pure\FrameVec3.cs" />
@@ -105,10 +109,31 @@
     <Compile Include="..\PioneerFramework\PhysicsEngine\Guidance\LaunchTargeting.cs" Link="Pure\LaunchTargeting.cs" />
     <Compile Include="..\PioneerFramework\PhysicsEngine\Guidance\MissileGuidanceCore.cs" Link="Pure\MissileGuidanceCore.cs" />
     <Compile Include="..\PioneerFramework\Gameplay\Fleet\ConstellationCore.cs" Link="Pure\ConstellationCore.cs" />
+    <!-- 2026-12-27：飞船设计与装配纯核（船籍规则/部件几何/船坞订单/性能预测/对接与共享地图布局）。
+         这些文件只用 System/System.Numerics，不依赖 Verse/Unity；主工程另经通配编译同一份源码。 -->
+    <Compile Include="..\PioneerFramework\Gameplay\Ships\Core\*.cs" Link="Ships\Core\%(Filename)%(Extension)" />
     <!-- 视野/电子战（实施计划 P1）：探测判据与认知对象形状——P2 的 SensorManager 与 P3/P4 的共同输入，
          先行在纯测试里钉住形状（秒级回路），避免形状定错导致两边返工。 -->
     <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\SensorCore.cs" Link="Pure\SensorCore.cs" />
     <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\ContactCore.cs" Link="Pure\ContactCore.cs" />
+    <!-- P0-1 力矩闭环两段模型（2026-12-20）：纯数学；链进来钉住快路径=原目标逐位/饱和限幅/外力积分。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\AttitudeTorqueClosure.cs" Link="Pure\AttitudeTorqueClosure.cs" />
+    <!-- P0-1 执行器精确分配纯核（2026-12-21）：轮方向余量/多轮、RCS 喷口贪心燃料、操纵面耦合 LSQ。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\ActuatorAllocationCore.cs" Link="Pure\ActuatorAllocationCore.cs" />
+    <!-- ECC-0 纯核心契约（2026-12-21）：结果/原因/上下文/覆盖/静态泛型内核入口；只 System、无 Verse。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\ExpectationCapabilityCore.cs" Link="Pure\ExpectationCapabilityCore.cs" />
+    <!-- ECC 气动 E_model 内核（2026-12-24）：表/版本/热力学/质量/音速/Mach 表界 ⇒ ModelInvalid；只 System。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\AeroExpectationCore.cs" Link="Pure\AeroExpectationCore.cs" />
+    <!-- ECC-2 解析悬浮纯内核（2026-12-21）：CanHover 同源许可 + m*g*dt/ve 需求/覆盖；只 System、无 Verse。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\HoverExpectationCore.cs" Link="Pure\HoverExpectationCore.cs" />
+    <!-- ECC-3 状态所有权权威表（2026-12-21）：落地 > 搬运 > 解析悬浮 > 圆轨 > 物理，与 ComputeGroupPhysics 顺序一致。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\PhysicsAuthorityCore.cs" Link="Pure\PhysicsAuthorityCore.cs" />
+    <!-- ECC-4 导航动态期望纯核心（2026-12-21）：G 验收、生成器 π、父作用域退出清理掩码；只 System。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\NavigationExpectationCore.cs" Link="Pure\NavigationExpectationCore.cs" />
+    <!-- ECC-5 期望/交付/残差与终端指标账本（2026-12-21）：纯记录、无分配、不改判定。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Systems\ExpectationLedgerCore.cs" Link="Pure\ExpectationLedgerCore.cs" />
+    <!-- B1 Group T2 解耦气动表（2026-12-20）：纯模型/BoxElement/快 atan2；链进来钉住网格与前后飞/侧滑/力矩。 -->
+    <Compile Include="..\PioneerFramework\PhysicsEngine\Aero\GroupAeroTable.cs" Link="Pure\GroupAeroTable.cs" />
     <!-- PFView 地图浮雕（V-7，2026-10-02）：逐格分类 → 矩形盒体的纯逻辑（合并/降采样/确定性）——
          无 Verse/Unity 依赖，链进来用纯测试钉住"不重叠不漏格 + 超限降采样只增不减"。 -->
     <Compile Include="..\PioneerFramework\Gameplay\Maps\MapReliefPlan.cs" Link="Pure\MapReliefPlan.cs" />

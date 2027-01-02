@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_CraftModule_Core_Habitat.label>Prefabricated Core Module (Habitat)</PF_CraftModule_Core_Habitat.label>
+  <PF_CraftModule_Core_Habitat.description>A mapless core-module payload built by an ordinary assembler; once in orbit it deploys into the first independent-map station. Habitat and expansion capabilities come from real equipment inside the module (console / expansion dock), so removing equipment removes the capability; no permanent core is hardcoded.</PF_CraftModule_Core_Habitat.description>
+  <PF_CraftModule_Expansion_Bunk.label>Expansion Module (Habitat Bunk)</PF_CraftModule_Expansion_Bunk.label>
+  <PF_CraftModule_Expansion_Bunk.description>A mapless payload before deployment. It can be assembled on the host map only when the host has a deployed core and actually provides the Expansion capability (expansion dock present). Carries 2 crew capacity and real life-support equipment.</PF_CraftModule_Expansion_Bunk.description>
+  <PF_CraftModule_Expansion_Shipyard.label>Expansion Module (Shipyard Cradle)</PF_CraftModule_Expansion_Shipyard.label>
+  <PF_CraftModule_Expansion_Shipyard.description>A mapless payload before deployment. Once assembled on the host map, its real shipyard cradle equipment provides the Shipyard capability (used as the manufacturing gate for independent-map crewed craft).</PF_CraftModule_Expansion_Shipyard.description>
+</LanguageData>

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- ════════════════════════════════════════════════════════════════════
+       探空试验段（R2 简易台探空专用单件载具，2026-12-28）：
+       · 为什么单件：PFL 的 CheckPlanetCollision 对多 part 无图编队触地一律按残骸处理
+         （SurfaceTouchdownService.IsMultiPartShip），而探空要求真实出大气层、弹道返回并安全落地回收。
+         PFL 既有的“一个 part 叠控制核心 + 工质罐 + 引擎”模式（见 PartPropulsionBuilder 注释）
+         可以让单件走 PFL 安全着陆分支（接地速度 ≤ 100 m/s → LandGroup 置 landed=true），
+         无需修改 PFL 后端。NFexp 只负责探空制导（垂直上升、滑行、自杀式着陆）与结果/回收。
+       · 部件族：沿用首飞同一套推进参数（Engine_Lifter_Small：ve 3000 m/s、ṁ 200 kg/s、600 kN；
+         Chemfuel 1 单位 = 100 kg）；10 t 推进剂罐 + 载荷舱 + 控制核心 + 引擎整合在一件里。
+       · 结构：category=thruster → 装配器挂引擎组件；tank/payload-bay/control 走 presets。
+         干重 1.8 t（含 0.5 t 引擎、0.2 t 罐、0.4 t 载荷舱、0.3 t 控制核心与结构）。
+       · 燃料走 NFexp 地面逐罐账本：Simple 台直接搬 Chemfuel 加注（1 单位=100kg），不依赖 R3 储罐。
+       · 数值依据见 Docs/NFexp-探空返回能力核查-2026-12-27.md 与 Source/NFexp/Launch/SoundingFlightService.cs 注释。
+       ════════════════════════════════════════════════════════════════════ -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>DMSNF_SoundingVehicle</defName>
+    <label>探空试验段</label>
+    <description>在简易发射台组装。携带科学实验载荷飞出大气层后返回。加满需要 100 单位化合燃料。</description>
+    <category>thruster</category>
+    <assemblyCost>
+      <Steel>200</Steel>
+      <ComponentIndustrial>8</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>1800</massKg>
+    <boundsX>3</boundsX>
+    <boundsY>8</boundsY>
+    <boundsZ>3</boundsZ>
+    <stackLengthMeters>8</stackLengthMeters>
+    <shape>Cylinder</shape>
+    <armorMaterial>PF_Armor_Steel</armorMaterial>
+    <armorThicknessMm>10</armorThicknessMm>
+    <exhaustVelocity>3000</exhaustVelocity>
+    <massFlowRate>200</massFlowRate>
+    <propellantDefName>PF_Propellant_Chemical</propellantDefName>
+    <tankCapacityKg>10000</tankCapacityKg>
+    <presets>
+      <li>
+        <typeId>PropellantTankComponentData</typeId>
+        <parameters>
+          <li><key>capacityKg</key><value>10000</value></li>
+          <li><key>massKg</key><value>0</value></li>
+          <li><key>propellant</key><value>PF_Propellant_Chemical</value></li>
+        </parameters>
+      </li>
+      <li>
+        <typeId>PayloadBayComponentData</typeId>
+      </li>
+      <li>
+        <typeId>ControlCoreComponentData</typeId>
+      </li>
+    </presets>
+  </ShipPartDef>
+</Defs>

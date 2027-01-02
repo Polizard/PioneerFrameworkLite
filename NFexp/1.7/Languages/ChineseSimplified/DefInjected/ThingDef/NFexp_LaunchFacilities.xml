@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_SimpleLaunchPad.label>简易火箭组装发射台</DMSNF_SimpleLaunchPad.label>
+  <DMSNF_SimpleLaunchPad.description>组装和发射探空火箭。搬运工在台上加注燃料、吊装载荷并取回返回件。</DMSNF_SimpleLaunchPad.description>
+  <DMSNF_AssemblyCenter.label>航天器装配中心</DMSNF_AssemblyCenter.label>
+  <DMSNF_AssemblyCenter.description>设计航天器并选择附近的工位。建造工在工位组装。</DMSNF_AssemblyCenter.description>
+  <DMSNF_LaunchPad.label>运载火箭发射工位</DMSNF_LaunchPad.label>
+  <DMSNF_LaunchPad.description>组装并发射轨道火箭。搬运工连接储罐软管，工位通电后泵送燃料。发射前需关联控制台。</DMSNF_LaunchPad.description>
+  <DMSNF_PropellantStore.label>推进剂储罐</DMSNF_PropellantStore.label>
+  <DMSNF_PropellantStore.description>允许进料后，搬运工将附近可用的化合燃料送入储罐。通过软管为覆盖范围内的工位供油或接收回输。</DMSNF_PropellantStore.description>
+  <DMSNF_LaunchConsole.label>发射控制台</DMSNF_LaunchConsole.label>
+  <DMSNF_LaunchConsole.description>关联附近的一座发射工位。通电且操作员到岗后开始倒计时。</DMSNF_LaunchConsole.description>
+  <DMSNF_ReturningRocket.label>返回火箭</DMSNF_ReturningRocket.label>
+</LanguageData>

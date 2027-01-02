@@ -1,8 +1,11 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：8eed918
 using System;
 using System.Reflection;
 using LudeonTK;
 using PioneerFramework.Combat;
 using PioneerFramework.Launch;   // GetSurfaceState（天体→PlanetLayer 的唯一出处；烘焙入口要用）
+using PioneerFramework.Ships;
+using PioneerFramework.Landing;
 using RimWorld;
 using Verse;
 
@@ -38,11 +41,204 @@ namespace PioneerFramework
             AddAction("太空 AI：生成 6 艘完整敌舰（攻击活动玩家船）", "10 战斗", 89, SpaceAiDebugActions.SpawnSix, null);
             AddAction("太空 AI：状态与性能读数", "10 战斗", 88, SpaceAiDebugActions.Report, null);
 
+            // ═══ 90 飞船设计与装配（2026-12-27，交接稿 A–G / T01–T13 的游戏内入口）═══
+            AddAction("创建船坞测试站（中央站板 + 预制船坞 + 船坞区域 + 示范新船/材料）", "90 飞船设计与装配", 100,
+                CraftFrameworkDebugActions.CreateShipyardTestStation, null);
+            AddAction("铺新船甲板（原版蓝图→框架→完工；验证站板保持原属/新板归船/取消无幽灵格）", "90 飞船设计与装配", 99,
+                CraftFrameworkDebugActions.BuildSampleShipDeck, null);
+            AddAction("检查当前图船籍/归属/船坞订单", "90 飞船设计与装配", 98,
+                CraftFrameworkDebugActions.InspectOwnership, null);
+            AddAction("打开装配设计器（T04 调试样例：表面吸附/安装座/折叠/对接）", "90 飞船设计与装配", 97,
+                CraftFrameworkDebugActions.OpenShipDesignerSample, null);
+            AddAction("打开当前图船坞窗口（施工/订单/能力变化）", "90 飞船设计与装配", 96,
+                CraftFrameworkDebugActions.OpenCurrentShipyard, null);
+            AddAction("离开对接窗口（离坞 / 对接 / 建站 / 主动扩图评估）", "90 飞船设计与装配", 95,
+                CraftFrameworkDebugActions.OpenDockingPanel, null);
+            AddAction("离坞示范新船（按实际甲板抽到独立 Map；T09）", "90 飞船设计与装配", 94,
+                CraftFrameworkDebugActions.UndockSampleShip, null);
+            AddAction("示范新船对接回空间站（T10；需先离坞）", "90 飞船设计与装配", 93,
+                CraftFrameworkDebugActions.DockSampleShipToStation, null);
+            AddAction("评估空间站主动扩图（固定返回不可用/待评估；T12 后段）", "90 飞船设计与装配", 92,
+                CraftFrameworkDebugActions.EvaluateStationExpansion, null);
+            AddAction("打开当前船预计完工性能（当前 vs 预计，T08）", "90 飞船设计与装配", 91,
+                CraftFrameworkDebugActions.OpenPerformancePanel, null);
+            AddAction("聚焦当前图首艘船的外部件视图（T05/T06；F6/F7/F8 切换）", "90 飞船设计与装配", 90,
+                CraftFrameworkDebugActions.FocusFirstShipView, null);
+            AddAction("打开当前图地表总装设施窗口（T03/T13；需先建 Foundry/FinalAssembly/LaunchPad）", "90 飞船设计与装配", 89,
+                CraftFrameworkDebugActions.OpenGroundCraftPanel, null);
+
+            // ═══ 91 航天计划·阶段二（2026-12-27；S01–S09 游戏内验收入口）═══
+            AddAction("打开航天计划总控（阶段二：窗口导航 + S01–S09 验收入口）", "91 航天计划 · 总控", 100,
+                StageTwoWindowLauncher.Show, null);
+            AddAction("检查统一能力判定/历史（只读；输出到日志）", "91 航天计划 · 总控", 90,
+                StageTwoDebugActionsOverview.InspectCapabilities, null);
+
+            // 任务 / 飞行
+            AddAction("S06：打开任务编排窗口", "91 航天计划 · 任务飞行", 100,
+                StageTwoDebugActionsMissions.OpenMissionWindow, null);
+            AddAction("S06：注册示例预设/动作（子模组模拟）", "91 航天计划 · 任务飞行", 99,
+                StageTwoDebugActionsMissions.RegisterExamplePreset, null);
+            AddAction("S06：批量下达三艘成品（1 艘缺通信受阻，另 2 艘独立运行）", "91 航天计划 · 任务飞行", 98,
+                StageTwoDebugActionsMissions.DemoS06Batch, null);
+            AddAction("S06：给受阻演示船补授通信后重试", "91 航天计划 · 任务飞行", 97,
+                StageTwoDebugActionsMissions.RetryS06BatchAfterGrant, null);
+            AddAction("S06：显式推进全部任务一步（不自动调度）", "91 航天计划 · 任务飞行", 96,
+                StageTwoDebugActionsMissions.AdvanceAllMissions, null);
+            AddAction("S05：默认程序发射演示（带观看；使用演示运载器）", "91 航天计划 · 任务飞行", 95,
+                () => StageTwoDebugActionsFlight.LaunchDefaultProgram(true), null);
+            AddAction("S05：手动接管当前运行中任务", "91 航天计划 · 任务飞行", 94,
+                StageTwoDebugActionsFlight.TakeOverCurrentMission, null);
+            AddAction("S05：按真实当前状态交还控制权", "91 航天计划 · 任务飞行", 93,
+                StageTwoDebugActionsFlight.ReturnControlCurrentMission, null);
+            AddAction("S05：退出观看（不中止任务/不切控制）", "91 航天计划 · 任务飞行", 92,
+                StageTwoDebugActionsFlight.ExitViewingCurrentMission, null);
+            AddAction("S05：重新开始观看当前任务", "91 航天计划 · 任务飞行", 91,
+                StageTwoDebugActionsFlight.StartViewingCurrentMission, null);
+            AddAction("S05：查看发射任务与分项结果（写日志）", "91 航天计划 · 任务飞行", 90,
+                StageTwoDebugActionsFlight.InspectMissions, null);
+            AddAction("S05：记录一级回收成功（不覆盖入轨/载荷分项）", "91 航天计划 · 任务飞行", 89,
+                () => StageTwoDebugActionsFlight.ReportDemoRecoveryOutcome(true), null);
+            AddAction("S05：记录一级回收失败（不覆盖入轨/载荷分项）", "91 航天计划 · 任务飞行", 88,
+                () => StageTwoDebugActionsFlight.ReportDemoRecoveryOutcome(false), null);
+
+            // 舱段 / 载人 / 加注
+            AddAction("S01：创建未部署核心舱载荷（无 Map；不预建居住图）", "91 航天计划 · 舱段加注", 100,
+                StageTwoDebugActionsDeployment.CreateCorePayloadDemo, null);
+            AddAction("S01：部署核心舱为独立基地（真实甲板/建筑）", "91 航天计划 · 舱段加注", 99,
+                StageTwoDebugActionsDeployment.DeployCoreDemo, null);
+            AddAction("创建未部署扩建舱段载荷", "91 航天计划 · 舱段加注", 98,
+                StageTwoDebugActionsDeployment.CreateExpansionPayloadDemo, null);
+            AddAction("在轨部署扩建舱段", "91 航天计划 · 舱段加注", 97,
+                StageTwoDebugActionsDeployment.DeployExpansionDemo, null);
+            AddAction("无图载人：登舰容纳（真实 ThingOwner）", "91 航天计划 · 舱段加注", 96,
+                StageTwoDebugActionsDeployment.CrewBoardDemo, null);
+            AddAction("无图载人：卸载到地图", "91 航天计划 · 舱段加注", 95,
+                StageTwoDebugActionsDeployment.CrewUnloadDemo, null);
+            AddAction("加注演示（默认满/分阶段目标/规则/实际/性能）", "91 航天计划 · 舱段加注", 94,
+                StageTwoDebugActionsDeployment.FuelDemo, null);
+            AddAction("注册演示加注规则（模拟子模组设施）", "91 航天计划 · 舱段加注", 93,
+                StageTwoDebugActionsDeployment.RegisterDemoFuelRule, null);
+            AddAction("注销演示加注规则", "91 航天计划 · 舱段加注", 92,
+                StageTwoDebugActionsDeployment.UnregisterDemoFuelRule, null);
+            AddAction("检查部署/容纳/加注状态（写日志）", "91 航天计划 · 舱段加注", 91,
+                StageTwoDebugActionsDeployment.InspectDeploymentState, null);
+
+            // 并入 / 分离
+            AddAction("S02：检查合并/分离状态与历史", "91 航天计划 · 并入分离", 100,
+                StageTwoDebugActionsComposition.InspectComposition, null);
+            AddAction("S02：预览永久并入（按当前图成对船）", "91 航天计划 · 并入分离", 99,
+                StageTwoDebugActionsComposition.PreviewMergePair, null);
+            AddAction("S02：执行永久并入（保留建筑/Pawn/物品与改造）", "91 航天计划 · 并入分离", 98,
+                StageTwoDebugActionsComposition.ExecuteMergePair, null);
+            AddAction("S02：预览主动分离范围（自动识别连通结构）", "91 航天计划 · 并入分离", 97,
+                StageTwoDebugActionsComposition.PreviewSeparationStructure, null);
+            AddAction("S02：执行主动分离（独立身份/地图，不丢人/物）", "91 航天计划 · 并入分离", 96,
+                StageTwoDebugActionsComposition.ExecuteSeparationStructure, null);
+
+            // 设计图
+            AddAction("S03：打开设计图库窗口", "91 航天计划 · 设计图", 100,
+                StageTwoDebugActions.BlueprintOpenLibrary, null);
+            AddAction("S03：创建缺 4 床 + 缺发动机的蓝图夹具", "91 航天计划 · 设计图", 99,
+                StageTwoDebugActions.BlueprintCreateMissingFixture, null);
+            AddAction("S03：自动替换缺失项（含发动机）", "91 航天计划 · 设计图", 98,
+                StageTwoDebugActions.BlueprintReplaceMissingDemo, null);
+            AddAction("S03：恢复缺失模组（不覆盖替换/修改）", "91 航天计划 · 设计图", 97,
+                StageTwoDebugActions.BlueprintRestoreMissingDemo, null);
+            AddAction("S03：导出蓝图演示", "91 航天计划 · 设计图", 96,
+                StageTwoDebugActions.BlueprintExportDemo, null);
+            AddAction("S03：导入蓝图演示", "91 航天计划 · 设计图", 95,
+                StageTwoDebugActions.BlueprintImportDemo, null);
+            AddAction("S03：从现有航天器捕获布局", "91 航天计划 · 设计图", 94,
+                StageTwoDebugActions.BlueprintCaptureDemo, null);
+            AddAction("S03：检查蓝图库/缺依赖/施工计划（写日志）", "91 航天计划 · 设计图", 93,
+                StageTwoDebugActions.BlueprintInspectLibrary, null);
+
+            // 回收 / 复用
+            AddAction("S04：登记回收一级（试运行/示例）", "91 航天计划 · 回收复用", 100,
+                StageTwoDebugActionsGround.RegisterRecoveredFromStore, null);
+            AddAction("S04：在殖民地附近刷出回收件（真实回收入口）", "91 航天计划 · 回收复用", 99,
+                StageTwoDebugActionsGround.SpawnReturnedBoosterNearHome, null);
+            AddAction("S04：按地图实物刷新回收级", "91 航天计划 · 回收复用", 98,
+                StageTwoDebugActionsGround.RefreshRecoveredFromWorld, null);
+            AddAction("S04：查看整级复用报价（只算缺失件）", "91 航天计划 · 回收复用", 97,
+                StageTwoDebugActionsGround.QuoteReuseDebug, null);
+            AddAction("S04：用回收一级下达复用总装订单", "91 航天计划 · 回收复用", 96,
+                StageTwoDebugActionsGround.PlaceReuseDebug, null);
+            AddAction("S01：验证船坞能力门槛（普通 Foundry vs 带船坞设施）", "91 航天计划 · 回收复用", 95,
+                StageTwoDebugActionsGround.TestShipyardGateDebug, null);
+
+            // 控制 / 存在 / 管理
+            AddAction("S07：载人船与无人卫星失联 + 子模组限制遥控", "91 航天计划 · 控制存在", 100,
+                StageTwoDebugActionsControlPresence.DemoCraftControl, null);
+            AddAction("S08：保留废弃卫星 + 简化/清理整流罩 + 关管理不自毁", "91 航天计划 · 控制存在", 99,
+                StageTwoDebugActionsControlPresence.DemoCraftPresence, null);
+            AddAction("统一管理：快照/指标/指令/追溯演示", "91 航天计划 · 控制存在", 98,
+                StageTwoDebugActionsControlPresence.DemoProgramManagement, null);
+            AddAction("打开统一管理窗口", "91 航天计划 · 控制存在", 97,
+                StageTwoDebugActionsControlPresence.OpenProgramManagement, null);
+
+            // 在轨工程（S09）
+            AddAction("S09：注册测试工程操作（模拟作业子模组；默认不注册＝无工程能力）", "91 航天计划 · 在轨工程", 100,
+                StageTwoDebugActionsEngineering.RegisterDemoOperation, null);
+            AddAction("S09：查询执行者→目标的可用性与原因", "91 航天计划 · 在轨工程", 99,
+                StageTwoDebugActionsEngineering.QueryCurrent, null);
+            AddAction("S09：执行测试工程操作并回报结果", "91 航天计划 · 在轨工程", 98,
+                StageTwoDebugActionsEngineering.ExecuteCurrent, null);
+            AddAction("S09：撤销/恢复测试工程条件", "91 航天计划 · 在轨工程", 97,
+                StageTwoDebugActionsEngineering.ToggleCondition, null);
+            AddAction("S09：注销测试工程操作", "91 航天计划 · 在轨工程", 96,
+                StageTwoDebugActionsEngineering.UnregisterDemoOperation, null);
+
             // ═══ 验收（性能优化 9 条 + 中低优先批）═══
             // S2 首片（2026-09-23）：单一入口「一键测试（全覆盖）」—— 跑得完的全收进统一判定框架，
             // 跑不完/还没判据的**逐条显式登记**（不许用沉默冒充全覆盖）
             AddAction("大气/悬浮/档位判据", "00 验收", 58, AtmosphereAcceptanceRunner.Run, null);
             AddAction("【08】一键测试（全覆盖）", "00 验收", 35, FullTestRunner.Run, null);
+            // B1（2026-12-20）：Group T2 解耦气动核心纯表自检（BoxElement 前飞/侧滑/力矩/隐式）。
+            AddAction("【B1】Group气动表·一键自检（BoxElement 前飞/侧滑/力矩；不建船）", "00 验收", 32,
+                GroupAeroCoreAcceptanceRunner.Run, null);
+            // B2a（2026-12-20）：翼面/T2 解耦表纯核心自检（升力/阻力/俯仰力矩/迎角符号/越界失败）。
+            AddAction("【B2a】翼面气动·一键自检（CL/CD、升力/力矩；不建船）", "00 验收", 31,
+                WingAeroAcceptanceRunner.Run, null);
+            // B2b1（2026-12-20）：操纵面/控制导数/速率/偏转纯表自检。
+            AddAction("【B2b1】操纵面/飞行控制·一键自检（clDeflect/通道/速率；不建船）", "00 验收", 30,
+                FlightControlAcceptanceRunner.Run, null);
+            // B2b2（2026-12-20）：生成 XML 单 part 翼面飞机（地球 5km）+ 下一物理步 T2/操纵面/飞行控制自检。
+            AddAction("★ 气动总验收·一键（纯表+组合角精确 / 实机单part飞机 / 多part包络盒 / 真空惰性；自动清场；看日志结论）",
+                "00 验收", 34, AeroFinalAcceptanceRunner.Run,
+                () => AeroFinalAcceptanceRunner.IsRunning
+                    ? "★ 气动总验收（运行中…）"
+                    : "★ 气动总验收·一键（纯表+组合角精确 / 实机单part飞机 / 多part包络盒 / 真空惰性；自动清场；看日志结论）");
+            AddAction("【B2b2/B3a】单part翼面飞机·生成+自检（推进+操纵面；地球 5km；不自动清场）", "00 验收", 29,
+                AircraftAcceptanceRunner.Run, null);
+            AddAction("【单part小飞机】真实飞行（5km；重力开；手动键/SAS/前进油门）", "00 验收", 28,
+                AircraftFlightDemoRunner.Run, null);
+            // G4（2026-12-23）：真实飞行 27.6 km/s 撞地的配置矩阵探针；只读遥测，自动清场。
+            AddAction("【G4】真实飞行配置矩阵·A/B/C/D四组探针（每组≤60物理秒；自动清场；不要按键）", "00 验收", 24,
+                AircraftFreeFlightProbeRunner.Run,
+                () => AircraftFreeFlightProbeRunner.IsRunning
+                    ? "G4 配置矩阵探针（运行中…）"
+                    : "【G4】真实飞行配置矩阵·A/B/C/D四组探针（每组≤60物理秒；自动清场；不要按键）");
+            // P0-1（2026-12-20 用户要游戏内一键测试）：真实物理步验证快路径/饱和，自动判 PASS/FAIL 并清场。
+            AddAction("【P0-1】姿态力矩闭环·一键验收（快路径 0.25 / 饱和 0.5；测试船轮容量钉为额定；自动清场）", "00 验收", 33,
+                AttitudeTorqueAcceptanceRunner.Run,
+                () => AttitudeTorqueAcceptanceRunner.IsRunning
+                    ? "P0-1 姿态力矩闭环验收（运行中…）"
+                    : "【P0-1】姿态力矩闭环·一键验收（快路径 0.25 / 饱和 0.5；测试船轮容量钉为额定；自动清场）");
+            AddAction("【降落】验收（只跑降落/撞击；不弹其他窗口）", "00 验收", 36,
+                RunLandingAcceptanceOnly, null);
+            AddAction("【船格】船列表/涂刷（P2-2；先「新建空船」）", "00 验收", 31,
+                () => Find.WindowStack.Add(new Window_ShipRegistry()), null);
+            AddAction("【起飞】P3a/P3b 验收（前置 + 实际起飞，跑完清场）", "00 验收", 30,
+                TakeoffAcceptanceRunner.Run, null);
+            AddAction("【起飞】P3d 真实船验收（3×3/墙/屋顶/pawn/foundation）", "00 验收", 29,
+                RealShipTakeoffAcceptanceRunner.Run, null);
+            AddAction("【起飞】全量验收（合成船 + 真实船，跑完清场）", "00 验收", 28,
+                () => { TakeoffAcceptanceRunner.Run(); RealShipTakeoffAcceptanceRunner.Run(); }, null);
+            AddAction("【起飞】G-03 上升段一键验收（30 s 固定上升 + 手动接管）", "00 验收", 26,
+                TakeoffAscentAcceptanceRunner.Run, null);
+            AddAction("【测试船】生成 3×3 可起飞测试船（锚/控制核心/墙/屋顶/pawn）", "00 验收", 27,
+                TakeoffTestShipSpawner.Spawn, null);
             // 2026-11-01（用户要求）：单按钮专项自检 —— 只跑"合并态聚合器"阶段，3 秒后自动出结论并清场。
             AddAction("【09】2PC 专项自检（单阶段·自动清场·自动判定）", "00 验收", 34,
                 () => PerfAcceptanceRunner.RunFocusedSelfTest(1, 180),
@@ -165,7 +361,26 @@ namespace PioneerFramework
             AddAction("【01】一键验收", "00 验收", 100, PerfAcceptanceRunner.Run,
                 () => PerfAcceptanceRunner.Running ? "【01】一键验收（运行中…）" : "【01】一键验收");
             AddAction("【02】中止验收（立即打印结论与计数）", "00 验收", 90, PerfAcceptanceRunner.Abort, null);
-            AddAction("多part 一键验收", "00 验收", 58, MultipartAcceptanceRunner.Run, null);
+            AddAction("体素碰撞 一键验收（窄相 + G2 对拍 + Map 体素化 + G4）", "00 验收", 57, VoxelAcceptanceRunner.Run, null);
+            // 2026-11-30（用户「全都写一键测试，尽可能完全」）：Map 体素 + 2b + 体素渲染的同步验收。
+            // 自己生成/销毁测试图，不动玩家现场；真实爆炸/行星/实撞/人眼项显式登记为 UNCHECKED。
+            AddAction("体素映射 一键验收（层表/DDA/建块/墙伤→拆墙→穿透/无壳回退/命中链/渲染数据）", "00 验收", 56,
+                MapVoxelAcceptanceRunner.RunStandalone, null);
+            // 2026-11-30（用户「多整几个一键测试…尤其是性能」）：性能单独一个按钮，红=预算破了，不混进正确性。
+            AddAction("体素映射 性能一键验收（DDA/建块/增量/网格/命中链/盒对/不整船重来）", "00 验收", 55,
+                MapVoxelPerfAcceptanceRunner.RunStandalone, null);
+            AddAction("精确窄相·球/圆柱断言一键（球–盒/圆柱–盒/球–球/盒–盒 法向/深度/点）",
+                "00 验收", 58, ExactShapeSelfTest.Run, null);
+            // 2026-11-28 P5：旧 A/B 场景验收（VoxelScenarioAcceptanceRunner）已归档；保留体素一键验收。
+            // 2026-11-28 P4b：旧窄相影子/性能窗口/高速翻转/自铺场台架已归档（旧路径退场）。
+            // 2026-11-28 P1：总闸/旧窄相/影子开关已废弃；这里只留一行只读诊断。
+            AddAction("体素/无网格 状态（只读：宿主/接管/组盒回退/待烘焙跳过）", "00 验收", 56,
+                () => Log.Message($"[体素] 宿主={VoxelPartRegistry.Count}｜累计接管={CombatManager.VoxelHandledCount}" +
+                                  $"｜组盒回退={CombatManager.NoGridFallbackPairs}｜待烘焙跳过={CombatManager.NoGridPendingSkips}"),
+                null);
+
+            // 2026-11-28 P4b：瓦片宽相 B 已废弃；相关开关/验收器/索引已归档。
+            // 2026-11-28 P1：体素跳过旧窄相/影子开关已废弃（旧窄相退场）。
             AddCheckbox("【07】性能优化验收探针（影子校验 + 周期汇总）", "00 验收", 80, typeof(PerfProbe), "Enabled");
             AddCheckbox("【04】tick 级日志（冲量/物理步/燃烧诊断/燃料账/点火；默认关）", "00 验收", 79, typeof(PerfProbe), "TickLog");
             // ★ 按需读"物理步总耗时"（常驻测量，与影子校验**无关** ⇒ 测耗时不会被观测者效应污染）：
@@ -255,6 +470,13 @@ namespace PioneerFramework
                 "07 场景 · 多part", 71, DebugShipSpawner.Spawn256PartCollisionDemo, null);
             AddAction("256 件紧凑高速近失·一键（8×8×4，相对 45m/s；测 part 级 CCD）",
                 "07 场景 · 多part", 93, DebugShipSpawner.SpawnCompact256CcdDemo, null);
+            AddAction("CCD part 细化·一键（单件 40m ×2 · 自动等一拍点火 · 相对 49.5m/s）",
+                "07 场景 · 多part", 92, DebugShipSpawner.RunSimpleCcdDemoOneClick, null);
+            AddAction("★ 物理动刀验收·一键（C 倾斜粗筛 / A 旋转 CCD / B 缓存失效）",
+                "07 场景 · 多part", 98, PhysicsChangeAcceptanceRunner.Run,
+                () => PhysicsChangeAcceptanceRunner.IsRunning ? "物理动刀验收（运行中…）" : null);
+            AddAction("CCD part 性能·一键（不开详细日志；两发，读 CCD= 稳态）",
+                "07 场景 · 多part", 95, DebugShipSpawner.RunSimpleCcdPerfOneClick, null);
             AddAction("多part 交会·一键（3 件追击 → 3 件目标，同轨 30° 相位）",
                 "07 场景 · 多part", 70, DebugShipSpawner.SpawnMultipartRendezvousDemo, null);
             AddAction("交会·批量 20 组（20 份阶梯规划同拍到期；验预热 #序号曲线）",
@@ -263,8 +485,12 @@ namespace PioneerFramework
                 "07 场景 · 多part", 69, DebugShipSpawner.CleanupStressDemos, null);
             AddAction("多part 多点对撞·一键（3 件×2 侧靠错位，专门触发多接触求解）",
                 "07 场景 · 多part", 68, DebugShipSpawner.SpawnMultipartMultiContactDemo, null);
-            AddAction("形状接触·一键（Sphere/Box 混合，低速对撞）",
+            AddAction("形状接触·一键（Sphere/Cylinder/Box 混合，低速对撞）",
                 "07 场景 · 多part", 67, DebugShipSpawner.SpawnShapeContactDemo, null);
+            AddAction("旋转格更新·一键（A 原地转 90° 跨 20km 格；验配对枚举）",
+                "07 场景 · 多part", 96, DebugShipSpawner.RunRotationCellPairingOneClick, null);
+            AddAction("贴靠静置·一键（两船轻挤压 2m、零相对速度；量 max|Δpos|/穿透/法线翻转）",
+                "07 场景 · 多part", 97, DebugShipSpawner.RunRestingContactOneClick, null);
             AddAction("极端高速对撞（10 km/s：只判撞上，不追 part 精确）",
                 "07 场景 · 多part", 66, DebugShipSpawner.SpawnExtremeSpeedCollisionDemo, null);
             AddAction("相邻格对穿（相对 10 km/s：一步 20km 互换格位，验证配对完备性）",
@@ -488,13 +714,7 @@ namespace PioneerFramework
             AddAction("打印 PlanetLayer 状态", "75 场景 · PlanetLayer", 70,
                 RuntimePlanetLayerDebugActions.PrintLayers, null);
 
-            AddAction("PF_RingCreateSmall".Translate(), "76 场景 · 环世界", 100, RingWorld.RingWorldDebugActions.CreateSmall, null);
-            AddAction("PF_RingCreateLarge".Translate(), "76 场景 · 环世界", 95, RingWorld.RingWorldDebugActions.CreateLarge, null);
-            AddAction("PF_RingView".Translate(), "76 场景 · 环世界", 90, RingWorld.RingWorldDebugActions.View, null);
-            AddAction("PF_RingFocus".Translate(), "76 场景 · 环世界", 85, RingWorld.RingWorldDebugActions.FocusSelected, null);
-            AddAction("PF_RingEnterMap".Translate(), "76 场景 · 环世界", 80, RingWorld.RingWorldDebugActions.EnterSelectedMap, null);
-            AddAction("PF_RingValidate".Translate(), "76 场景 · 环世界", 75, RingWorld.RingWorldDebugActions.Validate, null);
-            AddAction("PF_RingRemove".Translate(), "76 场景 · 环世界", 70, RingWorld.RingWorldDebugActions.Remove, null);
+            // W5（2026-12-22）：旧星环专属层的 7 个调试动作已随 RingWorld 归档；新路径入口在 RMS 调试动作（去层星环·…）。
             AddAction("PF_Mega_DebugOpen".Translate(), "78 场景 · 通用巨构", 100, delegate
             {
                 var tab=DefDatabase<MainButtonDef>.GetNamedSilentFail("PF_Megastructures");
@@ -600,6 +820,16 @@ namespace PioneerFramework
         private static void ToggleProjectileProbe()
         {
             CombatManager.DebugProjectileProbeInterval = CombatManager.DebugProjectileProbeInterval > 0 ? 0 : 30;
+        }
+
+        private static void RunLandingAcceptanceOnly()
+        {
+            // 只跑降落/撞击：不碰 FullTestRunner 里会开窗口/暂停的电池（规划器、星座等）。
+            PflTestKit.Reset();
+            LandingAcceptanceRunner.RunSync();
+            LandingAcceptanceRunner.StageImpact();
+            PflTestKit.PrintVerdict("降落/撞击（单独）");
+            Log.Message("[降落/撞击] 只跑了降落/撞击；异步段约 10–20s，别暂停、别关游戏。");
         }
 
         /// <summary>

@@ -296,7 +296,12 @@ def main():
         "Things/Building/Ship/ShipSensorCluster",
     }
 
-    def texture_file(tex_path):
+    def texture_file(tex_path, xml_path):
+        # NFexp can see its own textures. PFL must still load without NFexp.
+        if content_defs in xml_path.parents:
+            local = content_defs.parent / "Textures" / f"{tex_path}.png"
+            if local.is_file():
+                return local
         for v in VERSION_DIRS:
             local = v / "Textures" / f"{tex_path}.png"
             if local.is_file():
@@ -305,14 +310,23 @@ def main():
 
     for xml_path, root in xml_roots:
         for child in root:
+            # A dedicated build-menu icon bypasses the graphicData scale and
+            # texture fallback. Check it separately from the map artwork.
+            if child.find("uiIconPath") is not None:
+                icon = child.findtext("uiIconPath").strip()
+                if not icon or (texture_file(icon, xml_path) is None and icon not in KNOWN_BASE_TEX):
+                    fail(
+                        f"{xml_path.relative_to(ROOT)}: def '{child.findtext('defName')}' "
+                        f"references missing uiIconPath '{icon}'."
+                    )
             tex = child.findtext("graphicData/texPath")
             if tex:
                 tex = tex.strip()
-                if texture_file(tex) is None and tex not in KNOWN_BASE_TEX:
+                if texture_file(tex, xml_path) is None and tex not in KNOWN_BASE_TEX:
                     fail(
                         f"{xml_path.relative_to(ROOT)}: def '{child.findtext('defName')}' "
-                        f"references missing texture '{tex}' (not in 1.6/Textures or "
-                        "known base textures)."
+                        f"references missing texture '{tex}' (not in the package, "
+                        "PFL textures or known base textures)."
                     )
 
     # 7.5 ThingDef 自带 `graphicData` 的，必须**显式**写 `graphicClass`（texPath 也不能空）。

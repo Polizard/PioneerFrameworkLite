@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Shipyard_Prefab.label>预制船坞</PF_Shipyard_Prefab.label>
+  <PF_Shipyard_Prefab.description>一体式船坞平台：自成套提供船体建造、外部件安装与物资交付能力。放下后在其右侧规划施工范围即可开工；建筑本身与附属占格永远归空间站。</PF_Shipyard_Prefab.description>
+  <PF_Shipyard_Core.label>船坞核心模块</PF_Shipyard_Core.label>
+  <PF_Shipyard_Core.description>模块化船坞的控制核心：划定施工范围、提供船体建造与物资交付能力，并管理开工与施工订单。需搭配机械臂等安装设施才能施工外部件。</PF_Shipyard_Core.description>
+  <PF_Shipyard_Arm.label>船坞机械臂</PF_Shipyard_Arm.label>
+  <PF_Shipyard_Arm.description>模块化船坞的安装设施：以自身 workRange 覆盖三维安装目标（可越出地图边界），操作位与交付位固定在机械臂旁，不要求角色走到安装点。停用后立即失去安装能力，订单会指出缺设备或超范围。</PF_Shipyard_Arm.description>
+  <PF_Shipyard_Automation.label>船坞自动化施工模块</PF_Shipyard_Automation.label>
+  <PF_Shipyard_Automation.description>无人化施工模块：提供安装与自动化能力，施工范围更大；带 Automation 能力时默认策略按 automation 数值提高工时推进速度。可与机械臂互换/并存，启停后订单失败原因立即刷新。</PF_Shipyard_Automation.description>
+  <PF_Shipyard_Access.label>船坞施工通道</PF_Shipyard_Access.label>
+  <PF_Shipyard_Access.description>可步行的施工通道/附属平台。其占格强制归空间站，方便殖民者走到船坞各工位；不提供船坞能力，也不参与订单。</PF_Shipyard_Access.description>
+</LanguageData>

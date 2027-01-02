@@ -12,23 +12,29 @@ namespace PioneerFramework.Celestial
     public sealed record CelestialAtmosphereSample(double PressurePascals, double DensityKilogramsPerCubicMeter,
         double OxygenPartialPressurePascals, double CarbonDioxidePartialPressurePascals, double TemperatureKelvin);
     public sealed record CelestialGasFraction(string Gas, double MoleFraction);
-    public sealed record CelestialResolvedGasFraction(string Gas, double MoleFraction, double MolarMassKilogramsPerMole);
+    public sealed record CelestialResolvedGasFraction(string Gas, double MoleFraction, double MolarMassKilogramsPerMole, double IsentropicIndex);
     public sealed partial class AtmosphereResolvedProperties
     {
         public const double GasConstant = 8.31446261815324;
         public double? PressurePascals { get; }
         public double? TemperatureKelvin { get; }
         public double? SurfaceGravityMetersPerSecondSquared { get; }
+        /// <summary>P0-3：混合气体的比热比 γ（v1 密度-only 剖面没有热力学，恒 0）。</summary>
+        public double IsentropicIndex { get; }
+        /// <summary>P0-3：当地音速 (m/s)（等温模型；v1 密度-only 剖面恒 0，不伪造）。</summary>
+        public double SoundSpeedMetersPerSecond { get; }
         public IReadOnlyList<CelestialGasFraction> Composition { get; } = Array.Empty<CelestialGasFraction>();
         public IReadOnlyList<CelestialResolvedGasFraction> ResolvedComposition { get; } = Array.Empty<CelestialResolvedGasFraction>();
         private readonly double oxygenFraction;
         private readonly double carbonDioxideFraction;
         public static double MolarMass(string gas) => CelestialAtmosphereGasRegistry.Global.TryGetMolarMass(gas, out double mass) ? mass :
             throw new ArgumentException("UnknownAtmosphereGas: " + gas);
+        public static double IsentropicIndexOf(string gas) => CelestialAtmosphereGasRegistry.Global.TryGetIsentropicIndex(gas, out double gamma) ? gamma :
+            throw new ArgumentException("UnknownAtmosphereGas: " + gas);
         private static CelestialResolvedGasFraction[] ResolveComposition(IReadOnlyList<CelestialGasFraction> composition)
         {
             if (composition == null || composition.Any(item => item == null)) throw new ArgumentException("InvalidAtmosphereComposition");
-            return composition.Select(item => new CelestialResolvedGasFraction(item.Gas, item.MoleFraction, MolarMass(item.Gas))).ToArray();
+            return composition.Select(item => new CelestialResolvedGasFraction(item.Gas, item.MoleFraction, MolarMass(item.Gas), IsentropicIndexOf(item.Gas))).ToArray();
         }
         public static double ValidateComposition(IReadOnlyList<CelestialGasFraction> composition) => ValidateResolvedComposition(ResolveComposition(composition));
         private static double ValidateResolvedComposition(IReadOnlyList<CelestialResolvedGasFraction> composition)
@@ -40,7 +46,8 @@ namespace PioneerFramework.Celestial
             foreach (var item in composition)
             {
                 if (!CelestialAtmosphereGasRegistry.ValidId(item.Gas) || !double.IsFinite(item.MoleFraction) || item.MoleFraction < 0 || item.MoleFraction > 1 ||
-                    !double.IsFinite(item.MolarMassKilogramsPerMole) || item.MolarMassKilogramsPerMole <= 0)
+                    !double.IsFinite(item.MolarMassKilogramsPerMole) || item.MolarMassKilogramsPerMole <= 0 ||
+                    !double.IsFinite(item.IsentropicIndex) || item.IsentropicIndex <= 1.0)
                     throw new ArgumentException("InvalidAtmosphereComposition");
                 sum += item.MoleFraction; mass += item.MolarMassKilogramsPerMole * item.MoleFraction;
             }
@@ -67,6 +74,15 @@ namespace PioneerFramework.Celestial
             Rho0 = pressurePascals * mass / (GasConstant * temperatureKelvin);
             ScaleHeight = GasConstant * temperatureKelvin / (mass * surfaceGravityMetersPerSecondSquared);
             if (!double.IsFinite(Rho0) || !double.IsFinite(ScaleHeight) || ScaleHeight <= 0) throw new ArgumentException("InvalidPressureAtmosphere");
+            // P0-3：γ 来自气体表（冻结在 resolved 分率）；混合 Cv = Σ x_i·R/(γ_i−1)，γ = 1 + R/Cv，a = sqrt(γ·R·T/M)。
+            double mixtureCv = 0;
+            foreach (var item in composition) mixtureCv += item.MoleFraction * (GasConstant / (item.IsentropicIndex - 1.0));
+            double mixtureGamma = mixtureCv > 0 ? 1.0 + GasConstant / mixtureCv : 0;
+            double soundSpeed = Math.Sqrt(mixtureGamma * GasConstant * temperatureKelvin / mass);
+            if (!double.IsFinite(mixtureGamma) || mixtureGamma <= 1.0 || !double.IsFinite(soundSpeed) || soundSpeed <= 0)
+                throw new ArgumentException("InvalidPressureAtmosphere");
+            IsentropicIndex = mixtureGamma;
+            SoundSpeedMetersPerSecond = soundSpeed;
         }
         public CelestialAtmosphereSample Sample(double altitudeMeters)
         {

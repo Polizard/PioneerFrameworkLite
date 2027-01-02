@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- NFexp 航天计划研究页签（交接稿 §3.1：统一使用 DMSNF_AerospaceProgramTab，工业级）。 -->
+  <ResearchTabDef>
+    <defName>DMSNF_AerospaceProgramTab</defName>
+    <label>航天计划</label>
+    <generalTitle>航天计划研究</generalTitle>
+    <generalDescription>从地面试车到首次入轨：完成航天活动累积数据与专项记录，解锁下一阶段研究。数据为全局累计值，研究不扣除；专项记录只在首次成功时生成。</generalDescription>
+  </ResearchTabDef>
+</Defs>

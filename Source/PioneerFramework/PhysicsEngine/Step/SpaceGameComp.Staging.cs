@@ -170,14 +170,12 @@ namespace PioneerFramework
                 return Array.Empty<SpaceEntityGroup>();
             }
 
-            // 解析档（圆轨）：位置/速度每步由 circular* 重新导出 ⇒ 重定会被下一步覆盖。
-            // 2026-10-30 用户裁定：**不拒绝，先把圆轨物化（退出解析档）再分离**。放在拒绝之后，拒绝路径不改状态。
-            if (parent.IsCircularOrbit)
-            {
-                parent.ExitCircularOrbit();      // 写回当前位置/速度并清 circular* 参数
-                if (Prefs.DevMode)
-                    Log.Message($"[抛级] G{parent.GroupId} 先退出圆轨解析档（物化位置/速度）再分离");
-            }
+            // 解析档（圆轨/搬运/悬停/落地）：位置/速度每步由解析档重新导出 ⇒ 重定会被下一步覆盖。
+            // 2026-10-30 用户裁定：**不拒绝，先把解析档物化再分离**。放在拒绝之后，拒绝路径不改状态。
+            bool wasCircular = parent.IsCircularOrbit;
+            parent.RequirePhysics("stage separation");
+            if (wasCircular && Prefs.DevMode)
+                Log.Message($"[抛级] G{parent.GroupId} 先退出圆轨解析档（物化位置/速度）再分离");
 
             var blocks = StagePartition.BlocksOf(all, max);
             if (blocks.Count == 0) { reason = "empty-stage"; return Array.Empty<SpaceEntityGroup>(); }
@@ -225,7 +223,10 @@ namespace PioneerFramework
             if (dropped.Count == 0) { reason = "empty-stage"; return null; }
 
             for (int i = 0; i < dropped.Count; i++)
+            {
                 dropped[i].positionShip -= sol.centerB;      // 子组原点 = 被抛级质心
+                dropped[i].NotifyGeometryChanged();          // P0-4：直接改位置是几何事件
+            }
             owner.RemoveParts(droppedIds);
             owner.RecenterParts(sol.centerA);                // 母舰原点 = 保留下来的那半质心
 
@@ -288,7 +289,10 @@ namespace PioneerFramework
                 var list = byBlock[i];
                 if (list == null) continue;
                 for (int j = 0; j < list.Count; j++)
+                {
                     list[j].positionShip -= sol.blockCenters[i];   // 每块原点 = 自身质心
+                    list[j].NotifyGeometryChanged();                // P0-4：直接改位置是几何事件
+                }
             }
 
             owner.RemoveParts(droppedIds);
@@ -345,7 +349,7 @@ namespace PioneerFramework
                 IsAffectedByGravity = true,
                 CanInteract = false,
             };
-            // 2026-10-30：**碰撞用实体旋转**（`CollectPartAabbs` 读 `entity.Rotation`），不复制就会错向。
+            // 2026-10-30：**碰撞用实体旋转**（体素化 / `GetPartAabbSystem` 读 `entity.Rotation`），不复制就会错向。
             entity.SetRotation(owner.Rotation);
             entity.SetParts(parts);
             entity.SetPositionVelocity(DVector3.zero, DVector3.zero);

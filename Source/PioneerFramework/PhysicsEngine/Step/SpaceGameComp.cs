@@ -92,6 +92,14 @@ namespace PioneerFramework
         private readonly GameComponentRef<AutonomousVehicleManager> avmRef = new();
         private readonly GameComponentRef<CelestialBodyManager> celestialRef = new();
 
+        /// <summary>ECC-5 诊断账本（2026-12-21）：默认不序列化、不参与判定；仅 PerfProbe.Enabled 时由主线程写入。</summary>
+        private readonly ExpectationLedger eccLedger = new();
+        internal ExpectationLedger EccLedger => eccLedger;
+
+        /// <summary>2026-12-24 E_model：本步并行物理区报出的模型失败组数（主线程 Prepare 复位；失败时原子自增）。
+        /// 正常步（0 失败且未开探针）主线程 ECC 处理直接早退 ⇒ 无逐群扫描开销。</summary>
+        private int aeroModelFailureCountThisStep;
+
         /// <summary>
         /// **带缓存的自身自取**（R5，2026-09-26）：`SpaceEntityGroup`（纯数据类，拿不到 `this`）与其它
         /// 需要"当前 SpaceGameComp"的地方走它 ⇒ 相位里不再做组件表线性扫描（理由同
@@ -162,6 +170,8 @@ namespace PioneerFramework
         private Dictionary<int, bool> alignStateByGroup = new();
         private int nextAlignLogTick ;
         private int nextSteerLogTick ;
+        /// <summary>2026-12-24：上一次处于操舵台控制下的组；关台/切组时据此清理旧组的手动/SAS 目标（ECC Exit）。</summary>
+        private int lastSteeredGroupId = -1;
 
         /// <summary>机动预点火窗口（physicsTick 秒）：进入节点前提前这么久开始处理机动
         /// （估燃烧时长 → 等待点火时刻），需覆盖最长燃烧的半程，保证"燃烧居中"生效。</summary>
@@ -644,6 +654,7 @@ namespace PioneerFramework
         {
             if (group == null) return;
             if (!groups.Remove(group.GroupId)) return;
+            Log.Message($"[注销群组] G{group.GroupId}");
             if (group.physicsBirthSourceId >= 0)
             {
                 pendingGroupBirthCount--;
@@ -676,6 +687,50 @@ namespace PioneerFramework
         /// <summary>Successful landing detaches orbital ownership without destroying source maps.</summary>
         public event Action<int>? GroupLanded;
 
+        /// <summary>
+        /// **通用安全接地事件**（2026-12-28）：以安全速度真实接地（Landed 解析档）时触发；
+        /// 与 <see cref="GroupLanded"/>（landedTask 收束/失联语义，消费者见 SensorManager/Constellation/HostLifecycle）
+        /// **完全独立**，不要混用。回调在 `LandGroup` 之后、主线程；单个订阅方异常不会中断物理步。
+        /// 单件无图探空/再入载具是主要消费者；多 part 默认仍走残骸（`GroupCrashed`）。
+        /// </summary>
+        public event Action<GroupLandingEvent>? GroupSafelyLanded;
+
+        /// <summary>
+        /// **通用坠毁事件**（2026-12-28）：接地超速 / 多 part 无图触地 / AI 有图触地等撞击销毁路径，
+        /// 在 `DestroyGroup` **之前**触发（回调里 group 仍在 groups 中）。与 `GroupDestroyed`（所有销毁）分开。
+        /// 不因订阅方异常中断物理步。
+        /// </summary>
+        public event Action<GroupLandingEvent>? GroupCrashed;
+
+        /// <summary>构造通用接地事件快照（只读；不改 group）。</summary>
+        private static GroupLandingEvent BuildGroupLandingEvent(SpaceEntityGroup group, double groundSpeed, double tick,
+            DVector3 positionBody, double latRad, double lonRad, GroupLandingOutcome outcome, string reason)
+            => new GroupLandingEvent
+            {
+                groupId = group.GroupId,
+                bodyId = group.CelestialBodyId,
+                groundSpeedMps = groundSpeed,
+                physicsTick = tick,
+                positionBody = positionBody,
+                latitudeRad = latRad,
+                longitudeRad = lonRad,
+                maxAltitudeMeters = group.flightMaxAltitudeMeters,
+                hasExitedAtmosphere = group.flightHasExitedAtmosphere,
+                outcome = outcome,
+                reason = reason ?? ""
+            };
+
+        /// <summary>逐个 handler 触发接地事件；异常只记日志，不影响物理步与其它订阅方。</summary>
+        private static void FireGroupLandingHandlers(Action<GroupLandingEvent>? handlers, GroupLandingEvent evt)
+        {
+            if (handlers == null || evt == null) return;
+            foreach (Delegate handler in handlers.GetInvocationList())
+            {
+                try { ((Action<GroupLandingEvent>)handler)(evt); }
+                catch (Exception e) { Log.Error("[PFL·接地事件] 订阅方处理异常（不影响物理步）：" + e); }
+            }
+        }
+
         internal void RemoveLandingGroupFromIndexes(SpaceEntityGroup group, Landing.LandingSuspensionData? startup = null)
         {
             Current.Game?.GetComponent<CombatGrid>()?.RemoveShip(group);
@@ -699,6 +754,7 @@ namespace PioneerFramework
                 if (errors.Count != 0) throw new AggregateException(errors);
                 task.Cleanup.Notified = true;
             }
+            Log.Message($"[着陆收束] G{task.GroupId} 移出空间 groups");
             foreach (int id in group.GetEntityIds().ToList())
                 if (entities.TryGetValue(id, out var entity)) UnregisterEntity(entity);
             UnregisterGroup(group);
@@ -727,6 +783,9 @@ namespace PioneerFramework
 
         private BurnEstimate EstimateLandingBurn(SpaceEntityGroup group, double deltaV)
         {
+            // P3c：Δv=0 是合法的“已在落点”，不需要点火；BurnCalculator 把 0 当“无计划/不可行”。
+            if (deltaV <= 0.0)
+                return new BurnEstimate { Feasible = true, RequiredPropellant = 0f, MaxDeltaV = 0f, BurnSeconds = 0f };
             var source = GetGroupPropulsionSource(group);
             return BurnCalculator.Estimate((float)deltaV, (float)GetGroupMass(group, null), source!, source?.Networks);
         }
@@ -750,6 +809,7 @@ namespace PioneerFramework
         {
             if (!groups.TryGetValue(groupId, out var group))
                 return;
+            Log.Message($"[销毁] G{groupId} reason={(string.IsNullOrEmpty(reason) ? "<none>" : reason)}");
 
             // 0. **先收集"这艘船有哪些地图"**（第 3 步注销实体之后就问不到 MapId 了）
             //    ★ 修复（2026-10-17 批 -1 · 多part 就绪）：除实体级 MapId 外，各 part 的 `linkedMapId`（舱室图）也要收
@@ -776,6 +836,7 @@ namespace PioneerFramework
             // 2. 战斗缓存清理
             var combatMgr = Current.Game?.GetComponent<CombatManager>();
             combatMgr?.OnGroupDestroyed(groupId);
+            VoxelHostBinding.OnGroupDestroyed(groupId);   // 体素宿主同点摘除（2026-11-28 接线）
 
             // 2.7 收尸事件（星座等组织层订阅）：在粗网格/实体注销之前 fire，
             //     此刻 group 仍在 groups 中，订阅者能读到 IsSurfaceAnchor / anchorWorldObjectId。
@@ -885,276 +946,6 @@ namespace PioneerFramework
                 : null);
         }
 
-        // ── 载荷注册表（2026-10-26 用户裁定 A 方案）──
-        // 载荷舱组件只存 id；载荷的零件表在这里（随存档落盘）。**载荷无 Map**（同裁定）。
-        private Dictionary<int, GroundAssembly.RocketDesignSpec> payloadDesigns = new();
-        private int nextPayloadDesignId = 1;
-
-        /// <summary>注册一份载荷设计（深拷随存档；调用方之后改原件不影响已注册条目由 Scribe 深拷保证）。
-        /// 返回 id（&gt;0）；`spec == null` ⇒ -1。</summary>
-        public int RegisterPayloadDesign(GroundAssembly.RocketDesignSpec? spec)
-        {
-            if (spec == null) return -1;
-            int id = nextPayloadDesignId++;
-            payloadDesigns[id] = spec;
-            return id;
-        }
-
-        /// <summary>按 id 取载荷设计（未注册 ⇒ false）。</summary>
-        public bool TryGetPayloadDesign(int id, out GroundAssembly.RocketDesignSpec spec)
-        {
-            if (payloadDesigns != null && payloadDesigns.TryGetValue(id, out var found) && found != null)
-            {
-                spec = found;
-                return true;
-            }
-            spec = null!;
-            return false;
-        }
-
-        /// <summary>下一个可用载荷设计 id（>0）。</summary>
-        public int NextPayloadDesignId => nextPayloadDesignId;
-
-        /// <summary>
-        /// **释放载荷**（2026-10-26；用户口径：载荷舱销毁自己、原地放出同位置/同速度的新 Group）。
-        ///
-        /// 顺序：注册表取设计 → 装配（**无舱盒**）→ 新组（逐字段拷贝父组轨道状态）→ 注册实体/组 →
-        /// 父舰 `RemovePart(舱)`（正常分离，不走 `MarkPartDestroyed`，不触发漏光/关键件失能）。
-        /// 载荷**无 Map**（已裁）。失败返回 null 并给 `reason`（不抛、不静默改状态）。
-        /// </summary>
-        public SpaceEntityGroup? TryDeployPayload(SpaceEntityGroup parent, SpacePart bayPart, out string reason)
-        {
-            reason = "";
-            if (parent == null || bayPart == null) { reason = "invalid-args"; return null; }
-
-            var bay = bayPart.GetComponent<Components.PayloadBayComponentData>();
-            if (bay == null || bay.payloadDesignId <= 0) { reason = "no-payload-design-id"; return null; }
-            if (!TryGetPayloadDesign(bay.payloadDesignId, out var spec)) { reason = "payload-design-missing"; return null; }
-
-            SpaceEntity? owner = null;
-            foreach (int eid in parent.GetEntityIds())
-            {
-                var e = GetEntityById(eid);
-                if (e != null && e.GetPartById(bayPart.partId) != null) { owner = e; break; }
-            }
-            if (owner == null) { reason = "bay-part-not-found"; return null; }
-
-            var parts = GroundAssembly.DesignPartAssembler.BuildParts(
-                spec, 1, 1, out _, includeUnknownDefs: false, includeCabin: false);
-            if (parts.Count == 0) { reason = "empty-payload"; return null; }
-
-            int gid = AllocGroupId();
-            var group = new SpaceEntityGroup(gid, parent.FactionId)
-            {
-                IsMovable = true,
-                IsCollidable = true,
-                CelestialBodyId = parent.CelestialBodyId,
-            };
-            // 出生状态 = 父组**逐字段拷贝**（位置/速度/姿态/角速度）——用户要求的"速度和原先 Group 一样"。
-            group.CurrentOrbit = new OrbitState
-            {
-                positionSystem = parent.CurrentOrbit.positionSystem,
-                velocitySystem = parent.CurrentOrbit.velocitySystem,
-                rotation = parent.CurrentOrbit.rotation,
-            };
-            group.angularVelocity = parent.angularVelocity;
-            RegisterGroup(group, GroupBirthKind.Continuation, parent);   // 同体切分：出生状态 = 父组已提交态逐字段拷贝
-
-            var entity = new SpaceEntity(AllocEntityId(), parent.FactionId)
-            {
-                GroupId = gid,
-                HasMap = false,
-                IsMovable = true,
-                IsAffectedByGravity = true,
-                CanInteract = false,
-            };
-            entity.SetParts(parts);
-            RegisterEntity(entity);   // 会把实体加进组，并触发零件→推进合成
-
-            owner.RemovePart(bayPart.partId);   // 载荷舱销毁自己（正常移除）
-            return group;
-        }
-
-        /// <summary>
-        /// 抛级时的**相对分离速度**（m/s，沿"两半质心连线"把被抛级推开）。0 = 只做刚体分裂、不推开。
-        /// 真实分离机构量级 0.3–2 m/s；这里取 1.0（2 s 步长 ⇒ 一步分开 2 m）。
-        /// </summary>
-        internal const double StageSeparationRelativeSpeedMps = 1.0;
-
-        /// <summary>
-        /// **按级号抛级**（2026-10-27 用户裁定：不需要分离器部件）。
-        ///
-        /// 2026-10-30（用户方案）：**两组原点都重定到各自质心，速度按刚体分裂严格算**，见
-        /// <see cref="StageSeparationCore"/>：
-        /// · 新原点 `P_i = P + ω×0 + R·c_i`、新速度 `V_i = V + ω×(R·c_i)`（`c_i` = 该半质心，体轴、相对旧原点）；
-        /// · 再沿 `u = normalize(c_B − c_A)` 施加一对**等大反向中心冲量**（`J = v_rel/(1/m_A+1/m_B)`）
-        ///   ⇒ 动量/角动量精确守恒、两边角速度不变；母舰自动得到反向 Δv（按质量分配）。
-        /// 口径边界：只管**单实体、非圆轨档**的组（多实体/圆轨档拒绝；见 reason）。
-        /// </summary>
-        public SpaceEntityGroup? TrySeparateStage(SpaceEntityGroup parent, out string reason)
-        {
-            reason = "";
-            if (parent == null) { reason = "invalid-args"; return null; }
-            // 解析档（圆轨）：位置/速度每步由 circular* 重新导出 ⇒ 重定会被下一步覆盖。
-            // 2026-10-30 用户裁定：**不拒绝，先把圆轨物化（退出解析档）再分离**。
-            if (parent.IsCircularOrbit)
-            {
-                parent.ExitCircularOrbit();      // 写回当前位置/速度并清 circular* 参数
-                if (Prefs.DevMode)
-                    Log.Message($"[抛级] G{parent.GroupId} 先退出圆轨解析档（物化位置/速度）再分离");
-            }
-
-            SpaceEntity? owner = null;
-            int entityCount = 0;
-            int max = 0;
-            foreach (int eid in parent.GetEntityIds())
-            {
-                entityCount++;
-                var e = GetEntityById(eid);
-                if (e == null) continue;
-                owner ??= e;
-                int m = StagePartition.MaxStage(e.PartsList);
-                if (m > max) max = m;
-            }
-            // 没有可抛的级（含空组）：保持 2026-10-27 的 reason 契约
-            if (max <= 0) { reason = "single-stage"; return null; }
-            if (owner == null) { reason = "no-entity"; return null; }
-            // 本期只做单实体组（多实体要按实体拆/合，另案；硬拆会把两个实体并成一个）。
-            if (entityCount > 1) { reason = "multi-entity"; return null; }
-
-            var all = owner.PartsList;
-
-            // 两半的质量/质心（一次遍历；质量口径与 InertiaTensor.Compose 一致）
-            var keptMass = new SeparationMass();
-            var droppedMass = new SeparationMass();
-            StageSeparation.Accumulate(owner, max, ref keptMass, ref droppedMass);
-            if (keptMass.mass <= 0.0) { reason = "would-orphan"; return null; }
-
-            // 刚体分裂解算（原点/速度/方向/相对速度）；退化几何在这里被拒（coincident-centers 等）
-            if (!StageSeparationCore.Solve(keptMass, droppedMass,
-                    parent.CurrentOrbit.positionSystem.v, parent.CurrentOrbit.velocitySystem.v,
-                    parent.angularVelocity, parent.CurrentOrbit.rotation,
-                    StageSeparationRelativeSpeedMps, out var sol))
-            {
-                reason = sol.reason;
-                return null;
-            }
-
-            // 切件（**批量一次失效**）：先把被抛件的坐标重定到子组原点，再一次性移除
-            var dropped = new List<SpacePart>();
-            var droppedIds = new List<int>();
-            for (int i = 0; i < all.Count; i++)
-            {
-                var p = all[i];
-                if (p == null || p.stageId != max) continue;
-                dropped.Add(p);
-                droppedIds.Add(p.partId);
-            }
-            if (dropped.Count == 0) { reason = "empty-stage"; return null; }
-
-            for (int i = 0; i < dropped.Count; i++)
-                dropped[i].positionShip -= sol.centerB;      // 子组原点 = 被抛级质心
-            owner.RemoveParts(droppedIds);
-            owner.RecenterParts(sol.centerA);                // 母舰原点 = 保留下来的那半质心
-
-            int gid = AllocGroupId();
-            var group = new SpaceEntityGroup(gid, parent.FactionId)
-            {
-                IsMovable = true,
-                IsCollidable = true,
-                CelestialBodyId = parent.CelestialBodyId,
-            };
-            group.CurrentOrbit = new OrbitState
-            {
-                positionSystem = (SystemVec3)sol.originB,
-                velocitySystem = (SystemVec3)sol.velocityB,
-                rotation = parent.CurrentOrbit.rotation,
-            };
-            group.angularVelocity = parent.angularVelocity;
-            RegisterGroup(group, GroupBirthKind.Continuation, parent);   // 同体切分：位姿由 StageSeparationCore 按父组已提交态解出
-
-            var entity = new SpaceEntity(AllocEntityId(), parent.FactionId)
-            {
-                GroupId = gid,
-                HasMap = false,
-                IsMovable = true,
-                IsAffectedByGravity = true,
-                CanInteract = false,
-            };
-            // 2026-10-30：**碰撞用实体旋转**（`CollectPartAabbs` 读 `entity.Rotation`），不复制就会错向。
-            entity.SetRotation(owner.Rotation);
-            entity.SetParts(dropped);
-            entity.SetPositionVelocity(DVector3.zero, DVector3.zero);
-            RegisterEntity(entity);
-            PartPropulsionBuilder.BuildForMapless(entity);   // 碎片也是"真船"：罐里剩的油要算进质量
-
-            // 母舰：新原点/速度 + 诊断重基线 + 清扫掠历史（位置跳变不该被当成一次冲量/一段位移）
-            parent.CurrentOrbit.positionSystem = (SystemVec3)sol.originA;
-            parent.CurrentOrbit.velocitySystem = (SystemVec3)sol.velocityA;
-            parent.burnDiagTick = -1.0;
-            Current.Game?.GetComponent<CombatManager>()?.ResetSweepHistory(parent);
-
-            // **抛级后强制按"活动级罐"重建推进池**（2026-10-28 用户裁定）。
-            // 实测分叉：抛级后 `网络池=2028 kg` 而 `罐件Σ=102028 kg` ⇒ 上面级明明满油却只肯烧 2 t
-            // 接着就是"质量冻结"。这里不给时序留余地：移除完成后对每个母舰实体显式重建一次。
-            // ⚠ 2026-10-30：`RecenterParts` 已触发过一次（`InvalidateStats` 收口），这里是**第二次幂等重建**
-            //   ——保留它是因为"抛级后必须重建"这条是踩过坑的；一次 O(N) 分组 ~µs，不心疼。
-            double poolBefore = 0.0, poolAfter = 0.0, tankAfter = 0.0;
-            foreach (int eid in parent.GetEntityIds())
-            {
-                var e = GetEntityById(eid);
-                if (e == null) continue;
-                poolBefore += SumPropulsionMass(e);
-                if (!e.PropulsionFromParts && e.propulsion.Count > 0)
-                    e.PropulsionFromParts = true;     // 零件合成的船：重建必须真的发生
-                PartPropulsionBuilder.RebuildMapless(e);
-                poolAfter += SumPropulsionMass(e);
-                tankAfter += SumActiveStageTankMass(e);
-            }
-            if (Prefs.DevMode)
-            {
-                Log.Message($"[抛级·重建] G{parent.GroupId} 池 {poolBefore:F1} → {poolAfter:F1} kg"
-                    + $"｜活动级罐Σ={tankAfter:F1} kg｜剩余件={parent.GetEntityIds().Count} 实体");
-                Log.Message($"[抛级·帧] G{parent.GroupId}→G{gid} 母舰 Δpos={sol.centerA.magnitude:F2}m"
-                    + $" Δv={DVector3.Cross(parent.angularVelocity, DVector3.Rotate(sol.centerA, parent.CurrentOrbit.rotation)).magnitude:F3}"
-                    + $"m/s｜两半质量 {sol.massA:F0}/{sol.massB:F0}kg"
-                    + $"｜相对分离速度 {sol.relativeSpeed:F2}m/s（J={sol.impulseJ:F1}N·s）"
-                    + $"｜质心 A=({sol.centerA.x:F1},{sol.centerA.y:F1},{sol.centerA.z:F1})"
-                    + $" B=({sol.centerB.x:F1},{sol.centerB.y:F1},{sol.centerB.z:F1})");
-            }
-
-            return group;
-        }
-
-        /// <summary>本实体全部推进网络的料重之和（kg）。</summary>
-        private static double SumPropulsionMass(SpaceEntity e)
-        {
-            double sum = 0.0;
-            if (e?.propulsion == null) return sum;
-            for (int i = 0; i < e.propulsion.Count; i++)
-                if (e.propulsion[i] != null) sum += e.propulsion[i].mass;
-            return sum;
-        }
-
-        /// <summary>本实体**活动级**（最大 stageId）罐件的燃料之和（kg）——推进池的权威口径。</summary>
-        private static double SumActiveStageTankMass(SpaceEntity e)
-        {
-            if (e == null) return 0.0;
-            var parts = e.Parts;
-            int active = 0;
-            for (int i = 0; i < parts.Count; i++)
-                if (parts[i] != null && !parts[i].isDestroyed && parts[i].stageId > active) active = parts[i].stageId;
-
-            double sum = 0.0;
-            for (int i = 0; i < parts.Count; i++)
-            {
-                var p = parts[i];
-                if (p == null || p.isDestroyed || p.stageId != active) continue;
-                var t = p.GetComponent<Components.PropellantTankComponentData>();
-                if (t != null && t.massKg > 0.0) sum += t.massKg;
-            }
-            return sum;
-        }
 
         private int nextEntityRegistryProbeTick;
 
@@ -1184,7 +975,7 @@ namespace PioneerFramework
             group.CurrentOrbit = new OrbitState { positionSystem = (SystemVec3)initialPosition, velocitySystem = SystemVec3.zero, rotation = DQuaternion.identity };
             RegisterGroup(group, GroupBirthKind.Instantiated);   // 调试/建站：状态自持，无母体
 
-            // 用 Part 尺寸创建实体：mapWidth × 50m(厚度) × mapHeight
+            // 用 Part 尺寸创建实体：mapWidth × 7m(体素带厚度) × mapHeight（MapPartEnvelope）
             var entity = SpaceMapGenerator.CreateStationEntity(entityId, factionId,
                 initialPosition, mapWidth, mapHeight);
             entity.GroupId = groupId;
@@ -1212,7 +1003,7 @@ namespace PioneerFramework
         }
 
 
-        // ── 地图封存/取档 ──
+        // ── 地图封存/取档（2026-10-31 批 4a：过程搬进 MapArchiveService，宿主只留状态与入口）──
 
         /// <summary>开始封存操作（异步多 tick；单图入口）。</summary>
         public bool BeginArchiveMap(SpaceEntity entity) => BeginArchiveMap(entity, entity?.MapId ?? -1);
@@ -1220,27 +1011,9 @@ namespace PioneerFramework
         /// <summary>**B6：按 mapId 封存指定的一张图**（多图船逐张封存）。</summary>
         public bool BeginArchiveMap(SpaceEntity entity, int mapId)
         {
-            if (entity == null || mapId < 0) return false;
-            if (!string.IsNullOrEmpty(GetGroupById(entity.GroupId)?.LandingTaskId)) return false;
-            if (ActiveArchiveOperation != null)
-            {
-                Messages.Message("已有地图正在封存中，请等待完成。", MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-            if (ActiveRestoreOperation != null)
-            {
-                Messages.Message("已有地图正在取档中，请等待完成。", MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-
-            var map = SpaceMapGenerator.FindPocketMap(mapId);
-            if (map == null) return false;
-
-            var op = MapArchiveManager.BeginArchiveMap(map, entity);
+            var op = MapArchiveService.BeginArchive(this, entity, mapId);
             if (op == null) return false;
-
             ActiveArchiveOperation = op;
-            Messages.Message("开始封存地图...", MessageTypeDefOf.SilentInput, false);
             return true;
         }
 
@@ -1250,24 +1023,9 @@ namespace PioneerFramework
         /// <summary>**B6：按 mapId/partId 取档**（多图船恢复指定的一张）。</summary>
         public bool BeginRestoreMap(SpaceEntity entity, int mapId, int partId)
         {
-            if (ActiveRestoreOperation != null)
-            {
-                Messages.Message("已有地图正在取档中，请等待完成。", MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-            if (ActiveArchiveOperation != null)
-            {
-                Messages.Message("已有地图正在封存中，请等待完成。", MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-
-            var op = mapId >= 0
-                ? MapArchiveManager.BeginRestoreMap(entity, mapId, partId)
-                : MapArchiveManager.BeginRestoreMap(entity);
+            var op = MapArchiveService.BeginRestore(this, entity, mapId, partId);
             if (op == null) return false;
-
             ActiveRestoreOperation = op;
-            Messages.Message("开始取出地图...", MessageTypeDefOf.SilentInput, false);
             return true;
         }
 
@@ -1275,84 +1033,25 @@ namespace PioneerFramework
         private void ProcessArchiveOperation()
         {
             if (ActiveArchiveOperation == null) return;
-
-            bool done = MapArchiveManager.ProcessArchiveBatch(
-                ActiveArchiveOperation, MapArchiveOperation.BATCH_SIZE);
-
-            if (done)
-            {
-                FinalizeArchiveOperation();
-            }
+            ActiveArchiveOperation = MapArchiveService.ProcessArchive(ActiveArchiveOperation);
         }
 
         /// <summary>每 tick 处理取档批次。</summary>
-        private void ProcessRestoreOperation()
-        {
-            StepActiveMapRestore();
-        }
+        private void ProcessRestoreOperation() => StepActiveMapRestore();
 
         internal bool StepActiveMapRestore()
         {
             if (ActiveRestoreOperation == null) return true;
-
-            bool done = MapArchiveManager.ProcessBuildingBatch(
-                ActiveRestoreOperation, MapRestoreOperation.BATCH_SIZE);
-
-            if (done)
-            {
-                FinalizeRestoreOperation();
-            }
+            ActiveRestoreOperation = MapArchiveService.StepRestore(this, ActiveRestoreOperation);
             return ActiveRestoreOperation == null;
-        }
-
-        private void FinalizeArchiveOperation()
-        {
-            var op = ActiveArchiveOperation;
-            if (op == null) return;
-
-            MapArchiveManager.FinalizeArchive(op);
-            ActiveArchiveOperation = null;
-        }
-
-        private void FinalizeRestoreOperation()
-        {
-            var op = ActiveRestoreOperation;
-            if (op == null) return;
-
-            var entity = op.TargetEntity;
-            entity.IsMapArchived = false;
-
-            // B6：优先挂回原 part；原件不在了才自动找空位。
-            if (op.TargetPartId >= 0 && entity.GetPartById(op.TargetPartId) != null
-                && entity.GetPartById(op.TargetPartId)!.linkedMapId < 0)
-                SpaceMapGenerator.LinkEntityToMap(entity, op.NewMap, op.TargetPartId);
-            else
-                SpaceMapGenerator.LinkEntityToMap(entity, op.NewMap);
-
-            entity.RemoveArchivedMap(op.SourceMapId);
-            entity.IsMapArchived = !entity.HasMap;
-
-            // 删除封存文件
-            if (op.ArchiveFilePath != null && File.Exists(op.ArchiveFilePath))
-                File.Delete(op.ArchiveFilePath);
-
-            PhysicsLogMessage($"[MapArchive] Restore complete: map {op.NewMap.uniqueID} for entity {entity.EntityId}");
-            Messages.Message("地图取档完成。", MessageTypeDefOf.SilentInput, false);
-
-            ActiveRestoreOperation = null;
         }
 
         /// <summary>取消正在进行的取档操作。</summary>
         public void CancelRestoreOperation()
         {
             if (ActiveRestoreOperation == null) return;
-
-            // 销毁已创建的地图
-            if (ActiveRestoreOperation.NewMap != null)
-                PocketMapUtility.DestroyPocketMap(ActiveRestoreOperation.NewMap);
-
+            MapArchiveService.CancelRestore(this, ActiveRestoreOperation);
             ActiveRestoreOperation = null;
-            PhysicsLogMessage("[MapArchive] Restore operation cancelled.");
         }
 
 
@@ -1519,7 +1218,7 @@ namespace PioneerFramework
             {
                 var e = GetEntityById(eid);
                 if (e != null && e.Rotation != newOrbit.rotation)
-                    e.SetRotation(newOrbit.rotation);
+                    e.SetRotationFromGroup(newOrbit.rotation);   // P0-4：组姿态同步不递增几何版本
             }
 
             // 更新粗网格中的群组位置（统一走 SyncGroupToCoarseGrid，与每 2 tick 同步共用位置追踪，
@@ -1553,6 +1252,10 @@ namespace PioneerFramework
             //   必须能分辨"是本组件的 tick 贵"还是"tick 之外"（UI / 渲染 / 其它 comp）。
             long tickClock = PerfProbe.TickClockStart();
             base.GameComponentTick();
+
+            // 体素宿主生命周期（2026-11-28 接线；P1 起总闸废弃 ⇒ 常开）：
+            // 按指纹判脏、每 tick 至多烘焙 2 艘。**不进物理步**。
+            VoxelHostBinding.Sync();
 
             // 后台阶梯 warmup（2026-10-21）：完成一次后在主线程打一行，然后清空（DevMode）。
             if (ladderWarmBg != null)
@@ -1649,6 +1352,9 @@ namespace PioneerFramework
             public bool BurnStarvedNoPower;
             /// <summary>RCS 修正燃烧耗尽时不终结 burn（主网仍有料、可能仍在等对准），避免误终止（D15 弱 RCS）。</summary>
             public bool SuppressAutoBurnEnd;
+            /// <summary>ECC-2：并行区判定解析悬浮必须退出，只写意图；主线程 apply 阶段再改档/退出/写日志。</summary>
+            public bool HoverAnalyticExitIntent;
+            public EccReason HoverAnalyticExitReason;
             // ── D15 无 Map 主推/RCS 详细日志快照（并行区只写，主线程打日志）──
             public bool NoMapThrust;
             public bool UseMainSel;
@@ -1701,8 +1407,12 @@ namespace PioneerFramework
             /// 命中预取时**根本不用它**（相位里改成把共享只读表当入参传下去，零拷贝）。
             /// ⚠ 旧名 `all`（"全量源表"）会让人以为相位里总有一份自己的副本 —— 那是旧设计的说法。</summary>
             public readonly List<GravitySource> own = new();
-            /// <summary>轨道保持用的白名单子集（**每组独占**：每次用前 `Clear` 再填）。</summary>
+            /// <summary>轨迹保持用的白名单子集（**每组独占**：每次用前 `Clear` 再填）。</summary>
             public readonly List<GravitySource> kept = new();
+            /// <summary>临时忽略集（机动/圆轨精度模式）：group.ignoredGravityBodyIds + 恒星，只在本次求和使用。</summary>
+            public readonly List<int> transientIgnore = new();
+            /// <summary>恒星帧、希尔盒外近旁的天体源（0&lt;gap&lt;0.5R）：进盒前提前计入其引力。</summary>
+            public readonly List<GravitySource> nearBand = new();
         }
 
         private GravityScratch[] gravityScratchByIndex = [];
@@ -1841,6 +1551,35 @@ namespace PioneerFramework
         /// **物理推进与战斗渲染插值共用本方法**——同一份算式，避免两处各写一遍导致参考系/口径漂移。
         /// keepAcc/keepJerk = 本步被轨道保持抵消掉的那部分（其模长即 dV 速率）。
         /// </summary>
+        /// <summary>恒星帧、希尔盒外近旁带：把 0&lt;gap&lt;0.5R 的天体源收进 scratch.nearBand（每群每步，O(天体数)）。</summary>
+        private static void CollectNearBandSources(SpaceEntityGroup group, CelestialBodyManager mgr,
+            double tick, DVector3 position, GravityScratch scratch)
+        {
+            scratch.nearBand.Clear();
+            var center = mgr.GetBodyById(group.CelestialBodyId);
+            if (center == null || center.bodyType != CelestialBodyType.Star) return;
+            int frameRoot = mgr.GetReferenceFrameId(group.CelestialBodyId);
+            if (frameRoot != group.CelestialBodyId) return;
+
+            var members = mgr.GetSystemMembers(frameRoot);
+            for (int i = 0; i < members.Count; i++)
+            {
+                var m = members[i];
+                if (m.bodyId == frameRoot || m.bodyType == CelestialBodyType.Star) continue;
+                if (m.gravitationalParameter <= 0.0) continue;
+                double soi = OrbitAdapter.SoiRadiusApprox(m, mgr);
+                if (!(soi > 0.0)) continue;
+                if (!mgr.TryGetSoiOffset(frameRoot, m.bodyId, tick, out var off)) continue;
+
+                DVector3 rel = -off.Position;   // 天体相对帧根（恒星）
+                DVector3 d = position - rel;
+                double maxAxis = Math.Max(Math.Abs(d.x), Math.Max(Math.Abs(d.y), Math.Abs(d.z)));
+                double gap = maxAxis - soi;
+                if (gap <= 0.0 || gap >= soi * 0.5) continue; // 盒内或太远
+                scratch.nearBand.Add(new GravitySource(rel, -off.Velocity, m.gravitationalParameter, m.bodyId));
+            }
+        }
+
         private void ComputeGroupFieldAccelJerk(SpaceEntityGroup group, CelestialBodyManager mgr, double tick,
             GravityScratch scratch, List<GravitySource> sources, out DVector3 acc, out DVector3 jerk,
             out DVector3 keepAcc, out DVector3 keepJerk, bool timeSegment = false,
@@ -1875,12 +1614,36 @@ namespace PioneerFramework
 
             // [A6]：**组引力掩码**在这一处（唯一的场求和）进去——默认 null ⇒ 与旧路径逐位同路；
             //   大气档的非空掩码在求和循环内跳过被忽略天体（"只算中心天体"）。
+            // 机动/圆轨/保持：临时把恒星加进忽略集（不写回 group.ignoredGravityBodyIds）。
+            List<int>? ignored = group.ignoredGravityBodyIds;
+            if (NeedsPrecisionStarCancel(group))
+            {
+                int starId = FrameStarId(group, mgr);
+                if (starId >= 0 && !group.IsGravityIgnored(starId))
+                {
+                    var list = scratch.transientIgnore;
+                    list.Clear();
+                    if (ignored != null) list.AddRange(ignored);
+                    list.Add(starId);
+                    ignored = list;
+                }
+            }
             NBodyIntegrator.FieldAccelJerk(position, velocity,
-                sources, group.ignoredGravityBodyIds, out acc, out jerk);
+                sources, ignored, out acc, out jerk);
 
             if (timing) PerfProbe.GravityClockEnd(clock);
 
             if (PerfProbe.Enabled) ProbeGravityField(group, mgr, scratch, sources, acc, tick, position, velocity);
+
+            // 恒星帧、希尔盒外近旁（0<gap<0.5R）：提前计入即将进入的天体引力。
+            // 盒内恒星项=0（非惯性抵消）；这里只补“盒外接近盒面”的那一段，避免进盒瞬间引力跳变。
+            CollectNearBandSources(group, mgr, tick, position, scratch);
+            if (scratch.nearBand.Count > 0)
+            {
+                NBodyIntegrator.FieldAccelJerk(position, velocity, scratch.nearBand, ignored,
+                    out var nearAcc, out var nearJerk);
+                acc += nearAcc; jerk += nearJerk;
+            }
 
             if (!group.HasOrbitKeeping) return;
 
@@ -1894,6 +1657,30 @@ namespace PioneerFramework
             ComputeOrbitKeepingCorrection(group, mgr, scratch, sources, position, velocity, out keepAcc, out keepJerk);
             acc -= keepAcc;
             jerk -= keepJerk;
+        }
+
+        /// <summary>机动/圆轨/保持期间才为精度临时抵消恒星（自由飞行仍吃恒星潮汐）。</summary>
+        private static bool NeedsPrecisionStarCancel(SpaceEntityGroup group)
+            => group.HasActiveBurn || group.plannedManeuvers.Count > 0 || group.IsCircularOrbit
+               || group.HasPendingCircularize || group.HasOrbitKeeping;
+
+        /// <summary>行星帧的父恒星 id；恒星帧/无父返回 -1。</summary>
+        private static int FrameStarId(SpaceEntityGroup group, CelestialBodyManager mgr)
+        {
+            int central = group.CelestialBodyId;
+            if (central < 0) return -1;
+            var centerBody = mgr.GetBodyById(central);
+            if (centerBody == null || centerBody.bodyType == CelestialBodyType.Star) return -1;
+            int frameRoot = mgr.GetReferenceFrameId(central);
+            if (frameRoot < 0) return -1;
+            // 帧根可能就是这个行星自身（月球组帧根=地球），此时父恒星要取 centerBody 的父体。
+            var frameBody = frameRoot == central ? centerBody : mgr.GetBodyById(frameRoot);
+            if (frameBody == null) return -1;
+            if (frameBody.bodyType == CelestialBodyType.Star) return frameRoot;
+            int parent = frameBody.ParentBodyId;
+            if (parent < 0) return -1;
+            var star = mgr.GetBodyById(parent);
+            return star != null && star.bodyType == CelestialBodyType.Star ? star.bodyId : -1;
         }
 
         /// <summary>
@@ -1914,13 +1701,24 @@ namespace PioneerFramework
 
             if (!isSubBodyDomain)
             {
-                // 根域：与「根 + 直接子天体」子集比较
+                // 根域：与「根 + 直接子天体 + 父恒星」子集比较。
+                // 行星帧源表含父恒星（2026-11-04 起），子集漏它会把父恒星全量误报成“枚举错”。
+                int parentStarId = -1;
+                var centerDef = mgr.GetBodyById(group.CelestialBodyId);
+                if (centerDef != null && centerDef.ParentBodyId >= 0)
+                {
+                    var parentDef = mgr.GetBodyById(centerDef.ParentBodyId);
+                    if (parentDef != null && parentDef.bodyType == CelestialBodyType.Star)
+                        parentStarId = parentDef.bodyId;
+                }
+
                 scratch.kept.Clear();
                 for (int i = 0; i < sources.Count; i++)
                 {
                     var s = sources[i];
                     bool directChild = s.bodyId == group.CelestialBodyId
-                        || mgr.GetBodyById(s.bodyId)?.ParentBodyId == group.CelestialBodyId;
+                        || mgr.GetBodyById(s.bodyId)?.ParentBodyId == group.CelestialBodyId
+                        || s.bodyId == parentStarId;
                     if (directChild) scratch.kept.Add(s);
                 }
 
@@ -2134,13 +1932,16 @@ namespace PioneerFramework
             // **Landed = 纯解析档**（2026-10-28 用户裁定）：位置/速度由 `StepLandedGroups` 每步解析给出，
             // 这里直接返回 `NeedsUpdate=false` ⇒ 不积分、不燃烧、不查重力场。
             if (group.landed)
+            {
+                group.controlTargetValid = false;   // P0-1：落地的解析档不跑控制闸门，丢弃未用目标
                 return result;
+            }
 
             // §5（用户 2026-10-26 裁定：欠电 ⇒ 拒绝点火）：本步推进通道拿不到全额电力 ⇒
             // **本步不出力、不耗料**，并且由主线程统一熄火（与"工质尽"同一条退场路径，避免僵尸燃烧）。
             // `PropulsionPowered` 由主线程 `StepPowerThermal` 每步写好；无推进功耗的旧船恒 true。
-            bool burnRunning = group.HasActiveBurn && group.PropulsionPowered;
-            if (group.HasActiveBurn && !group.PropulsionPowered)
+            bool burnRunning = group.HasActiveBurn && group.powerThermal.PropulsionPowered;
+            if (group.HasActiveBurn && !group.powerThermal.PropulsionPowered)
                 result.BurnStarvedNoPower = true;
 
             if (burnRunning)
@@ -2469,7 +2270,7 @@ namespace PioneerFramework
                         {
                             // [A4] 包线上下文（**惰性**：只有真出现"带包线的网络"才算；纯火箭一次都不进）
                             bool aeroCtxReady = false, aeroCtxOk = false;
-                            double aeroRho = 0.0, aeroRho0 = 0.0, aeroMach = 0.0;
+                            double aeroRho = 0.0, aeroRho0 = 0.0, aeroMach = 0.0, aeroSoundSpeed = 0.0;
                             float envFactor = 1f;
                             var nets = burnSrc.Networks;
                             for (int ni = 0; ni < nets.Count; ni++)
@@ -2530,11 +2331,11 @@ namespace PioneerFramework
                                     if (!aeroCtxReady)
                                     {
                                         aeroCtxReady = true;
-                                        aeroCtxOk = TryGetAeroContext(group, celestialMgr,
+                                        aeroCtxOk = TryGetAeroContextWithSound(group, celestialMgr,
                                             group.CurrentOrbit.positionSystem.v, group.CurrentOrbit.velocitySystem.v,
-                                            out aeroRho, out DVector3 vAirEnv);
+                                            out aeroRho, out DVector3 vAirEnv, out aeroSoundSpeed);
                                         aeroMach = aeroCtxOk
-                                            ? AirBreathingCore.MachFromAirSpeed(vAirEnv.magnitude)
+                                            ? AirBreathingCore.MachFromAirSpeed(vAirEnv.magnitude, aeroSoundSpeed)
                                             : 0.0;
                                         // ρ0 取本群中心天体的剖面常数（与 `TryGetAeroContext` 同一个 body）；
                                         // 拿不到（无大气/无中心天体）⇒ 0 ⇒ `ThrustFactor` 判 `ρ0 ≤ 0` 返回 0（保守不路由）。
@@ -2680,7 +2481,7 @@ namespace PioneerFramework
                                     + $"aCmd={aCmd:F3} 可用a={accel:F3} fTotal={fTotal:F0}N mf={mfTotal:F1}kg/s "
                                     + $"mass={groupMass:F1} 剩余={group.remainingBurnDV:F1} 油门帽={group.burnThrottleCap:F1} "
                                     + $"网络={activeSlices.Count} 方向模={group.burnDirectionSystem.magnitude:F3} "
-                                    + $"电门={(group.BurnIgnitionBlockedByPower ? "断" : "通")} "
+                                    + $"电门={(group.powerThermal.BurnIgnitionBlockedByPower ? "断" : "通")} "
                                     + $"控制门={(group.BurnIgnitionBlockedNoControl ? "断" : "通")}");
                             }
                         }
@@ -2713,7 +2514,7 @@ namespace PioneerFramework
             // 2026-10-27：**燃烧期间不走这条** —— 制导的点火方向（低空是径向）与气流方向（切向）
             // 可差 ~90°，两条指向纪律同时写 angularVelocity ⇒ 主推轴永远对不准点火方向 ⇒ 锥角门关闭
             // ⇒ 有油不烧、原地掉高度（地表演示实测）。有推力时"机头沿推力"优先；滑行/再入才顺气流。
-            if (group.aeroAlignToAirflow && !group.hoverActive && !group.HasActiveBurn)
+            if (group.aeroInMediumThisStep && group.aeroAlignToAirflow && !group.hoverActive && !group.HasActiveBurn)
             {
                 DVector3 alignPos = group.CurrentOrbit.positionSystem.v;
                 DVector3 alignVel = group.CurrentOrbit.velocitySystem.v;
@@ -2734,17 +2535,17 @@ namespace PioneerFramework
 
             // ── 姿态解析（每步一次，2026-10-27）：优先级最高的请求 → 一次 `AlignShipAxis` ──
             // 玩家手动操舵/SAS 打开时不抢（玩家权威最高；那两条仍走 `ApplySteering`）。
-            if (group.attitudePriority > int.MinValue
+            if (group.attitudeRequest.priority > int.MinValue
                 && !(SteeringController.IsOpen && SteeringController.GroupId == group.GroupId))
             {
-                DVector3 currentAxis = group.attitudeAxis switch
+                DVector3 currentAxis = group.attitudeRequest.axis switch
                 {
                     AttitudeAxis.MainThrust => GetMainThrustAxisSystem(group),
                     AttitudeAxis.Forward => DVector3.Rotate(DVector3.forward, group.CurrentOrbit.rotation),
                     _ => DVector3.Rotate(DVector3.up, group.CurrentOrbit.rotation),
                 };
                 if (currentAxis.sqrMagnitude > 1e-12)
-                    AlignShipAxis(group, currentAxis, group.attitudeTargetSystem, dtSeconds);
+                    AlignShipAxis(group, currentAxis, group.attitudeRequest.targetSystem, dtSeconds);
             }
 
             // 引力场采样：非圆轨需要它做积分；圆轨（解析推进）只有在轨道保持需要结算 dV 时才需要。
@@ -2753,10 +2554,10 @@ namespace PioneerFramework
             bool needField = !group.IsCircularOrbit || group.HasOrbitKeeping;
             DVector3 fieldAcc = DVector3.zero, fieldJerk = DVector3.zero;
             DVector3 keepAcc = DVector3.zero, keepJerk = DVector3.zero;
+            DVector3 aeroTorqueAccum = DVector3.zero;
+            double aeroTorqueWeight = 0.0;
 
-            // S-a 收尾：**本步的引力源表在这里解析一次**（共享只读表 或 本组自己的 list）——
-            // 只解析一次的原因：主路径与下面两处 `.Count` 判断、以及子步档都要用同一份来源；
-            // 子步档的 tick 逐子步不同 ⇒ 那时在循环内逐子步重解析（会走"收集"分支，正确）。
+            // S-a 收尾：**本步的引力源表在这里解析一次**（共享只读表 或 本组自己的 list）。
             List<GravitySource>? sources = null;
             if (needField)
             {
@@ -2783,10 +2584,21 @@ namespace PioneerFramework
             //    ⇒ 一出现交战动作就**自动降级到物理档**（D7 的不对称原则：降级只加精度，**可自动**）。
             //    ⚠ 信号是**全局**的（任何地方在打都算）——按用户裁定刻意取的粗口径；
             //      若要"只对附近交火降级"，加局部性判据（射弹到本组的距离）即可，另案。
-            if (group.hoverActive && group.hoverAnalytic && CombatActionActive)
+            // ECC-2：并行区只读判许可并写意图；不得在这里 SwitchHoverTier/写日志。
+            bool analyticHoverActive = group.hoverActive && group.hoverAnalytic;
+            var hoverBody = analyticHoverActive ? celestialMgr.GetBodyById(group.CelestialBodyId) : null;
+            if (analyticHoverActive)
             {
-                PhysicsLogMessage($"[档位] G{group.GroupId} **交战动作出现 ⇒ 自动退出解析档**（降级只加精度、可自动）｜定点不变，改由物理档保持");
-                SwitchHoverTier(group, analytic: false);
+                bool aboveSurface = hoverBody != null
+                    && group.CurrentOrbit.positionSystem.v.magnitude > hoverBody.radius;
+                var hoverInput = new AnalyticHoverInput(hoverBody != null, aboveSurface, group.transferActive,
+                    CombatActionActive, 0f, 0.0, 0.0, 0.0);
+                if (!HoverExpectation.PermissionValid(in hoverInput, out EccReason why))
+                {
+                    result.HoverAnalyticExitIntent = true;
+                    result.HoverAnalyticExitReason = why;
+                    analyticHoverActive = false;
+                }
             }
 
             if (group.transferActive)
@@ -2798,13 +2610,12 @@ namespace PioneerFramework
                 result.NewVelocity = AnalyticTransferCore.VelocityAt(group.transferFromPos, group.transferToPos, u,
                     group.transferDuration);
             }
-            else if (group.hoverActive && group.hoverAnalytic)
+            else if (analyticHoverActive)
             {
-                var hvBody = celestialMgr.GetBodyById(group.CelestialBodyId);
-                if (hvBody != null)
+                if (hoverBody != null)
                 {
                     var (hvPos, hvVel) = Launch.GetSurfaceState.HoverState(celestialMgr, group.CelestialBodyId,
-                        hvBody.radius, group.hoverLatRad, group.hoverLonRad0, group.hoverAltitudeMeters, physicsTick);
+                        hoverBody.radius, group.hoverLatRad, group.hoverLonRad0, group.hoverAltitudeMeters, physicsTick);
                     result.NeedsUpdate = true;
                     result.NewPosition = hvPos;
                     result.NewVelocity = hvVel;
@@ -2835,16 +2646,24 @@ namespace PioneerFramework
                 if (subSteps <= 1)
                 {
                     // [A2-2] 气动（阻尼）：与引力同为"合力"的一部分；域外/真空 ⇒ **精确零**
-                    //   （三道"缺席即零"早退见 ComputeGroupAeroAccel）。jerk 不含气动项（局部带估算，见 AeroDrag.Accel）。
+                    //   （2026-12-25 惰性门：主线程采样 `aeroInMediumThisStep` 为 false ⇒ 整条气动/进气热路径不调）。
                     // ⚠ 零气动时**不加**（`fieldAcc + 零` 会把 −0.0 归一成 +0.0）⇒ 无气动的世界与旧码逐位一致。
-                    DVector3 aeroAcc = ComputeGroupAeroAccel(group, celestialMgr, pos, vel, sampleTick);
+                    DVector3 aeroAcc = DVector3.zero;
+                    if (group.aeroInMediumThisStep)
+                    {
+                        aeroAcc = ComputeGroupAeroAccel(group, celestialMgr, pos, vel, sampleTick, dtSeconds,
+                            out DVector3 aeroTorque);
+                        aeroTorqueAccum += aeroTorque * dtSeconds;
+                        aeroTorqueWeight += dtSeconds;
+                    }
                     DVector3 totalAcc = aeroAcc.sqrMagnitude > 0.0 ? fieldAcc + aeroAcc : fieldAcc;
                     NBodyIntegrator.ThirdOrderTaylorStep(pos, vel, totalAcc, fieldJerk, dtSeconds,
                         out var newPos, out var newVel);
 
-                    // [A3] 进气充填（只算不写）：与气动**同一次上下文**（ρ、v_air 同口径），
-                    //   量记进结果，主线程统一入账（并行区不许改 `propulsion[].mass`）。
-                    result.IntakeFillKg = ComputeGroupIntakeFill(group, celestialMgr, pos, vel, dtSeconds, sampleTick);
+                    // [A3] 进气充填（只算不写）：与气动**同一次上下文**（ρ、v_air 同口径）；
+                    //   2026-12-25 惰性门：不在大气介质内直接 0（不调上下文/不扫内部件）。
+                    result.IntakeFillKg = group.aeroInMediumThisStep
+                        ? ComputeGroupIntakeFill(group, celestialMgr, pos, vel, dtSeconds, sampleTick) : 0.0;
 
                     result.NeedsUpdate = true;
                     result.NewPosition = newPos;
@@ -2861,7 +2680,15 @@ namespace PioneerFramework
                         ComputeGroupFieldAccelJerk(group, celestialMgr, sampleTick + i * subDt, scratch, subSources,
                             out var acc, out var jerk, out _, out _, timeSegment: true, statePosition: pos, stateVelocity: vel);
                         // [A2-2] 子步档：气动按**子步当前** (pos, vel) 重算（ρ 与 v_air 都随步内演化）；零时同上门。
-                        DVector3 subAero = ComputeGroupAeroAccel(group, celestialMgr, pos, vel, sampleTick + i * subDt);
+                        // 2026-12-25 惰性门：主线程未在大气介质内 ⇒ 整步不调气动热路径。
+                        DVector3 subAero = DVector3.zero;
+                        if (group.aeroInMediumThisStep)
+                        {
+                            subAero = ComputeGroupAeroAccel(group, celestialMgr, pos, vel, sampleTick + i * subDt,
+                                subDt, out DVector3 subTorque);
+                            aeroTorqueAccum += subTorque * subDt;
+                            aeroTorqueWeight += subDt;
+                        }
                         DVector3 subAcc = subAero.sqrMagnitude > 0.0 ? acc + subAero : acc;
                         NBodyIntegrator.ThirdOrderTaylorStep(pos, vel, subAcc, jerk, subDt, out pos, out vel);
                     }
@@ -2878,8 +2705,17 @@ namespace PioneerFramework
                 result.HasOrbitKeeping = true;
             }
 
+            // ── P0-1 力矩闭环闸门（每群每步一次；在姿态积分之前）──
+            // 目标由手动/SAS/自动对准/燃烧对准写入；能力内走快路径，超量走饱和积分；无目标则只走外力矩。
+            DVector3 aeroTorqueBody = aeroTorqueWeight > 0.0 ? aeroTorqueAccum / aeroTorqueWeight : DVector3.zero;
+            ApplyAttitudeClosure(group, dtSeconds, aeroTorqueBody);
+            // 2026-12-24：子步移除后，所有 T2 大气组要求时间尺度切 Combat 1/60×（dt=1/30 s）；
+            // headless 验证过 dt=2 下即使 P0-1 保持也会因一步控制/气动耦合失稳。
+            group.aeroPrecisionNeeded = group.aeroPrecisionContextThisStep;
+            group.aeroPrecisionEvaluated = true;
+
             // ── 姿态积分（魔法动量轮 / 演示用无外力矩物理）──
-            // 角速度 → rotation 增量；大步长（物理步 2s）下按角度限幅分子步，避免肉眼可见跳变。
+            // 角速度 → rotation 增量；大步长下按角度限幅分段，避免肉眼可见跳变。
             // 并行区只计算新姿态，主线程在结果应用时统一写 CurrentOrbit.rotation。
             // torqueFreePhysics（仅贾尼别科夫演示组）：用多part惯量张量按 Euler 方程演化 ω，再积分姿态；
             // 不手写旋转，翻转是方程自然结果。默认 false ⇒ 生产路径不变。
@@ -2923,10 +2759,12 @@ namespace PioneerFramework
 
         /// <summary>[补1] "不许静默零阻力"的一次性告警闸（并行区里只读）。</summary>
         private static int aeroShapeWarned;
+        private static int aeroThermoWarned;
+        private static int aeroTableWarned;
 
         /// <summary>
         /// 群级气动外形（[A2-2] 的无 Map 生产者；**有 Map 组走同一盒模型的显式 fallback** —— [补1]：
-        /// map 组 part 的 `boundsSizeShip` = 地图足迹 (宽, 50, 高)，见 `SpaceMapGenerator`）。
+        /// map 组 part 的 `boundsSizeShip` = 地图足迹 × 7 m 体素带、中心 +2.5，见 `MapPartEnvelope`）。
         /// 逐 part 求盒模型三轴 `(Cd·A)` 再**相加**（不建模遮挡）——L1 的 LOD 就是"把外形降成三个数"。
         /// **B8 明示口径：每件独立、无遮挡、无串列屏蔽**；遮挡模型单列后置（会改变存量船阻力，
         /// 必须另走裁定，不随本批偷偷生效）。损毁件不再贡献气动面积。
@@ -2954,12 +2792,14 @@ namespace PioneerFramework
                     var p = parts[i];
                     if (p.isDestroyed) continue;
                     var half = p.boundsSizeShip * 0.5;
-                    minX = System.Math.Min(minX, p.positionShip.x - half.x);
-                    minY = System.Math.Min(minY, p.positionShip.y - half.y);
-                    minZ = System.Math.Min(minZ, p.positionShip.z - half.z);
-                    maxX = System.Math.Max(maxX, p.positionShip.x + half.x);
-                    maxY = System.Math.Max(maxY, p.positionShip.y + half.y);
-                    maxZ = System.Math.Max(maxZ, p.positionShip.z + half.z);
+                    // 2026-12-20：物理包络中心（含 boundsCenterShip；地图件 = 体素带中心 +2.5）。
+                    var center = PartGeometry.EnvelopeCenterLocal(p.positionShip, p.boundsCenterShip, p.rotationShip);
+                    minX = System.Math.Min(minX, center.x - half.x);
+                    minY = System.Math.Min(minY, center.y - half.y);
+                    minZ = System.Math.Min(minZ, center.z - half.z);
+                    maxX = System.Math.Max(maxX, center.x + half.x);
+                    maxY = System.Math.Max(maxY, center.y + half.y);
+                    maxZ = System.Math.Max(maxZ, center.z + half.z);
                 }
             }
 
@@ -2971,57 +2811,195 @@ namespace PioneerFramework
         }
 
         /// <summary>
-        /// **气动上下文**（[A6+] 2026-10-06 从 `ComputeGroupAeroAccel` 抽出的唯一实现）：
-        /// 三道"缺席即零"早退（成本从低到高）之后给出 ρ 与**空气相对速度** v_air。
-        /// ① 全库一份活大气都没有 ⇒ 一次静态 bool 读即返回；
-        /// ② 本群中心天体无活剖面（ρ≡0 / 无大气）⇒ 返回；
-        /// ③ **域外一次标量比较**（r ≥ R + atmoTop）⇒ 返回。
-        /// 两个使用者：**阻力**（`ComputeGroupAeroAccel`）与**顺气流指向**（物理步的姿态纪律）。
+        /// **气动上下文**（[A6+] 2026-10-06 从 `ComputeGroupAeroAccel` 抽出的唯一实现）；
+        /// P0-3：保留旧签名（ρ/vAir）供既有调用者/反射测试；内部走带音速的统一采样。
         /// ⚠ 并行区只读调用；天体剖面已由 `CelestialBodyManager.EnsureInitialized` 预暖（建表是分配）。
         /// </summary>
         private bool TryGetAeroContext(SpaceEntityGroup group, CelestialBodyManager mgr,
             in DVector3 pos, in DVector3 vel, out double rho, out DVector3 vAir, double? physicsTick = null)
+            => TryGetAeroContextWithSound(group, mgr, pos, vel, out rho, out vAir, out _, physicsTick);
+
+        /// <summary>
+        /// P0-3：**一份采样**（ρ/p/T/音速/风 + 空气相对速度）。同群同 `(seconds, 天体, 位置, 速度)`
+        /// 命中 `SpaceEntityGroup` 上的瞬态缓存；子步/状态变化才重采。无介质/出顶缓存"缺席"（合法零）；
+        /// 有介质但缺 p/T/a（v1 密度-only）⇒ 一次红日志 + false（**不用 340 m/s 补**）。
+        /// 缓存不依赖几何版本（采样只依赖天体/时刻/位置/速度）。
+        /// </summary>
+        private bool TryGetAeroContextWithSound(SpaceEntityGroup group, CelestialBodyManager mgr,
+            in DVector3 pos, in DVector3 vel, out double rho, out DVector3 vAir, out double soundSpeed,
+            double? physicsTick = null)
         {
             rho = 0.0;
             vAir = DVector3.zero;
+            soundSpeed = 0.0;
 
             if (!AtmosphereModel.AnyAtmosphereActive) return false;                            // ①
 
-            var body = mgr.GetBodyById(group.CelestialBodyId);
-            if (body == null) return false;
-            var atmo = body.Atmosphere;
-            if (!atmo.IsActive) return false;                                                  // ②
-
-            double seconds = physicsTick ?? (mgr.TryGetCelestialRuntime(out _) ? mgr.MotionSampleSeconds : 0);
-            var localPosition = pos;
-            var localVelocity = vel;
-            if (mgr.TryGetCelestialRuntime(out _))
+            bool hasRuntime = mgr.TryGetCelestialRuntime(out _);
+            double seconds = physicsTick ?? (hasRuntime ? mgr.MotionSampleSeconds : 0);
+            int bodyId = group.CelestialBodyId;
+            bool cacheHit = group.aeroSampleKeyValid && group.aeroSampleSeconds == seconds &&
+                group.aeroSampleBodyId == bodyId &&
+                group.aeroSamplePosition == pos && group.aeroSampleVelocity == vel;
+            if (!cacheHit)
             {
-                var offset = mgr.BodyFrameOffset(group.CelestialBodyId, seconds);
-                localPosition -= offset.Position;
-                localVelocity -= offset.Velocity;
+                AtmosphereSample sample = default;
+                DVector3 airVelocity = DVector3.zero;
+                var body = mgr.GetBodyById(bodyId);
+                if (body != null)
+                {
+                    var atmo = body.Atmosphere;
+                    if (atmo.IsActive)
+                    {
+                        var localPosition = pos;
+                        var localVelocity = vel;
+                        if (hasRuntime)
+                        {
+                            var offset = mgr.BodyFrameOffset(bodyId, seconds);
+                            localPosition -= offset.Position;
+                            localVelocity -= offset.Velocity;
+                        }
+                        double r = localPosition.magnitude;
+                        if (r < body.radius + body.atmosphereThickness)            // ③
+                        {
+                            sample = atmo.Sample(r - body.radius);
+                            if (sample.hasMedium)
+                                airVelocity = localVelocity
+                                    - Launch.GetSurfaceState.CoRotationVelocity(mgr, bodyId, localPosition, seconds)
+                                    - sample.wind;
+                        }
+                    }
+                }
+                group.aeroSampleSeconds = seconds;
+                group.aeroSampleBodyId = bodyId;
+                group.aeroSamplePosition = pos;
+                group.aeroSampleVelocity = vel;
+                group.aeroSample = sample;
+                group.aeroSampleAirVelocity = airVelocity;
+                group.aeroSampleKeyValid = true;
             }
-            double r = localPosition.magnitude;
-            if (!(r < body.radius + body.atmosphereThickness)) return false;                   // ③
 
-            rho = atmo.Density(r - body.radius);
-            if (!(rho > 0.0)) return false;
+            if (!group.aeroSample.hasMedium) return false;                                     // ②/③
+            if (!group.aeroSample.hasThermodynamics)
+            {
+                // 有大气但缺 p/T/音速（v1 密度-only）：不开默认值/340；一次红，消费方失败。
+                if (System.Threading.Interlocked.CompareExchange(ref aeroThermoWarned, 1, 0) == 0)
+                    PhysicsLogError("[大气·气动] 有大气但缺 p/T/音速（v1 密度-only 剖面）⇒ 本群不产生气动/不进包线/Mach。"
+                        + " 请把该天体大气迁到 pressure mode（v2）。");
+                return false;
+            }
 
-            vAir = localVelocity - Launch.GetSurfaceState.CoRotationVelocity(mgr, group.CelestialBodyId, localPosition, seconds);
+            rho = group.aeroSample.density;
+            vAir = group.aeroSampleAirVelocity;
+            soundSpeed = group.aeroSample.soundSpeed;
             return true;
         }
 
         /// <summary>
-        /// 气动加速度（系统系；[A2-2]，计划稿 §2.2）。消费 `AeroDrag.Accel`（唯一算式）；
-        /// 三道"缺席即零"早退在 `TryGetAeroContext` 里（这里只再判外形）。
-        /// ⚠ 解析圆轨（`IsCircularOrbit`）走不到这里（圆轨是解析推进、不积分）——"解析轨与气动互斥"
-        ///   那条规则由 **[A6]** 的档位守卫负责（此处不预埋）。
+        /// 气动加速度（系统系；[A2-2]）+ 气动力矩（P0-1）。未置 `useAeroTable`：旧 T1 全船盒阻力（显式，
+        /// 无气动力矩）；置位：B1 单 part GroupAeroTable（T2 解耦 + 隐式阻力 + 盒心气动力矩）。
+        /// T2 表失效/版本过期/数据缺失 ⇒ 红 + 零（**不回退 T1**）；T1 是对象类闭包，不是失败回退。
+        /// ⚠ 解析圆轨走不到这里（圆轨是解析推进、不积分）。
         /// </summary>
         private DVector3 ComputeGroupAeroAccel(SpaceEntityGroup group, CelestialBodyManager mgr,
-            in DVector3 pos, in DVector3 vel, double physicsTick)
+            in DVector3 pos, in DVector3 vel, double physicsTick, double dtSeconds, out DVector3 torqueBody)
+            => ComputeGroupAeroAccelAt(group, mgr, pos, vel, group.CurrentOrbit.rotation, physicsTick, dtSeconds, out torqueBody);
+
+        /// <summary>B6b-2：带显式姿态的 T2 气动评估（子步循环传当前子步 rotation；旧路径传 group.CurrentOrbit.rotation）。</summary>
+        private DVector3 ComputeGroupAeroAccelAt(SpaceEntityGroup group, CelestialBodyManager mgr,
+            in DVector3 pos, in DVector3 vel, DQuaternion rotation, double physicsTick, double dtSeconds,
+            out DVector3 torqueBody, bool refreshControlColumns = true)
         {
-            if (!TryGetAeroContext(group, mgr, pos, vel, out double rho, out DVector3 vAir, physicsTick))
+            torqueBody = DVector3.zero;
+            if (!TryGetAeroContextWithSound(group, mgr, pos, vel, out double rho, out DVector3 vAir,
+                    out double soundSpeed, physicsTick))
+            {
+                // E_model：有介质但缺热力学（v1 密度-only）是模型无效，不是合法真空零。
+                if (group.useAeroTable && group.aeroSampleKeyValid && group.aeroSample.hasMedium
+                    && !group.aeroSample.hasThermodynamics)
+                    MarkAeroModelFailure(group, AeroModelFailure.AtmosphereNoThermo, 0.0, 0.0, 0.0, 0.0);
                 return DVector3.zero;
+            }
+
+            double mass = GetGroupMass(group, GetGroupPropulsionSource(group));
+            var inertia = group.InertiaResult;
+            DVector3 com = new(inertia.comX, inertia.comY, inertia.comZ);
+            return ComputeGroupAeroAccelWithContext(group, vAir, rotation, rho, soundSpeed, mass, com,
+                dtSeconds, out torqueBody, refreshControlColumns);
+        }
+
+        /// <summary>B6b-4：气动评估核心（上下文/质量/质心由调用方准备；子步循环整步只取一次质量/惯量/质心）。</summary>
+        private DVector3 ComputeGroupAeroAccelWithContext(SpaceEntityGroup group, in DVector3 vAir,
+            DQuaternion rotation, double rho, double soundSpeed, double mass, in DVector3 com,
+            double dtSeconds, out DVector3 torqueBody, bool refreshControlColumns)
+        {
+            torqueBody = DVector3.zero;
+            if (group.useAeroTable)
+            {
+                var table = group.aeroTable;
+                if (table == null || group.aeroTableGeometryVersion != group.GeometryVersion)
+                {
+                    // E_model：失败显式化（主线程按 ECC Exit/Reject 处理并记原因），不退回 T1。
+                    MarkAeroModelFailure(group,
+                        table == null ? AeroModelFailure.TableMissing : AeroModelFailure.TableStale,
+                        mass, soundSpeed, vAir.magnitude, rho);
+                    return DVector3.zero;
+                }
+                if (!table.TryEvaluate(vAir, rotation, rho, soundSpeed, mass, dtSeconds, com,
+                        group.flightControlActual, out DVector3 t2Accel, out torqueBody))
+                {
+                    double airSpeed = vAir.magnitude;
+                    double mach = soundSpeed > 0.0 ? airSpeed / soundSpeed : double.NaN;
+                    AeroModelFailure failure;
+                    if (!(mass > 0.0)) failure = AeroModelFailure.MassInvalid;
+                    else if (!(soundSpeed > 0.0)) failure = AeroModelFailure.SoundInvalid;
+                    else if (!(mach >= GroupAeroTable.MachGrid[0]
+                               && mach <= GroupAeroTable.MachGrid[GroupAeroTable.MachCount - 1]))
+                        failure = AeroModelFailure.MachOutOfRange;
+                    else failure = AeroModelFailure.Unknown;
+                    MarkAeroModelFailure(group, failure, mass, soundSpeed, airSpeed, rho);
+                    torqueBody = DVector3.zero;
+                    return DVector3.zero;
+                }
+                // 模型评估成功 ⇒ 清"已报告无效"状态（下次失效重新报告；主线程只在失败时读它）。
+                group.aeroModelInvalidReported = false;
+                if (refreshControlColumns)
+                {
+                    group.controlTorqueColumnsValid = false;
+                    if (group.controlTargetValid && table.hasControlSurfaces &&
+                        table.TryControlTorqueColumns(vAir, rotation, rho, soundSpeed, mass, com,
+                            out DVector3 colPitch, out DVector3 colRoll, out DVector3 colYaw))
+                    {
+                        group.controlTorqueColumnPitch = colPitch;
+                        group.controlTorqueColumnRoll = colRoll;
+                        group.controlTorqueColumnYaw = colYaw;
+                        group.controlTorqueColumnsValid = true;
+                        DVector3 cap = new(
+                            Math.Abs(colPitch.x) + Math.Abs(colRoll.x) + Math.Abs(colYaw.x),
+                            Math.Abs(colPitch.y) + Math.Abs(colRoll.y) + Math.Abs(colYaw.y),
+                            Math.Abs(colPitch.z) + Math.Abs(colRoll.z) + Math.Abs(colYaw.z));
+                        group.actualActuatorImpulseCapacityBody += cap * dtSeconds;
+                    }
+                }
+                else if (group.controlTargetValid && table.hasControlSurfaces &&
+                         group.controlTorqueColumnsValid)
+                {
+                    // B6b-3 性能：复用子步 0/上次饱和时缓存的效能列，只按本子步 dt 计容量（不重算 3 次 T2）。
+                    DVector3 colPitch = group.controlTorqueColumnPitch;
+                    DVector3 colRoll = group.controlTorqueColumnRoll;
+                    DVector3 colYaw = group.controlTorqueColumnYaw;
+                    DVector3 cap = new(
+                        Math.Abs(colPitch.x) + Math.Abs(colRoll.x) + Math.Abs(colYaw.x),
+                        Math.Abs(colPitch.y) + Math.Abs(colRoll.y) + Math.Abs(colYaw.y),
+                        Math.Abs(colPitch.z) + Math.Abs(colRoll.z) + Math.Abs(colYaw.z));
+                    group.actualActuatorImpulseCapacityBody += cap * dtSeconds;
+                }
+                else if (!group.controlTargetValid)
+                {
+                    group.controlTorqueColumnsValid = false;
+                }
+                return t2Accel;
+            }
 
             var shape = GetGroupAeroShape(group);
             if (shape.IsDegenerate)
@@ -3034,12 +3012,734 @@ namespace PioneerFramework
                 return DVector3.zero;
             }
 
-            DQuaternion rot = group.CurrentOrbit.rotation;
-            DVector3 axisFwd = DVector3.Rotate(DVector3.forward, rot);
-            DVector3 axisLeft = DVector3.Rotate(DVector3.left, rot);
-            DVector3 axisUp = DVector3.Rotate(DVector3.up, rot);
-            double mass = GetGroupMass(group, GetGroupPropulsionSource(group));
+            DVector3 axisFwd = DVector3.Rotate(DVector3.forward, rotation);
+            DVector3 axisLeft = DVector3.Rotate(DVector3.left, rotation);
+            DVector3 axisUp = DVector3.Rotate(DVector3.up, rotation);
             return AeroDrag.Accel(rho, vAir, shape, axisFwd, axisLeft, axisUp, mass);
+        }
+
+        /// <summary>2026-12-24 E_model：并行物理区按组记录本步首次 T2 模型失败（失败快照供主线程 ECC/日志）。</summary>
+        private void MarkAeroModelFailure(SpaceEntityGroup group, AeroModelFailure failure,
+            double massKg, double soundSpeed, double airSpeed, double rho)
+        {
+            if (group.aeroModelFailure != AeroModelFailure.None) return;
+            group.aeroModelFailure = failure;
+            group.aeroModelFailMassKg = massKg;
+            group.aeroModelFailSoundSpeed = soundSpeed;
+            group.aeroModelFailAirSpeed = airSpeed;
+            group.aeroModelFailRho = rho;
+            System.Threading.Interlocked.Increment(ref aeroModelFailureCountThisStep);
+        }
+
+        /// <summary>2026-12-24 E_model + 手动/SAS 目标级 Exit（主线程、物理步之后）：
+        /// · 有模型失败的组 ⇒ `Ecc.Resolve&lt;AeroModelKernel&gt;`（本步持有手动/SAS 目标 ⇒ Exit，否则 Reject）；
+        ///   非 Full 用 `ReleaseAeroControlGoal` 清目标/命令；进入无效状态每群每转换一条错误日志；
+        /// · 姿态 ECC 样本（P0-1 demand/delivered/residual）按 `PerfProbe.Enabled` 入账；
+        /// · 无失败且未开探针 ⇒ 直接早退（零逐群扫描开销）。</summary>
+        private void ProcessAeroExpectations(double dtSeconds, double physicsTick,
+            List<SpaceEntityGroup> movableGroups)
+        {
+            if (aeroModelFailureCountThisStep == 0 && !PerfProbe.Enabled) return;
+            for (int i = 0; i < movableGroups.Count; i++)
+            {
+                var group = movableGroups[i];
+                if (group == null) continue;
+                if (PerfProbe.Enabled && group.attitudeEccEvaluated)
+                {
+                    eccLedger.RecordExpectation(new ExpectationSample(physicsTick,
+                        group.attitudeEccOutcome, group.attitudeEccReason,
+                        group.attitudeEccDemand, group.attitudeEccDelivered, group.attitudeEccResidual));
+                }
+                if (group.aeroModelFailure == AeroModelFailure.None) continue;
+
+                bool hold = group.aeroGoalHeldThisStep
+                    || group.flightControlCommand.sqrMagnitude > 0.0
+                    || group.flightControlCommandFromAllocation;
+                var ctx = new EccContext(physicsTick, dtSeconds, hold);
+                double soundSpeed = group.aeroModelFailSoundSpeed;
+                double airSpeed = group.aeroModelFailAirSpeed;
+                double mach = soundSpeed > 0.0 ? airSpeed / soundSpeed : double.NaN;
+                var failure = group.aeroModelFailure;
+                bool hasTable = failure != AeroModelFailure.TableMissing && group.aeroTable != null;
+                bool versionMatch = failure != AeroModelFailure.TableStale
+                    && group.aeroTableGeometryVersion == group.GeometryVersion;
+                bool hasThermo = failure != AeroModelFailure.AtmosphereNoThermo;
+                if (failure == AeroModelFailure.Unknown) mach = double.NaN;
+                var input = new AeroModelInput(hasTable, versionMatch, hasThermo,
+                    group.aeroModelFailMassKg, soundSpeed, mach,
+                    GroupAeroTable.MachGrid[0], GroupAeroTable.MachGrid[GroupAeroTable.MachCount - 1]);
+                EccCoverage<double, double> coverage =
+                    Ecc.Resolve<AeroModelKernel, AeroModelInput, double, double, double>(in input, in ctx);
+                if (PerfProbe.Enabled)
+                    eccLedger.RecordExpectation(new ExpectationSample(physicsTick,
+                        coverage.Outcome, coverage.Reason, 1.0, 0.0, 1.0));
+                if (coverage.Outcome != EccOutcome.Full)
+                    ReleaseAeroControlGoal(group);
+                if (!group.aeroModelInvalidReported)
+                {
+                    group.aeroModelInvalidReported = true;
+                    PhysicsLogError($"[气动·T2·ECC] G{group.GroupId} 模型无效（{failure}：mass={group.aeroModelFailMassKg:F3} "
+                        + $"sound={soundSpeed:F3} |vAir|={airSpeed:F3} Mach={mach:F4} rho={group.aeroModelFailRho:F5}）"
+                        + $"⇒ {coverage.Outcome}/{coverage.Reason}：清除手动/SAS 控制目标（不退回 T1、不静默零气动）。");
+                }
+            }
+        }
+
+        /// <summary>B3b 诊断：用与物理步同口径评估一次 T2（只读；不改状态；验收用）。</summary>
+        internal string DebugProbeGroupAero(int groupId)
+        {
+            var group = GetGroupById(groupId);
+            if (group == null) return "ok=False reason=GroupMissing";
+            var mgr = Current.Game?.GetComponent<CelestialBodyManager>();
+            if (mgr == null) return "ok=False reason=NoCelestialManager";
+            if (!TryGetAeroContextWithSound(group, mgr, group.CurrentOrbit.positionSystem.v,
+                    group.CurrentOrbit.velocitySystem.v, out double rho, out DVector3 vAir, out double soundSpeed,
+                    physicsTick: null))
+                return "ok=False reason=NoAeroContext";
+            var table = group.aeroTable;
+            if (!group.useAeroTable || table == null) return "ok=False reason=NoTable";
+            double mass = GetGroupMass(group, GetGroupPropulsionSource(group));
+            double speed = vAir.magnitude;
+            double mach = soundSpeed > 0.0 ? speed / soundSpeed : double.NaN;
+            var inertia = group.InertiaResult;
+            DVector3 com = new(inertia.comX, inertia.comY, inertia.comZ);
+            bool evaluated = table.TryEvaluate(vAir, group.CurrentOrbit.rotation, rho, soundSpeed, mass, 0.0,
+                com, group.flightControlActual, out _, out _);
+            DVector3 body = DVector3.Rotate(vAir, DQuaternion.Inverse(group.CurrentOrbit.rotation));
+            double alphaDeg = speed > 0.0
+                ? Math.Atan2(body.y, Math.Sqrt(body.x * body.x + body.z * body.z)) * 180.0 / Math.PI : 0.0;
+            double betaDeg = speed > 0.0 ? Math.Atan2(body.x, body.z) * 180.0 / Math.PI : 0.0;
+            return $"ok={evaluated} mass={mass:F3} sound={soundSpeed:F3} |vAir|={speed:F3} Mach={mach:F4} "
+                + $"rho={rho:F5} alpha={alphaDeg:F2} beta={betaDeg:F2} "
+                + $"omega=({group.angularVelocity.x:F3},{group.angularVelocity.y:F3},{group.angularVelocity.z:F3}) "
+                + $"command=({group.flightControlCommand.x:F3},{group.flightControlCommand.y:F3},"
+                + $"{group.flightControlCommand.z:F3}) targetValid={group.controlTargetValid} "
+                + $"useFC={group.useFlightControl} control=({group.flightControlActual.x:F3},"
+                + $"{group.flightControlActual.y:F3},{group.flightControlActual.z:F3})";
+        }
+
+        /// <summary>2026-12-25（惰性气动）：主线程每步先采样一次大气上下文（写入 `aeroSample` 缓存），
+        /// 写 `aeroInMediumThisStep` / `aeroContextValidThisStep`：
+        /// · `aeroInMediumThisStep` = 在大气介质内（含缺热力学；T1/T2 共用并行门；false ⇒ 主线程不建/不维护 T2 表、
+        ///   并行区不调气动/进气/气流对准热路径）；
+        /// · `aeroContextValidThisStep` = 有介质且热力学有效（T2 精度限制/时间尺度用）。
+        /// 排除与 `ComputeGroupPhysics` 不进气动分支的组一致（不可动/落地/搬运/圆轨/解析悬浮）。</summary>
+        private void PrepareAeroContextPlan(CelestialBodyManager celestialMgr, double sampleTick)
+        {
+            foreach (var group in groups.Values)
+            {
+                if (group == null) continue;
+                group.aeroInMediumThisStep = false;
+                group.aeroContextValidThisStep = false;
+                if (!group.IsMovable) continue;
+                if (group.landed || group.transferActive || group.IsCircularOrbit) continue;
+                if (group.hoverActive && group.hoverAnalytic) continue;
+                DVector3 pos = group.CurrentOrbit.positionSystem.v;
+                DVector3 vel = group.CurrentOrbit.velocitySystem.v;
+                bool valid = TryGetAeroContextWithSound(group, celestialMgr, pos, vel,
+                    out _, out _, out _, sampleTick);
+                group.aeroContextValidThisStep = valid;
+                group.aeroInMediumThisStep = valid || (group.aeroSampleKeyValid &&
+                    group.aeroSampleSeconds == sampleTick && group.aeroSampleBodyId == group.CelestialBodyId &&
+                    group.aeroSample.hasMedium);
+            }
+        }
+
+        /// <summary>
+        /// B1：单 part、无 Map 的 T2 表烘焙（主线程；`GeometryVersion` 变才重烘）。
+        /// 单 part 被摧毁 ⇒ 合法空表（零气动）；多实体/多 part/Map/几何非法 ⇒ null（失败，不退回 T1）。
+        /// 2026-12-25：仅当本步 `aeroInMediumThisStep`（在大气介质内）才维护/建表；真空不烘不维护。
+        /// </summary>
+        private void PrepareGroupAeroTables()
+        {
+            foreach (var group in groups.Values)
+            {
+                if (group == null) continue;
+
+                // 2026-12-24 Phase1 A 方案：无 Map 单 part / 多 part 的 aeroDef 自动选择
+                // （每群每步 O(1) 版本比较；只在几何版本变化时扫 part/解析一次）。
+                if (!group.useAeroTable && group.aeroDefCheckVersion != group.GeometryVersion)
+                {
+                    group.aeroDefCheckVersion = group.GeometryVersion;
+                    SelectAeroTableMode(group);
+                }
+                if (!group.useAeroTable) continue;
+                if (!group.aeroInMediumThisStep) continue;   // 2026-12-25 惰性：不在大气内不建/不维护表
+
+                // 2026-12-24 Phase2.5：统一维护管线——单一来源解析 + 单一缓存键 + 单一构建入口
+                // （单 part 旋转盒 / 多 part 或 Map 包络盒 / 单独 Mappart 体素面都在此收口）。
+                AeroTableSource source = ResolveAeroTableSource(group);
+                if (IsAeroTableCurrent(group, in source))
+                {
+                    group.useFlightControl = group.aeroTable!.hasControlSurfaces;
+                    continue;
+                }
+
+                string? failure;
+                GroupAeroTable? table = BuildGroupAeroTable(group, in source, out failure);
+                group.aeroTable = table;
+                group.aeroTableGeometryVersion = group.GeometryVersion;
+                group.aeroTableSourceKind = source.Kind;
+                group.aeroTableSourceId = source.SourceId;
+                group.aeroTableSourceVersion = source.SourceVersion;
+                group.useFlightControl = table != null && table.hasControlSurfaces;
+                if (table == null &&
+                    System.Threading.Interlocked.CompareExchange(ref aeroTableWarned, 1, 0) == 0)
+                    PhysicsLogError("[气动·T2] 群 G" + group.GroupId + " 表构建失败：" +
+                        (failure ?? "无 Map 合法几何/数据缺失") + "（不退回 T1）。");
+            }
+        }
+
+        /// <summary>2026-12-24/25：主线程预判本步哪些组是 T2 大气气动组（决定是否需要气动精度限制）。
+        /// 放在 `PrepareAeroContextPlan` → `PrepareGroupAeroTables` 之后、`StepFlightControl` 之前；
+        /// 上下文已由 `PrepareAeroContextPlan` 采样（`aeroContextValidThisStep`），此处不再重采。</summary>
+        private void PrepareAeroPrecisionPlan()
+        {
+            aeroModelFailureCountThisStep = 0;
+            foreach (var group in groups.Values)
+            {
+                if (group == null) continue;
+                group.aeroModelFailure = AeroModelFailure.None;
+                group.aeroGoalHeldThisStep = false;
+                group.attitudeEccEvaluated = false;
+                bool ctx = ShouldUseAeroPrecision(group);
+                group.aeroPrecisionContextThisStep = ctx;
+                if (!ctx)
+                {
+                    group.aeroPrecisionNeeded = false;
+                    group.aeroPrecisionEvaluated = true;
+                }
+            }
+        }
+
+        private static bool ShouldUseAeroPrecision(SpaceEntityGroup group)
+        {
+            if (!group.useAeroTable || group.aeroTable == null) return false;
+            if (group.aeroTableGeometryVersion != group.GeometryVersion) return false;
+            if (group.torqueFreePhysics) return false;
+            // landed/transfer/圆轨/解析悬浮已在 PrepareAeroContextPlan 排除（valid=false）。
+            return group.aeroContextValidThisStep;
+        }
+
+        /// <summary>B2b1：单个组的操纵面实际偏转按表内归一化速率向命令移动，夹紧 [-1,1]；
+        /// 组件顺序 (pitch, roll, yaw)；无操纵面的通道 rate=0 ⇒ 实际 0。全部组由主线程每物理步推进。</summary>
+        private static void StepFlightControlGroup(SpaceEntityGroup group, double dtSeconds)
+        {
+            if (!(dtSeconds > 0.0) || !group.useFlightControl) return;
+            var table = group.aeroTable;
+            if (table == null) return;
+            DVector3 cmd = group.flightControlCommand;
+            DVector3 act = group.flightControlActual;
+            act.x = MoveFlightControl(act.x, cmd.x, table.controlPitchRate, dtSeconds);
+            act.y = MoveFlightControl(act.y, cmd.y, table.controlRollRate, dtSeconds);
+            act.z = MoveFlightControl(act.z, cmd.z, table.controlYawRate, dtSeconds);
+            group.flightControlActual = act;
+        }
+
+        /// <summary>B2b1：飞行控制通道实际偏转（主线程每物理步入口；移除子步后对所有组统一推进）。</summary>
+        private void StepFlightControl(double dtSeconds)
+        {
+            if (!(dtSeconds > 0.0)) return;
+            foreach (var group in groups.Values)
+            {
+                if (group == null || !group.useFlightControl) continue;
+                StepFlightControlGroup(group, dtSeconds);
+            }
+        }
+
+        private static double MoveFlightControl(double actual, double command, double rate, double dtSeconds)
+        {
+            if (!(rate > 0.0) || !(dtSeconds > 0.0)) return 0.0;
+            double step = rate * dtSeconds;
+            double delta = command - actual;
+            if (delta > step) delta = step;
+            else if (delta < -step) delta = -step;
+            double next = actual + delta;
+            if (next > 1.0) next = 1.0;
+            else if (next < -1.0) next = -1.0;
+            return next;
+        }
+
+        /// <summary>B2a：主线程解析 aeroDef（直接引用 / ShipPartDef.aeroRef）；无 ShipPartDef ⇒ 无 aeroDef（T1）。
+        /// aeroRef 存在但解析不到 ⇒ `aeroDefInvalid`（失败，不当作无翼面）。</summary>
+        private static AeroPartDef? ResolvePartAeroDef(SpacePart part)
+        {
+            if (part.aeroDef != null) return part.aeroDef;
+            if (part.aeroDefResolved) return null;
+            part.aeroDefResolved = true;
+            if (string.IsNullOrEmpty(part.defName)) return null;
+            ShipPartDef? def = DefDatabase<ShipPartDef>.GetNamedSilentFail(part.defName);
+            if (def?.aeroRef == null) return null;
+            AeroPartDef? aeroDef = def.aeroRef.Resolve();
+            if (aeroDef == null)
+            {
+                part.aeroDefInvalid = true;
+                return null;
+            }
+            part.aeroDef = aeroDef;
+            return aeroDef;
+        }
+
+        /// <summary>2026-12-25 Phase 3（D8 A★）：T1 只留 `IsDebris` 碎片；其余非碎片且有部件的组
+        /// 全部自动 T2（单 part/多 part/Map；无 `aeroDef` = D1 包络盒）。无部件保持原 T1 行为。</summary>
+        private void SelectAeroTableMode(SpaceEntityGroup group)
+        {
+            if (group.IsDebris) return;
+            int totalParts = 0;
+            foreach (int eid in group.GetEntityIds())
+            {
+                var e = GetEntityById(eid);
+                if (e?.Parts == null) continue;
+                totalParts += e.Parts.Count;
+            }
+            if (totalParts > 0) group.useAeroTable = true;
+        }
+
+        private readonly struct AeroPartEntry
+        {
+            public readonly int EntityId;
+            public readonly SpaceEntity Entity;
+            public readonly SpacePart Part;
+            public AeroPartEntry(int entityId, SpaceEntity entity, SpacePart part)
+            {
+                EntityId = entityId; Entity = entity; Part = part;
+            }
+        }
+
+        /// <summary>2026-12-24 Phase2/2.5：气动表几何来源描述符（统一维护键 + 单次解析结果）。</summary>
+        private readonly struct AeroTableSource
+        {
+            public readonly AeroTableSourceKind Kind;
+            public readonly SpaceEntity? Entity;
+            public readonly SpacePart? Part;
+            public readonly MappartVoxel? Voxel;
+            public readonly int SourceId;
+            public readonly int SourceVersion;
+
+            private AeroTableSource(AeroTableSourceKind kind, SpaceEntity? entity, SpacePart? part,
+                MappartVoxel? voxel, int sourceId, int sourceVersion)
+            {
+                Kind = kind; Entity = entity; Part = part; Voxel = voxel;
+                SourceId = sourceId; SourceVersion = sourceVersion;
+            }
+
+            public static AeroTableSource SinglePartBox(SpacePart part)
+                => new(AeroTableSourceKind.SinglePartBox, null, part, null, -1, -1);
+            public static AeroTableSource EnvelopeBox()
+                => new(AeroTableSourceKind.EnvelopeBox, null, null, null, -1, -1);
+            public static AeroTableSource VoxelFaces(SpaceEntity entity, SpacePart part, MappartVoxel voxel,
+                int mapId)
+                => new(AeroTableSourceKind.VoxelFaces, entity, part, voxel, mapId, voxel.Version);
+        }
+
+        /// <summary>2026-12-24 Phase2.5：每群每步唯一的来源解析（统一前散在 IsMapAeroTableCurrent / BuildMapAeroTable /
+        /// PrepareGroupAeroTables 多处）。
+        /// Map 组：单独 Mappart 无旋转+未摧毁+有块 ⇒ 体素面；否则 ⇒ 显式包络盒（D1/D5 A）。
+        /// 非 Map 组：单 part ⇒ 旋转盒；其余 ⇒ 多 part 包络盒。
+        /// 2026-12-25 性能打磨：单趟遍历同时完成 Map 链接判定与单 part 判定（不再调 GetLinkedMapComp 二次遍历；
+        /// Map 判定语义与 `SpaceEntityGroup.GetLinkedMapComp` 保持一致）。</summary>
+        private AeroTableSource ResolveAeroTableSource(SpaceEntityGroup group)
+        {
+            int entityCount = 0;
+            SpaceEntity? firstEntity = null;
+            foreach (int eid in group.GetEntityIds())
+            {
+                var e = GetEntityById(eid);
+                entityCount++;
+                if (e == null) continue;
+                if (firstEntity == null) firstEntity = e;
+                if (e.MapId < 0) continue;
+
+                var mc = GetMapComponent<SpaceMapComp>(e.MapId);
+                if (mc == null)
+                {
+                    Map map = SpaceMapGenerator.FindPocketMap(e.MapId);
+                    if (map != null) mc = map.GetComponent<SpaceMapComp>();
+                }
+                if (mc != null)
+                {
+                    if (TryGetMapVoxelContext(group, out var entity, out var part, out var voxel))
+                        return AeroTableSource.VoxelFaces(entity, part, voxel, part.linkedMapId);
+                    return AeroTableSource.EnvelopeBox();
+                }
+            }
+            if (entityCount == 1 && firstEntity != null && firstEntity.Parts != null &&
+                firstEntity.Parts.Count == 1 && firstEntity.Parts[0] != null)
+                return AeroTableSource.SinglePartBox(firstEntity.Parts[0]);
+            return AeroTableSource.EnvelopeBox();
+        }
+
+        /// <summary>2026-12-24 Phase2.5：统一缓存键——GeometryVersion + 来源种类/Id/版本全部匹配才复用。
+        /// （Map 体素内容变化只动 `MappartVoxel.Version`，不 bump GeometryVersion；此处仍然能判过期。）</summary>
+        private static bool IsAeroTableCurrent(SpaceEntityGroup group, in AeroTableSource source)
+        {
+            if (group.aeroTable == null || group.aeroTableGeometryVersion != group.GeometryVersion) return false;
+            if (group.aeroTableSourceKind != source.Kind) return false;
+            if (group.aeroTableSourceId != source.SourceId) return false;
+            return group.aeroTableSourceVersion == source.SourceVersion;
+        }
+
+        /// <summary>2026-12-24 Phase2.5：统一构建入口（按来源种类分派到既有几何原语；公式/参数不变）。</summary>
+        private GroupAeroTable? BuildGroupAeroTable(SpaceEntityGroup group, in AeroTableSource source,
+            out string? failure)
+        {
+            switch (source.Kind)
+            {
+                case AeroTableSourceKind.SinglePartBox:
+                    return BuildSinglePartAeroTable(group, source.Part!, out failure);
+                case AeroTableSourceKind.EnvelopeBox:
+                    return BuildEnvelopeAeroTable(group, in source, out failure);
+                case AeroTableSourceKind.VoxelFaces:
+                    return BuildVoxelFaceAeroTable(group, in source, out failure);
+                default:
+                    failure = "未知气动表来源";
+                    return null;
+            }
+        }
+
+        /// <summary>单独 Mappart 体素激活域：1 实体×1 part、linkedMapId≥0、未摧毁、件无旋转、有体素块。
+        /// 注：与 `VoxelShipSource.TryBuildMapHull` 同域（但这里不要求未摧毁由调用方判断；此处直接排除已摧毁）。</summary>
+        private bool TryGetMapVoxelContext(SpaceEntityGroup group, out SpaceEntity entity, out SpacePart part,
+            out MappartVoxel voxel)
+        {
+            entity = null!; part = null!; voxel = null!;
+            if (!VoxelShipSource.TryGetMapHullPart(group, this, out entity, out part)) return false;
+            if (part.isDestroyed) return false;
+            if (!PartGeometry.IsIdentityOrZero(part.rotationShip)) return false;
+            return MappartVoxelRegistry.TryGetForPart(part, out voxel) && voxel != null && voxel.Grid != null;
+        }
+
+        /// <summary>2026-12-24 Phase2.5：体素桶单一挂接点（首次全量 Rebuild；`CellChanged +=` 链式订阅，
+        /// 不覆盖既有观察者；桶所有权留在 MappartVoxel）。</summary>
+        private static AeroVoxelBuckets EnsureVoxelAeroBuckets(MappartVoxel voxel)
+        {
+            AeroVoxelBuckets? existing = voxel.AeroBuckets;
+            if (existing != null) return existing;
+            var buckets = new AeroVoxelBuckets();
+            buckets.Rebuild(voxel.Grid);
+            voxel.AeroBuckets = buckets;
+            voxel.Grid.CellChanged += (g, x, y, z, oldSolid, oldTag, newSolid, newTag) =>
+                buckets.ApplyCellChange(g, x, y, z, oldSolid, oldTag, newSolid, newTag);
+            return buckets;
+        }
+
+        /// <summary>2026-12-24 Phase2/2.5：单独 Mappart 体素暴露面 24 桶 + 可选 aeroDef 翼面 → T2 表。</summary>
+        private GroupAeroTable? BuildVoxelFaceAeroTable(SpaceEntityGroup group, in AeroTableSource source,
+            out string? failure)
+        {
+            failure = null;
+            var entity = source.Entity!;
+            var part = source.Part!;
+            var voxel = source.Voxel!;
+            AeroVoxelBuckets buckets = EnsureVoxelAeroBuckets(voxel);
+            var wings = new List<AeroWingElement>();
+            AeroPartDef? aeroDef = ResolvePartAeroDef(part);
+            if (aeroDef == null && part.aeroDefInvalid)
+            {
+                failure = "aeroRef 解析失败";
+                return null;
+            }
+            var airfoilCache = new Dictionary<AirfoilDef, AeroAirfoilTable>();
+            if (aeroDef != null && !TryAppendAeroSurfaces(part, aeroDef, entity.Position, wings,
+                    airfoilCache, out failure))
+                return null;
+            DVector3 origin = entity.Position + part.positionShip + voxel.LocalOffset;
+            if (!GroupAeroTable.TryBuildFromFaces(wings, buckets.Area, buckets.Hx, buckets.Hy, buckets.Hz,
+                    1.0, origin, group.GeometryVersion, out var faceTable) || faceTable == null)
+            {
+                failure = "表烘焙失败（面桶/翼面）";
+                return null;
+            }
+            group.aeroMapEnvelopeLogged = false;
+            return faceTable;
+        }
+
+        /// <summary>2026-12-24 Phase1 A（多 part 无 Map）/ Phase2（Map 显式包络盒）共用：
+        /// D1：整船包络盒（所有未摧毁 part 的旋转后 OBB 并集 AABB，含 entity.Position + boundsCenterShip，
+        /// Cd=0.35）；D2：全部未摧毁 part 的 aeroDef 翼面/操纵面（位置含 entity.Position，排序 (entityId,partId)）；
+        /// D3：不建模遮挡；几何非法/aeroDefInvalid ⇒ null（失败，不退回 T1）。</summary>
+        private GroupAeroTable? BuildEnvelopeAeroTable(SpaceEntityGroup group, in AeroTableSource source,
+            out string? failure)
+        {
+            failure = null;
+            if (source.Kind != AeroTableSourceKind.EnvelopeBox)
+            {
+                failure = "来源不是包络盒";
+                return null;
+            }
+            bool mapGroup = group.GetLinkedMapComp() != null;
+            if (mapGroup && !group.aeroMapEnvelopeLogged)
+            {
+                group.aeroMapEnvelopeLogged = true;
+                PhysicsLogWarning($"[气动·T2] G{group.GroupId} Map/Mappart 走显式包络盒（无体素块/旋转件/多 part 不细化；不静默零）。");
+            }
+            var entries = new List<AeroPartEntry>();
+            int totalParts = 0;
+            foreach (int eid in group.GetEntityIds())
+            {
+                var entity = GetEntityById(eid);
+                if (entity == null)
+                {
+                    failure = "group 含缺失实体";
+                    return null;
+                }
+                var parts = entity.Parts;
+                if (parts == null)
+                {
+                    failure = "实体无部件表";
+                    return null;
+                }
+                totalParts += parts.Count;
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    var p = parts[i];
+                    if (p == null)
+                    {
+                        failure = "part null";
+                        return null;
+                    }
+                    if (p.isDestroyed) continue;
+                    entries.Add(new AeroPartEntry(eid, entity, p));
+                }
+            }
+            if (!mapGroup && totalParts < 2)
+            {
+                failure = "不是多 part 无 Map";
+                return null;
+            }
+            int version = group.GeometryVersion;
+            if (entries.Count == 0) return GroupAeroTable.Empty(version);
+            entries.Sort((a, b) =>
+            {
+                int c = a.EntityId.CompareTo(b.EntityId);
+                return c != 0 ? c : a.Part.partId.CompareTo(b.Part.partId);
+            });
+
+            double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
+            double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                var part = entry.Part;
+                var b = part.boundsSizeShip;
+                if (!b.IsFinite() || !(b.x > 0.0) || !(b.y > 0.0) || !(b.z > 0.0))
+                {
+                    failure = "part 物理盒退化";
+                    return null;
+                }
+                double hx = b.x * 0.5, hy = b.y * 0.5, hz = b.z * 0.5;
+                var rot = PartGeometry.EffectiveRotation(part.rotationShip);
+                if (rot != DQuaternion.identity)
+                {
+                    var ax = DVector3.Rotate(new DVector3(hx, 0.0, 0.0), rot);
+                    var ay = DVector3.Rotate(new DVector3(0.0, hy, 0.0), rot);
+                    var az = DVector3.Rotate(new DVector3(0.0, 0.0, hz), rot);
+                    hx = Math.Abs(ax.x) + Math.Abs(ay.x) + Math.Abs(az.x);
+                    hy = Math.Abs(ax.y) + Math.Abs(ay.y) + Math.Abs(az.y);
+                    hz = Math.Abs(ax.z) + Math.Abs(ay.z) + Math.Abs(az.z);
+                }
+                DVector3 center = entry.Entity.Position
+                    + PartGeometry.EnvelopeCenterLocal(part.positionShip, part.boundsCenterShip, rot);
+                minX = Math.Min(minX, center.x - hx); maxX = Math.Max(maxX, center.x + hx);
+                minY = Math.Min(minY, center.y - hy); maxY = Math.Max(maxY, center.y + hy);
+                minZ = Math.Min(minZ, center.z - hz); maxZ = Math.Max(maxZ, center.z + hz);
+            }
+            var size = new DVector3(maxX - minX, maxY - minY, maxZ - minZ);
+            if (!(size.x > 0.0) || !(size.y > 0.0) || !(size.z > 0.0))
+            {
+                failure = "包络盒退化";
+                return null;
+            }
+            var boxCenter = new DVector3((maxX + minX) * 0.5, (maxY + minY) * 0.5, (maxZ + minZ) * 0.5);
+            double cd = AeroShape.DefaultDragCoefficient;
+            var box = new AeroBoxElement(boxCenter, DVector3.right, DVector3.up, DVector3.forward,
+                cd * size.y * size.z, cd * size.x * size.z, cd * size.x * size.y);
+
+            var wings = new List<AeroWingElement>();
+            var airfoilCache = new Dictionary<AirfoilDef, AeroAirfoilTable>();
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                AeroPartDef? aeroDef = ResolvePartAeroDef(entry.Part);
+                if (aeroDef == null && entry.Part.aeroDefInvalid)
+                {
+                    failure = "aeroRef 解析失败";
+                    return null;
+                }
+                if (aeroDef == null) continue;
+                if (!TryAppendAeroSurfaces(entry.Part, aeroDef, entry.Entity.Position, wings,
+                        airfoilCache, out failure))
+                    return null;
+            }
+            if (!GroupAeroTable.TryBuild(new[] { box }, wings, version, out var table))
+            {
+                failure = "表烘焙失败（几何/翼型 α/M 越界）";
+                return null;
+            }
+            return table;
+        }
+
+        /// <summary>把单个 part 的 aeroDef 翼面/操纵面追加到表构建列表；单 part 路径 baseOffset=zero（逐位不变），
+        /// 多 part 路径 baseOffset=entity.Position（D2）。</summary>
+        private static bool TryAppendAeroSurfaces(SpacePart part, AeroPartDef aeroDef, DVector3 baseOffset,
+            List<AeroWingElement> wings, Dictionary<AirfoilDef, AeroAirfoilTable> airfoilCache,
+            out string? failure)
+        {
+            failure = null;
+            if (aeroDef.surfaces == null || aeroDef.surfaces.Count == 0)
+            {
+                failure = "AeroPartDef 无 surfaces";
+                return false;
+            }
+            foreach (string error in aeroDef.ConfigErrors())
+            {
+                failure = "AeroPartDef ConfigErrors: " + error;
+                return false;
+            }
+            for (int s = 0; s < aeroDef.surfaces.Count; s++)
+            {
+                var surface = aeroDef.surfaces[s];
+                if (surface == null)
+                {
+                    failure = "surface null";
+                    return false;
+                }
+                int channel;
+                double maxDeflectionRad;
+                double normalizedRate;
+                if (surface.kind == AeroSurfaceKind.Wing)
+                {
+                    channel = 0;
+                    maxDeflectionRad = 0.0;
+                    normalizedRate = 0.0;
+                }
+                else if (surface.kind == AeroSurfaceKind.ControlSurface)
+                {
+                    channel = surface.channel switch
+                    {
+                        AeroControlChannel.Pitch => AeroWingElement.ChannelPitch,
+                        AeroControlChannel.Roll => AeroWingElement.ChannelRoll,
+                        AeroControlChannel.Yaw => AeroWingElement.ChannelYaw,
+                        _ => 0,
+                    };
+                    if (channel == 0)
+                    {
+                        failure = "ControlSurface 通道非法";
+                        return false;
+                    }
+                    if (!(surface.maxDeflectionDeg > 0f) || !(surface.deflectionRateDegPerSec > 0f))
+                    {
+                        failure = "ControlSurface 偏转/速率非法";
+                        return false;
+                    }
+                    maxDeflectionRad = surface.maxDeflectionDeg * AeroMath.Deg2Rad;
+                    normalizedRate = surface.deflectionRateDegPerSec / surface.maxDeflectionDeg;
+                }
+                else
+                {
+                    failure = "surface kind 非 Wing/ControlSurface";
+                    return false;
+                }
+                AirfoilDef? airfoil = surface.airfoil?.Resolve();
+                if (airfoil == null || airfoil.slices == null || airfoil.slices.Count == 0)
+                {
+                    failure = "翼型无法解析/无 slices";
+                    return false;
+                }
+                AeroAirfoilTable? pureAirfoil;
+                if (!airfoilCache.TryGetValue(airfoil, out pureAirfoil))
+                {
+                    var slices = new List<AeroAirfoilSlice>(airfoil.slices.Count);
+                    for (int si = 0; si < airfoil.slices.Count; si++)
+                    {
+                        var slice = airfoil.slices[si];
+                        if (slice?.points == null || slice.points.Count < 2)
+                        {
+                            failure = "翼型切片无效";
+                            return false;
+                        }
+                        int n = slice.points.Count;
+                        var alphas = new double[n];
+                        var cls = new double[n];
+                        var cds = new double[n];
+                        for (int i = 0; i < n; i++)
+                        {
+                            var point = slice.points[i];
+                            if (point == null)
+                            {
+                                failure = "翼型点 null";
+                                return false;
+                            }
+                            alphas[i] = point.alphaDeg;
+                            cls[i] = point.cl;
+                            cds[i] = point.cd;
+                        }
+                        slices.Add(new AeroAirfoilSlice(slice.mach, slice.clDeflectPerRadian, alphas, cls, cds,
+                            slice.cdDeflectPerRadian));
+                    }
+                    if (!AeroAirfoilTable.TryBuild(slices, out pureAirfoil) || pureAirfoil == null)
+                    {
+                        failure = "翼型表无效";
+                        return false;
+                    }
+                    airfoilCache[airfoil] = pureAirfoil;
+                }
+                DVector3 localPos = new(surface.positionX, surface.positionY, surface.positionZ);
+                DVector3 pos = baseOffset + part.positionShip + DVector3.Rotate(localPos, part.rotationShip);
+                DQuaternion surfaceRot = DQuaternion.AngleAxis(surface.yawDeg * AeroMath.Deg2Rad, DVector3.up)
+                    * DQuaternion.AngleAxis(surface.pitchDeg * AeroMath.Deg2Rad, DVector3.right)
+                    * DQuaternion.AngleAxis(surface.rollDeg * AeroMath.Deg2Rad, DVector3.forward);
+                DQuaternion wingRot = part.rotationShip * surfaceRot;
+                DVector3 spanAxis = DVector3.Rotate(DVector3.right, wingRot);
+                DVector3 chordAxis = DVector3.Rotate(DVector3.forward, wingRot);
+                DVector3 normalAxis = DVector3.Rotate(DVector3.up, wingRot);
+                wings.Add(new AeroWingElement(pos, spanAxis, chordAxis, normalAxis,
+                    surface.areaSquareMeters, surface.spanMeters, pureAirfoil,
+                    channel, maxDeflectionRad, normalizedRate, surface.controlSign));
+            }
+            return true;
+        }
+
+        private GroupAeroTable? BuildSinglePartAeroTable(SpaceEntityGroup group, SpacePart part,
+            out string? failure)
+        {
+            failure = null;
+            int version = group.GeometryVersion;
+            if (part.isDestroyed) return GroupAeroTable.Empty(version);
+            AeroPartDef? aeroDef = ResolvePartAeroDef(part);
+            if (aeroDef == null && part.aeroDefInvalid)
+            {
+                failure = "aeroRef 解析失败";
+                return null;
+            }
+
+            var b = part.boundsSizeShip;
+            if (!b.IsFinite() || !(b.x > 0.0) || !(b.y > 0.0) || !(b.z > 0.0))
+            {
+                failure = "part 物理盒退化";
+                return null;
+            }
+            DVector3 center = PartGeometry.EnvelopeCenterLocal(part.positionShip, part.boundsCenterShip, part.rotationShip);
+            DVector3 axisRight = DVector3.Rotate(DVector3.right, part.rotationShip);
+            DVector3 axisUp = DVector3.Rotate(DVector3.up, part.rotationShip);
+            DVector3 axisForward = DVector3.Rotate(DVector3.forward, part.rotationShip);
+            double cd = AeroShape.DefaultDragCoefficient;
+            var box = new AeroBoxElement(center, axisRight, axisUp, axisForward,
+                cd * b.y * b.z, cd * b.x * b.z, cd * b.x * b.y);
+            var boxes = new List<AeroBoxElement>(1) { box };
+            var wings = new List<AeroWingElement>();
+
+            var airfoilCache = new Dictionary<AirfoilDef, AeroAirfoilTable>();
+            if (aeroDef != null &&
+                !TryAppendAeroSurfaces(part, aeroDef, DVector3.zero, wings, airfoilCache, out failure))
+                return null;
+
+            if (!GroupAeroTable.TryBuild(boxes, wings, version, out var table))
+            {
+                failure = "表烘焙失败（几何/翼型 α/M 越界）";
+                return null;
+            }
+            return table;
         }
 
         /// <summary>
@@ -3081,10 +3781,10 @@ namespace PioneerFramework
             if (!anyGate) return;                                                // 纯火箭 ⇒ 逐位不变
 
             double rho = 0.0, rho0 = 0.0, mach = 0.0;
-            if (TryGetAeroContext(group, mgr, pos, vel, out double rhoC, out DVector3 vAirC))
+            if (TryGetAeroContextWithSound(group, mgr, pos, vel, out double rhoC, out DVector3 vAirC, out double soundC))
             {
                 rho = rhoC;
-                mach = AirBreathingCore.MachFromAirSpeed(vAirC.magnitude);
+                mach = AirBreathingCore.MachFromAirSpeed(vAirC.magnitude, soundC);
                 var b = mgr.GetBodyById(group.CelestialBodyId);
                 rho0 = b?.Atmosphere.rho0 ?? 0.0;
             }
@@ -3311,6 +4011,152 @@ namespace PioneerFramework
             => AlignShipAxis(group, GetMainThrustAxisSystem(group), targetDir, dtSeconds);
 
         /// <summary>
+        /// **P0-1 力矩闭环闸门**（每群每步一次；在姿态积分之前）：
+        /// 能力内 → 直接设目标 ω（快路径；不记轮/工质）；超量 → 限幅控制角冲量 + 外力矩积分；
+        /// 无目标 → 只积分外力矩。无惯量 ⇒ 旧运动学直接设（既有 no-inertia 边缘分支）。
+        /// ⚠ 并行区调用（只写本 group 独占字段）；纯数学在 `AttitudeTorqueClosure`。
+        /// </summary>
+        private static void ApplyAttitudeClosure(SpaceEntityGroup group, double dtSeconds, DVector3 aeroTorqueBody)
+        {
+            bool hasTarget = group.controlTargetValid;
+            group.aeroGoalHeldThisStep = hasTarget;   // E_model Exit 判定用（apply 前捕，之后 P0-1 会清目标）
+            DVector3 externalTorque = group.externalTorqueBody + aeroTorqueBody;
+            if (!hasTarget && !(externalTorque.sqrMagnitude > 0.0))
+            {
+                group.controlTargetValid = false;
+                return;
+            }
+            group.angularVelocity = ApplyAttitudeClosurePrepared(group, group.CurrentOrbit.rotation,
+                group.angularVelocity, dtSeconds, externalTorque, group.InertiaResult,
+                group.rcsIsotropicImpulseCapacity, clearTarget: true, accumulateAllocations: false, out _);
+        }
+
+        private static DVector3 ApplyAttitudeClosurePrepared(SpaceEntityGroup group, in DQuaternion rotation,
+            DVector3 omega, double dtSeconds, DVector3 externalTorque,
+            in InertiaTensor.InertiaResult inertia, double rcsIsotropicCapacity, bool clearTarget,
+            bool accumulateAllocations, out bool saturated)
+        {
+            saturated = false;
+            bool hasTarget = group.controlTargetValid;
+            if (!inertia.HasData)
+            {
+                if (hasTarget) omega = group.controlTargetOmega;
+                if (clearTarget) group.controlTargetValid = false;
+                return omega;
+            }
+
+            bool surfaceAllocation = hasTarget && group.controlTorqueColumnsValid;
+            // 2026-12-24：RCS 为标量球容量（rcsUnitCount>0 或 map 标量 >0）；无真实执行器快照的合成容量保留旧路。
+            bool hasRealActuators = group.wheelUnitCount > 0 || group.rcsUnitCount > 0 || rcsIsotropicCapacity > 0.0;
+            bool preciseAllocation = surfaceAllocation || hasRealActuators;
+            var result = AttitudeTorqueClosure.Step(inertia, rotation, omega,
+                hasTarget, group.controlTargetOmega, externalTorque, dtSeconds, group.maxAngularRate,
+                group.actualActuatorImpulseCapacityBody, true, !preciseAllocation,
+                useActualForFull: preciseAllocation,
+                actualIsotropicImpulseCapacityBody: rcsIsotropicCapacity);
+            group.attitudeEccEvaluated = result.Applicable && result.HasTarget;
+            if (group.attitudeEccEvaluated)
+            {
+                group.attitudeEccOutcome = result.FastPath ? EccOutcome.Full : EccOutcome.Partial;
+                group.attitudeEccReason = result.FastPath
+                    ? EccReason.WithinCapability : EccReason.PartialCapability;
+                group.attitudeEccDemand = result.DemandMagnitude;
+                group.attitudeEccDelivered = result.DeliveredMagnitude;
+                group.attitudeEccResidual = result.ResidualMagnitude;
+            }
+            if (result.Applicable)
+                omega = result.NewOmegaWorld;
+            else if (hasTarget)
+                omega = group.controlTargetOmega;
+            saturated = result.Saturated;
+            if (preciseAllocation)
+            {
+                if (result.Saturated)
+                {
+                    DVector3 remaining = result.DesiredControlImpulseBody;
+                    if (surfaceAllocation)
+                    {
+                        // B8：操纵面三通道盒约束最小二乘（处理通道耦合）；标志置位表示这是 P0-1 分配写入，
+                        // 不是飞行员/配平命令（无 Map 姿态保持据此保留它）。
+                        DVector3 surfaceApplied = ActuatorAllocationCore.AllocateSurfaceChannels(remaining,
+                            group.controlTorqueColumnPitch, group.controlTorqueColumnRoll,
+                            group.controlTorqueColumnYaw, dtSeconds, out DVector3 command);
+                        group.flightControlCommand = command;
+                        group.flightControlCommandFromAllocation = true;
+                        remaining -= surfaceApplied;
+                    }
+                    // B8：轮 = 精确方向余量 + 多轮比例分配（即时）；无逐轮快照保留旧逐轴容量夹紧。
+                    DVector3 wheel = group.wheelUnitCount > 0
+                        ? ActuatorAllocationCore.AllocateWheels(remaining,
+                            group.wheelUnitCapacities!, group.wheelUnitMoments!, group.wheelUnitAllocated!,
+                            group.wheelUnitCount, accumulateAllocations)
+                        : AllocateImpulse(remaining, group.wheelImpulseCapacityBody);
+                    if (wheel.sqrMagnitude > 0.0) group.pendingWheelImpulseBody += wheel;
+                    remaining -= wheel;
+                    // 2026-12-24：RCS = 各向同性角动量部件（标量球）；按 arm·ve 效率一次分配，无方向/无迭代。
+                    DVector3 rcs;
+                    if (group.rcsUnitCount > 0)
+                    {
+                        rcs = ActuatorAllocationCore.AllocateRcsIsotropic(remaining, group.rcsUnitCount,
+                            group.rcsUnitArmMeters!, group.rcsUnitMaxForceImpulse!,
+                            group.rcsUnitExhaustVelocity!, group.rcsUnitFuelGroup!,
+                            group.rcsFuelAvailableKg!, group.rcsFuelUsedKg!, group.rcsUnitUsedForceImpulse!,
+                            accumulateAllocations);
+                    }
+                    else if (rcsIsotropicCapacity > 0.0)
+                    {
+                        double mag = remaining.magnitude;
+                        rcs = mag <= rcsIsotropicCapacity
+                            ? remaining
+                            : remaining * (rcsIsotropicCapacity / mag);
+                    }
+                    else
+                    {
+                        rcs = AllocateImpulse(remaining, group.rcsImpulseCapacityBody);
+                    }
+                    if (rcs.sqrMagnitude > 0.0) group.pendingRcsImpulseBody += rcs;
+                    DVector3 immediate = wheel + rcs;
+                    if (immediate.sqrMagnitude > 0.0)
+                        omega = AttitudeTorqueClosure.AddBodyImpulse(inertia, rotation, omega, immediate);
+                }
+                else if (surfaceAllocation)
+                {
+                    // 快路径直接设目标；清掉上一饱和步/子步留下的操纵面分配，避免残留偏转。
+                    group.flightControlCommand = DVector3.zero;
+                    group.flightControlCommandFromAllocation = false;
+                }
+            }
+            else if (result.Saturated)
+            {
+                // 无真实执行器快照：闸门已施加抽象 h_ctrl；轮/RCS 只按同额容量落账（B7c 主线程扣动量/工质）。
+                DVector3 remaining = result.DesiredControlImpulseBody;
+                DVector3 wheel = AllocateImpulse(remaining, group.wheelImpulseCapacityBody);
+                group.pendingWheelImpulseBody += wheel;
+                remaining -= wheel;
+                DVector3 rcs = AllocateImpulse(remaining, group.rcsImpulseCapacityBody);
+                group.pendingRcsImpulseBody += rcs;
+            }
+            if (clearTarget) group.controlTargetValid = false;
+            return omega;
+        }
+
+        /// <summary>B6e：配平/手动通道命令夹到 [-1,1]。</summary>
+        private static DVector3 ClampFlightCommand(in DVector3 command)
+            => new(
+                command.x > 1.0 ? 1.0 : (command.x < -1.0 ? -1.0 : command.x),
+                command.y > 1.0 ? 1.0 : (command.y < -1.0 ? -1.0 : command.y),
+                command.z > 1.0 ? 1.0 : (command.z < -1.0 ? -1.0 : command.z));
+
+        /// <summary>B7c：按本体系逐轴容量分配角冲量（轮/RCS）。</summary>
+        private static DVector3 AllocateImpulse(in DVector3 desired, in DVector3 capacity)
+        {
+            double x = desired.x > capacity.x ? capacity.x : (desired.x < -capacity.x ? -capacity.x : desired.x);
+            double y = desired.y > capacity.y ? capacity.y : (desired.y < -capacity.y ? -capacity.y : desired.y);
+            double z = desired.z > capacity.z ? capacity.z : (desired.z < -capacity.z ? -capacity.z : desired.z);
+            return new DVector3(x, y, z);
+        }
+
+        /// <summary>
         /// **把船体的任意一条轴转到目标世界方向**（[A6+] 2026-10-06 抽自 `AlignMainAxis`，唯一实现）：
         /// 收心正中（死区 `DefaultThrustAlignCos` ~1.5°）⇒ 消旋；否则按剩余夹角限速转动
         /// （角速度 = 最短旋转轴 × 角速率，反平行时换一根垂直轴）。
@@ -3327,13 +4173,13 @@ namespace PioneerFramework
             DVector3 targetN = targetDir.normalized;
             if (targetN.sqrMagnitude < 1e-12)
             {
-                group.angularVelocity = DVector3.zero;
+                group.SetControlTargetOmega(DVector3.zero);
                 return;
             }
             double dot = Math.Max(-1.0, Math.Min(1.0, DVector3.Dot(currentAxisSystem, targetN)));
             if (dot >= DefaultThrustAlignCos)
             {
-                group.angularVelocity = DVector3.zero; // 已收心到正中（≤~1.5°）：消旋，防 burn 期间漂移
+                group.SetControlTargetOmega(DVector3.zero); // 已收心到正中（≤~1.5°）：目标消旋，防 burn 期间漂移
                 return;
             }
             double error = Math.Acos(dot);
@@ -3347,7 +4193,7 @@ namespace PioneerFramework
             double maxRate = group.MaxAngularRateAboutWorldAxis(axisN) * group.attitudeRateScale;
             // 剩余夹角小于一步最大转角 → 降速收敛（避免越过目标震荡）
             double rate = Math.Min(maxRate, error / Math.Max(dtSeconds, 1e-9));
-            group.angularVelocity = axisN * rate;
+            group.SetControlTargetOmega(axisN * rate);   // P0-1：只提交目标；能力/饱和在步末闸门判
         }
 
         /// <summary>
@@ -3358,20 +4204,164 @@ namespace PioneerFramework
         private static double PreAlignDiagNextTick = double.NegativeInfinity;
         private static double BurnDiagNextTick = double.NegativeInfinity;
 
-        private void ApplySteering(double dtSeconds)
+        /// <summary>B6b：无 Map 飞行控制的前向手动油门（前进键按住 = 引擎全开；扣工质；不经过地图推进网络）。
+        /// 2026-12-24：包线依赖/吸气式引擎接统一大气采样（与燃烧/Map/悬浮/进气同口径）——按当地
+        /// ρ/ρ0/Mach 缩放推力、按 gasIntakes 限流并扣空气；纯火箭不采样、逐位保持旧行为。</summary>
+        private void ApplyNoMapManualThrust(SpaceEntityGroup group, double dtSeconds,
+            CelestialBodyManager celestialMgr, double sampleTick)
         {
-            if (physicsPreparation == null && SteeringController.IsOpen) SteeringInputHost.EnsureInputSafety();
-            var steering = physicsPreparation?.Steering ?? SteeringController.CaptureStepInput();
-            ApplySteeringCore(dtSeconds, steering);
-            if (physicsPreparation == null) { steering.Publish(); steering.Complete(); }
+            DVector3 thrustDir = GetMainThrustAxisSystem(group);
+            if (thrustDir.sqrMagnitude <= 1e-9) return;
+            double mass = GetGroupMass(group, GetGroupPropulsionSource(group));
+            if (!(mass > 0.0)) return;
+            double totalThrust = 0.0;
+            bool aeroCtxReady = false;
+            double rho = 0.0, rho0 = 0.0, mach = 0.0;
+            foreach (int eid in group.GetEntityIds())
+            {
+                var entity = GetEntityById(eid);
+                if (entity == null || !entity.HasPropulsionData) continue;
+                for (int i = 0; i < entity.propulsion.Count; i++)
+                {
+                    var d = entity.propulsion[i];
+                    if (d == null || d.isVectoredRcs || d.propellant == null ||
+                        d.massFlow <= 0f || d.ve <= 0f) continue;
+
+                    // [A5] 进气限流：同工质合并 perUnitRatio（与 RegisterGasDraws 同口径）；
+                    // 空气不足 ⇒ cap<1 按比例降流；cap<=0 ⇒ 熄火（不推动、不扣主工质）。
+                    double cap = 1.0;
+                    if (d.gasIntakes != null && d.gasIntakes.Count > 0)
+                    {
+                        bool hasValidDraw = false;
+                        for (int g = 0; g < d.gasIntakes.Count; g++)
+                        {
+                            var gd = d.gasIntakes[g];
+                            if (gd?.propellant == null || !(gd.perUnitRatio > 0f)) continue;
+                            if (HasEarlierGasIntake(d.gasIntakes, g, gd.propellant)) continue;
+                            hasValidDraw = true;
+                            double ratioSum = SumGasIntakeRatio(d.gasIntakes, gd.propellant);
+                            double oneCap = AirBreathingCore.IntakeThrottleCap(
+                                entity.GetPropellantMass(gd.propellant), dtSeconds,
+                                ratioSum * d.massFlow, d.massFlow);
+                            if (oneCap < cap) cap = oneCap;
+                            if (cap <= 0.0) break;
+                        }
+                        if (hasValidDraw && !(cap > 0.0)) continue;   // 熄火：不扣主工质
+                    }
+
+                    // [A4] 包线：只有依赖包线的引擎才触发一次统一大气采样（纯火箭零采样）。
+                    double phi = 1.0;
+                    bool envelopeDependent = d.densityExponent != 0f ||
+                        (d.machCurve != null && d.machCurve.Count > 0);
+                    if (envelopeDependent)
+                    {
+                        if (!aeroCtxReady)
+                        {
+                            aeroCtxReady = true;
+                            if (TryGetAeroContextWithSound(group, celestialMgr,
+                                group.CurrentOrbit.positionSystem.v, group.CurrentOrbit.velocitySystem.v,
+                                out rho, out DVector3 vAir, out double soundSpeed, sampleTick))
+                            {
+                                mach = AirBreathingCore.MachFromAirSpeed(vAir.magnitude, soundSpeed);
+                                var envBody = celestialMgr.GetBodyById(group.CelestialBodyId);
+                                rho0 = envBody?.Atmosphere.rho0 ?? 0.0;
+                            }
+                        }
+                        phi = AirBreathingCore.ThrustFactor(rho, rho0, d.densityExponent, d.machCurve, mach);
+                        if (!(phi > 0.0)) continue;   // 真空/无包线数据：不出推、不扣料
+                    }
+
+                    double want = d.massFlow * cap * dtSeconds;
+                    double used = entity.TryConsumePropellant(d.propellant, want);
+                    if (used > 0.0)
+                    {
+                        totalThrust += d.ve * (used / dtSeconds) * phi;
+                        // [A5] 附带进气同步扣除（空气按实际主工质消耗 × 同工质合并后的 perUnitRatio）
+                        if (d.gasIntakes != null && d.gasIntakes.Count > 0)
+                        {
+                            for (int g = 0; g < d.gasIntakes.Count; g++)
+                            {
+                                var gd = d.gasIntakes[g];
+                                if (gd?.propellant == null || !(gd.perUnitRatio > 0f)) continue;
+                                if (HasEarlierGasIntake(d.gasIntakes, g, gd.propellant)) continue;
+                                double ratioSum = SumGasIntakeRatio(d.gasIntakes, gd.propellant);
+                                double airNeed = AirBreathingCore.AirRequired(used, ratioSum);
+                                if (airNeed > 0.0) entity.TryConsumePropellant(gd.propellant, airNeed);
+                            }
+                        }
+                    }
+                }
+            }
+            if (totalThrust > 0.0)
+                group.pendingImpulse += thrustDir.normalized * (totalThrust * dtSeconds / mass);
         }
-        private void ApplySteeringCore(double dtSeconds, SteeringController.StepInput steering)
+
+        private static bool HasEarlierGasIntake(List<GasIntake>? intakes, int index, PropellantDef propellant)
+        {
+            for (int i = 0; i < index; i++)
+            {
+                var gi = intakes![i];
+                if (gi?.propellant != null && gi.propellant == propellant && gi.perUnitRatio > 0f)
+                    return true;
+            }
+            return false;
+        }
+
+        private static double SumGasIntakeRatio(List<GasIntake> intakes, PropellantDef propellant)
+        {
+            double sum = 0.0;
+            for (int i = 0; i < intakes.Count; i++)
+            {
+                var gi = intakes[i];
+                if (gi?.propellant != null && gi.propellant == propellant && gi.perUnitRatio > 0f)
+                    sum += gi.perUnitRatio;
+            }
+            return sum;
+        }
+
+        private void ApplySteering(double dtSeconds, CelestialBodyManager celestialMgr, double sampleTick)
+        {
+            if (SteeringController.IsOpen)
+            {
+                SteeringInputHost.EnsureInputSafety();
+                int currentGroupId = SteeringController.GroupId;
+                if (lastSteeredGroupId >= 0 && lastSteeredGroupId != currentGroupId)
+                    ReleaseAeroControlGoal(GetGroupById(lastSteeredGroupId));
+                lastSteeredGroupId = currentGroupId;
+            }
+            else if (lastSteeredGroupId >= 0)
+            {
+                // 操舵台已关闭：释放旧组的手动/SAS 控制目标（ECC Exit，不让陈旧命令继续推操纵面）。
+                ReleaseAeroControlGoal(GetGroupById(lastSteeredGroupId));
+                lastSteeredGroupId = -1;
+            }
+            var steering = SteeringController.CaptureStepInput();
+            ApplySteeringCore(dtSeconds, steering, celestialMgr, sampleTick);
+            steering.Publish();
+            steering.Complete();
+        }
+
+        /// <summary>2026-12-24：手动/SAS 目标退出清理（ECC 仅手动+SAS 范围）。实际偏转留给
+        /// StepFlightControl 按速率回中，不在退出瞬间瞬跳。</summary>
+        private static void ReleaseAeroControlGoal(SpaceEntityGroup? group)
+        {
+            if (group == null) return;
+            group.controlTargetValid = false;
+            group.controlTargetOmega = DVector3.zero;
+            group.flightControlCommand = DVector3.zero;
+            group.flightControlCommandFromAllocation = false;
+        }
+
+        private void ApplySteeringCore(double dtSeconds, SteeringController.StepInput steering,
+            CelestialBodyManager celestialMgr, double sampleTick)
         {
             if (!steering.IsOpen) return;
 
             var group = GetGroupById(steering.GroupId);
             if (group == null || !group.IsActive || !group.IsMovable)
             {
+                if (group != null) ReleaseAeroControlGoal(group);
+                lastSteeredGroupId = -1;
                 steering.Close();
                 return;
             }
@@ -3380,6 +4370,8 @@ namespace PioneerFramework
             // 预演副本只能通过它关自己那一份；静态 `SteeringController.Close()` 会关错对象）。
             if (!group.IsControllableNow())
             {
+                ReleaseAeroControlGoal(group);
+                lastSteeredGroupId = -1;
                 steering.Close();
                 return;
             }
@@ -3397,7 +4389,49 @@ namespace PioneerFramework
             }
 
             var mapComp = group.GetLinkedMapComp();
-            if (mapComp == null) return; // 无 Map 船暂不支持操舵
+            if (mapComp == null)
+            {
+                // B6b：无 Map 的飞行控制组（单 part 小飞机）也必须能读手动旋转键/SAS；
+                // 原先这里直接 return，B2b1 的 flightControlCommand 在无 Map 上从未被写入。
+                if (group.useFlightControl)
+                {
+                    bool manualRotation = steering.AnyRotation;
+                    DVector3 trim = group.flightTrimCommand;
+                    steering.ApplyManualRotation(group, dtSeconds);
+                    if (steering.SasKind != SasTargetKind.None)
+                    {
+                        // SAS 优先：清掉配平残留，走 AlignMainAxis。
+                        group.flightControlCommand = DVector3.zero;
+                        group.flightControlCommandFromAllocation = false;
+                        DVector3 target = steering.GetSasTarget(group);
+                        if (target.sqrMagnitude > 1e-9) AlignMainAxis(group, target, dtSeconds);
+                    }
+                    else if (manualRotation || trim.sqrMagnitude > 1e-12)
+                    {
+                        // B6e：SAS 关闭时配平生效——无手动=配平；有手动=手动+配平；
+                        // 清掉 P0-1 目标，让操纵面实际产生气动力矩。
+                        DVector3 command = manualRotation ? group.flightControlCommand + trim : trim;
+                        group.flightControlCommand = ClampFlightCommand(command);
+                        group.flightControlCommandFromAllocation = false;
+                        group.controlTargetValid = false;
+                    }
+                    else
+                    {
+                        // B6b-2：无手动/配平/SAS 时**持续**提交 P0-1 目标 0（无 Map 姿态保持）。
+                        // 不能每步 `SetControlTargetOmega(0)`（它会清 flightControlCommand）：
+                        // 那会抹掉 P0-1 饱和分配在上一子步/上一步写出的操纵面命令，导致保持永远拿不到操纵面。
+                        // 只清掉非分配写入的陈旧手动命令；分配命令保留。
+                        if (!group.flightControlCommandFromAllocation)
+                        {
+                            group.flightControlCommand = DVector3.zero;
+                        }
+                        group.controlTargetOmega = DVector3.zero;
+                        group.controlTargetValid = true;
+                    }
+                    if (steering.KeyForward) ApplyNoMapManualThrust(group, dtSeconds, celestialMgr, sampleTick);
+                }
+                return;
+            }
 
             // D10：任何操舵输入 → 手动接管：中止 burn、清空机动队列与引导
             if (anyInput)
@@ -3446,7 +4480,7 @@ namespace PioneerFramework
                     for (int i = 0; i < slices.Count; i++)
                     {
                         float share = mfTotal > 0f ? mf * (float)dtSeconds * (slices[i].massFlow / mfTotal) : 0f;
-                        ConsumeGroupPropellant(group, slices[i].network.propellant, share);
+                        ConsumeGroupPropellant(group, slices[i].network, share);
                     }
                     burning = true;
                 }
@@ -3484,7 +4518,7 @@ namespace PioneerFramework
             {
                 if (steering.AnyRotation)
                 {
-                    DVector3 w = group.angularVelocity;
+                    DVector3 w = group.controlTargetValid ? group.controlTargetOmega : group.angularVelocity;
                     PhysicsLogMessage($"[Steer] Group {group.GroupId} 旋转 ω=({w.x * Mathf.Rad2Deg:F2},{w.y * Mathf.Rad2Deg:F2},{w.z * Mathf.Rad2Deg:F2})°/s 幅值={(float)w.magnitude * Mathf.Rad2Deg:F2}°/s");
                 }
                 if (steering.SasKind != SasTargetKind.None)
@@ -3513,621 +4547,6 @@ namespace PioneerFramework
         /// **开/关悬浮（唯一入口）**：开时把**当前星下点**锁成定点（固连经纬度 + 当前高度）。
         /// 与 `SteeringController` 无关（本刀不做玩家 UI —— 船上操舵台/PFView 那条线是视觉/交互 WIP 的属地）。
         /// </summary>
-        public bool SetHover(SpaceEntityGroup? group, bool on) => SetHover(group, on, analytic: false);
-
-        /// <summary>
-        /// **[A8] 开/关悬浮 + 选档位**（`analytic` = 解析档）。解析档的**准入判据**照 D8 的先例
-        /// （tile-landing"付不起直接拒绝"）：**必须有全矢量（RCS）网** —— 否则等效计费没有 `ve` 可依、
-        /// 也没法在退出解析档时兑现 ⇒ 直接拒绝并如实报。
-        /// **进出必须显式**（D7）：两条路都写日志，含**当前档位 + 计费速率**（面板口径的日志版）。
-        /// </summary>
-        public bool SetHover(SpaceEntityGroup? group, bool on, bool analytic)
-        {
-            if (group == null) return false;
-            // [模式互斥] 搬运中不许开悬浮（理由见 `CanHover`）：两者都"每步改位置" ⇒ 同时跑就是互相打架。
-            if (on && group.transferActive)
-            {
-                PhysicsLogWarning($"[档位] G{group.GroupId} 拒绝开悬浮：**正在搬运中**（搬运与定点保持互斥；先「停止」或等它到达）");
-                return false;
-            }
-            if (on && analytic && !CanHover(group, analytic: true, out string? whyAna))
-            {
-                PhysicsLogWarning($"[档位] G{group.GroupId} 拒绝进解析档：{(whyAna ?? "原因未给")}（D8：付不起直接拒绝）");
-                return false;
-            }
-            if (!SetHoverCore(group, on)) return false;
-            if (on) group.hoverAnalytic = analytic;
-            LogTier(group, on ? (analytic ? "进解析档（定点解析，照扣料）" : "进物理档（定点保持控制器）")
-                              : "退出悬浮 ⇒ 回默认（解析搬运/巡航）");
-            return true;
-        }
-
-        /// <summary>
-        /// **悬浮可用性预检**（**只读**、不改任何状态）——控制台拿它把"为什么按不动 / 开了会怎样"
-        /// **写在界面上**，而不是让玩家去猜（2026-10-07：控制台原来给的是"不在大气里/没有网/没引擎"三选一，
-        /// 玩家只能看日志猜是哪一条 ⇒ 改成**唯一出处**的预检，返回**具体**原因）。
-        ///
-        /// 与生产门**同一份判据**（本方法就是 `SetHover`/`SwitchHoverTier` 用的那道门，不再各写一份）：
-        /// · 没有天体 / 在地表以下 ⇒ 不可用（硬拒）；
-        /// · **解析档**必须有全矢量（RCS）网（`ve` 可依）⇒ 没有则硬拒；
-        /// · **物理档**生产上允许开 ⇒ 本方法**放行但给出警告语**（"全矢量网为空 ⇒ 开了会掉"）——
-        ///   实测：玩家对一台**没有 RCS** 的试验船开了物理档，船直接掉到地上（`[悬浮] … 推力不足`）。
-        /// </summary>
-        public bool CanHover(SpaceEntityGroup group, bool analytic, out string? reason)
-        {
-            reason = null;
-            if (group == null) { reason = "编队不存在"; return false; }
-            var mgr = celestialRef.Get();
-            var body = mgr?.GetBodyById(group.CelestialBodyId);
-            if (body == null) { reason = "找不到天体"; return false; }
-            if (group.CurrentOrbit.positionSystem.v.magnitude <= body.radius)
-            {
-                reason = "本船在地表以下 ⇒ 没有可锁的定点";
-                return false;
-            }
-            // **[模式互斥]** 搬运中不能开悬浮：两者都"每步改位置"（搬运按航线推、悬浮按定点按），
-            // 一起跑就是互相打架（2026-10-07 用户实测："船疑似被锚定死了，走不出去"）。
-            if (group.transferActive)
-            {
-                reason = "正在搬运中 ⇒ 悬浮不可用（先按「停止」或等它到达）";
-                return false;
-            }
-            // **[D7②] 交战 ⇒ 解析档不可用**（用户 2026-10-08：用现成的"有射弹"信号，不新建交战触发）
-            if (analytic && CombatActionActive)
-            {
-                reason = "处于交战动作（有射弹在飞 / 导弹终末攻击）⇒ 解析档（定点解析）不可用；物理档照常（降级只加精度）";
-                return false;
-            }
-            var src = GetGroupPropulsionSource(group);
-            if (src == null || EffectiveFullVectorVe(src) <= 0f)
-            {
-                reason = "没有可用的全矢量（RCS）网：解析档没有 ve 可计费；物理档开了也纠不动（会掉）";
-                return !analytic;     // 物理档生产上允许开 ⇒ 放行（警告语已给）
-            }
-            return true;
-        }
-
-        /// <summary>
-        /// **[A8] 档位切换（解析 ⇄ 物理）**：**只翻档位、不重锁定点** ——
-        /// 定点是**工作模式**的属性（D9），档位只管"受不受力"（D7）⇒ 切档不该把船按到"现在所处的位置"上。
-        /// ⚠ 实测踩过：切档误走"重开悬浮"⇒ 重新锁一次定点（日志第二条"开启"、切回后横向误差 434 m 再收敛）。
-        /// </summary>
-        public bool SwitchHoverTier(SpaceEntityGroup group, bool analytic)
-        {
-            if (group == null || !group.hoverActive) return false;
-            if (group.hoverAnalytic == analytic) return true;
-            if (analytic && !CanHover(group, analytic: true, out string? whyAna))
-            {
-                PhysicsLogWarning($"[档位] G{group.GroupId} 拒绝切解析档：{(whyAna ?? "原因未给")}（D8：付不起直接拒绝）");
-                return false;
-            }
-            group.hoverAnalytic = analytic;
-            LogTier(group, analytic ? "切解析档（定点解析，照扣料；**定点不变**）"
-                                    : "切物理档（定点保持控制器；**定点不变**）");
-            return true;
-        }
-
-        /// <summary>全矢量（RCS）网的有效 ve（解析档计费用；与物理档用同一批网 ⇒ 两档账单可比）。</summary>
-        private static float EffectiveFullVectorVe(IPropulsionSource src)
-        {
-            float f = 0f, mf = 0f;
-            var nets = src.Networks;
-            for (int i = 0; i < nets.Count; i++)
-            {
-                if (!nets[i].HasRcsEngines || nets[i].MassFlow <= 0f) continue;
-                f += nets[i].Thrust;
-                mf += nets[i].MassFlow;
-            }
-            return mf > 0f ? f / mf : 0f;
-        }
-
-        /// <summary>
-        /// **[A8] 档位日志（D7"进出必须显式"）**：报**档位 + 耗料率 + 还能撑多久** ——
-        /// 面板口径的日志版（面板 UI 属视觉/交互线，本刀先只保证"玩家能在日志里看到自己在哪档"）。
-        /// </summary>
-        private void LogTier(SpaceEntityGroup group, string what)
-        {
-            var src = GetGroupPropulsionSource(group);
-            double mass = GetGroupMass(group, src);
-            var mgr = celestialRef.Get();
-            var body = mgr != null ? mgr.GetBodyById(group.CelestialBodyId) : null;
-            double g = body != null && body.radius > 0.0
-                ? SpaceConstants.PrimaryGravitationalParameter / (body.radius * body.radius)
-                : 0.0;
-            double ve = src != null ? EffectiveFullVectorVe(src) : 0f;
-            double rate = ve > 0.0 ? mass * g / ve : 0.0;          // 悬浮的等效质量流率（kg/s）
-            double fuel = src != null ? src.TotalPropellantMass : 0.0;
-            PhysicsLogMessage($"[档位] G{group.GroupId} {what}｜档位={(group.hoverActive ? (group.hoverAnalytic ? "解析" : "物理") : "—（回默认）")}｜全矢量 ve={ve:F0} m/s｜等效耗料率 ≈{rate:F2} kg/s｜余料 {fuel:F0} kg（≈{(rate > 0.0 ? fuel / rate : 0.0):F0} s）");
-        }
-
-        private bool SetHoverCore(SpaceEntityGroup group, bool on)
-        {
-            if (group == null) return false;
-            if (!on)
-            {
-                if (group.hoverActive) AdjustPhysicsHoverCount(-1);
-                group.hoverActive = false;
-                group.hoverAnalytic = false;   // [A8] 档位随悬浮一起清（下次开启重新选档）
-                return true;
-            }
-            var mgr = celestialRef.Get();
-            if (mgr == null) return false;
-            var body = mgr.GetBodyById(group.CelestialBodyId);
-            if (body == null) return false;
-
-            var pos = group.CurrentOrbit.positionSystem.v;
-            double seconds = TimeScaleManager.GetPhysicsTickSafe();
-            if (mgr.TryGetCelestialRuntime(out _)) pos -= mgr.BodyFrameOffset(group.CelestialBodyId, seconds).Position;
-            double r = pos.magnitude;
-            if (!(r > body.radius)) return false;                       // 在地表以下 ⇒ 不锁
-            // ⚠ tick 口径 = **物理时间轴**（`GetPhysicsTickSafe`）：与固连系的其它调用点同一根轴
-            //   （用 `TicksGame` 会在时间倍率下把经度算歪 ω·Δt）。
-            var (lat, lon) = Launch.GetSurfaceState.BodyLongLat(mgr, group.CelestialBodyId, pos, seconds);
-            group.hoverLatRad = lat;
-            group.hoverLonRad0 = lon;
-            group.hoverAltitudeMeters = r - body.radius;
-            if (!group.hoverActive) AdjustPhysicsHoverCount(1);
-            group.hoverActive = true;
-            group.hoverShortfallLogged = false;
-            PhysicsLogMessage($"[悬浮] G{group.GroupId} 开启：锁定点 φ={lat:F5} rad λ0={lon:F5} rad 高度 {group.hoverAltitudeMeters:F1} m（本刀口径 = 全矢量 RCS 推力 + 锁铅垂）");
-            return true;
-        }
-
-        /// <summary>
-        /// **[A8] 解析搬运的每步记账与到达清单**（主线程）：
-        /// · 记 `dv = Δv_total·dt/T`（**末步截断**），扣 `m·dv/ve`（沿途全部网络按 ṁ 比例分账，与其它路径同口径）；
-        /// · 料尽 ⇒ **显式退出**（不静默、不留"免费档"）；
-        /// · `u ≥ 1` ⇒ **精确落位**到目标状态 + 清搬运单 + 一行日志（D7"进出必须显式"）。
-        /// </summary>
-        private void ApplyAnalyticTransfer(double dtSeconds, double physicsTick, CelestialBodyManager mgr)
-        {
-            if (!(dtSeconds > 0.0)) return;
-            foreach (var group in groups.Values)
-            {
-                if (!group.transferActive) continue;
-                var src = GetGroupPropulsionSource(group);
-                float ve = src != null ? src.EffectiveVe : 0f;
-                if (src == null || ve <= 0f)
-                {
-                    PhysicsLogWarning($"[搬运] G{group.GroupId} 中断：没有引擎（或 ve≤0）");
-                    group.transferActive = false;
-                    continue;
-                }
-
-                double elapsed = physicsTick - group.transferStartTick;
-                double u = AnalyticTransferCore.Progress(elapsed, group.transferDuration);
-                double dtUsed = Math.Min(dtSeconds, Math.Max(group.transferDuration - (elapsed - dtSeconds), 0.0));
-                if (dtUsed < 0.0) dtUsed = 0.0;
-
-                // **[D7②] 交战中止**（用户 2026-10-08 裁定：用现成的"有射弹"信号）：
-                //   解析搬运是"轨上"的 ⇒ 交战中不该继续享受"不模拟受力"的特权 ⇒ 中途**中止**、
-                //   交还物理档（船按当前状态继续飞，玩家可以物理档机动/悬浮）。停在哪 = 当前位置。
-                if (u < 1.0 && CombatActionActive)
-                {
-                    group.transferActive = false;
-                    group.OrbitDirty = true;
-                    PhysicsLogMessage($"[搬运] G{group.GroupId} **中止**（交战动作出现 ⇒ 解析轨降级为物理档）：停在当前位置（已到 u={u:F2}）");
-                    TryResumeHoverAfterTransfer(group, src, "中止");   // 起搬前在悬着 ⇒ 就地恢复（不然在大气里会开始掉）
-                    continue;
-                }
-
-                if (u < 1.0 && dtUsed > 0.0)
-                {
-                    double dvStep = AnalyticTransferCore.DvThisStep(group.transferDvTotal, group.transferDuration, dtUsed);
-                    double mass = GetGroupMass(group, src);
-                    double dm = AnalyticTransferCore.PropellantThisStep(mass, dvStep, ve);
-                    if (dm > 0.0)
-                    {
-                        float mfTotal = 0f;
-                        var nets = src.Networks;
-                        for (int i = 0; i < nets.Count; i++)
-                            if (nets[i].MassFlow > 0f) mfTotal += nets[i].MassFlow;
-                        double got = 0.0;
-                        if (mfTotal > 0f)
-                        {
-                            for (int i = 0; i < nets.Count; i++)
-                            {
-                                var n = nets[i];
-                                if (n.MassFlow <= 0f || n.propellant == null) continue;
-                                double share = dm * ((double)n.MassFlow / mfTotal);
-                                got += ConsumeGroupPropellant(group, n.propellant, (float)share);
-                            }
-                        }
-                        // 料尽 ⇒ 显式退出（与悬浮解析档同一条纪律）
-                        if (got < dm * 0.5)
-                        {
-                            group.transferActive = false;
-                            PhysicsLogMessage($"[搬运] G{group.GroupId} **料尽** ⇒ 退出搬运（不静默；已到 u={u:F2}）");
-                            continue;
-                        }
-                    }
-                }
-
-                if (u >= 1.0)
-                {
-                    group.transferActive = false;
-                    group.CurrentOrbit.positionSystem = (SystemVec3)group.transferToPos;   // **精确落位**
-                    group.CurrentOrbit.velocitySystem = (SystemVec3)group.transferToVel;
-                    // 到达误差**当场量**（就在写完之后、同一步内）—— 事后重建会掺进"一步的位移"（判据侧踩过三次）
-                    group.transferArrivalErrorMeters =
-                        (group.CurrentOrbit.positionSystem.v - group.transferToPos).magnitude;
-                    group.OrbitDirty = true;
-                    if (!group.transferArriveLogged)
-                    {
-                        group.transferArriveLogged = true;
-                        PhysicsLogMessage($"[搬运] G{group.GroupId} **到达**（解析档）：Δv 记账 {group.transferDvTotal:F1} m/s｜落位误差 {group.transferArrivalErrorMeters:F3} m｜余料 {src.TotalPropellantMass:F0} kg");
-                    }
-                    // **到点恢复悬浮**（起搬前在悬着的话）：大气层里"搬完不悬"= 开始掉（实测 30 km 掉到地面、
-                    // 撞地 339.7 m/s ⇒ 坠毁 + 地图销毁）。恢复点 = 到达点（`SetHoverCore` 按**当前位置**锁点 ✓）。
-                    TryResumeHoverAfterTransfer(group, src, "到达");
-                }
-                else if (!group.transferMidLogged && u >= 0.5)
-                {
-                    group.transferMidLogged = true;   // 中点报一行（长搬运才有；防"整段无声"）
-                    PhysicsLogMessage($"[搬运] G{group.GroupId} 中点 u=0.50｜余料 {src.TotalPropellantMass:F0} kg");
-                }
-            }
-        }
-
-        /// <summary>
-        /// **悬浮控制（每物理步，主线程）**：定点误差 → 指令加速度 → 全矢量推力 → 冲量 + 扣料。
-        ///
-        /// 口径（本刀，与计划稿 §2.6 一致）：
-        ///   · 指令 = `HoverCore.CommandAccel(fieldAcc, posErr, velErr)`（**每步刷新引力抵消**，
-        ///     台架实测这比"常推力"抖幅小得多，且对 dt 不敏感 —— 见 `HoverBenchTests`）；
-        ///   · 推力**只走全矢量（RCS / 垂直推进器）网**：悬浮要锁铅垂（D10），主引擎会对准而把船转歪；
-        ///     本刀不转船体，RCS 不够就是"推力不足"（如实报，不偷偷给主网）。
-        ///   · 包线与进气**照常生效**（吸气式 RCS 在高空一样衰减/抽干）⇒ 悬浮不能绕开大气模型。
-        ///   · 冲量进 `pendingImpulse` ⇒ 本步 `ApplyPendingImpulses` 立即生效（与手动操舵同相）。
-        /// </summary>
-        private void ApplyHover(double dtSeconds, double physicsTick, CelestialBodyManager mgr)
-        {
-            if ((physicsPreparation?.HoverCount ?? hoverActiveCount) <= 0 || !(dtSeconds > 0.0)) return;
-
-            foreach (var group in groups.Values)
-            {
-                if (!group.hoverActive) continue;
-                if (!group.IsMovable || !group.IsActive) continue;
-
-                var body = mgr.GetBodyById(group.CelestialBodyId);
-                if (body == null) continue;
-                var (tPos, tVel) = Launch.GetSurfaceState.HoverState(mgr, group.CelestialBodyId, body.radius,
-                    group.hoverLatRad, group.hoverLonRad0, group.hoverAltitudeMeters, physicsTick);
-                var pos = group.CurrentOrbit.positionSystem.v;
-                var vel = group.CurrentOrbit.velocitySystem.v;
-
-                // 本地场（主线程算一次；掩码/多体都在里面 ⇒ 与积分用的是同一个场）
-                var sources = ResolveSystemSources(mgr, group, physicsTick, hoverScratch);
-                ComputeGroupFieldAccelJerk(group, mgr, physicsTick, hoverScratch, sources,
-                    out DVector3 fieldAcc, out _, out _, out _, timeSegment: false);
-
-                // ⚠ 只做**半步重力回正**（实测已验：稳态偏置 162 m ⇒ 5.1 m）；**定点前馈暂不加** ——
-                //   1-D 台架验证不了它（没建模切向运动，符号/相位反复翻）⇒ 另案：要加就配 2-D 台架。
-                //   残留的 +5.1 m = `ω²r/Kp`（PD 不带前馈时的固有偏置），是**已知且已量化**的。
-                DVector3 aCmd = HoverCore.CommandAccel(fieldAcc, tPos - pos,
-                    tVel - HoverCore.DebiasVelocity(vel, fieldAcc, dtSeconds),   // 半步重力回正（见 HoverCore）
-                    feedForwardAccel: Launch.GetSurfaceState.HoverAcceleration(mgr, group.CelestialBodyId, tPos, physicsTick));
-                double dvWanted = aCmd.magnitude * dtSeconds;
-                if (!(dvWanted > 1e-9)) continue;                        // 已在定点（死区内）⇒ 本步不点火
-
-                // 全矢量网可用推力（含包线 + 空气门控；与燃烧路径同源的两条算式）
-                var src = GetGroupPropulsionSource(group);
-                if (src == null) continue;
-                var nets = src.Networks;                                 // 解析档与物理档**同源**（两档账单才可比）
-
-                // ── [A8] **解析档**：不出推力、不算误差 ⇒ 只按 D8 等效计费（`m·g·dt/ve`）扣料 ──
-                //   位置由物理区的定点解析给出（见 ComputeGroupPhysics 的同名分支）⇒ 这里只管账。
-                //   ⚠ 料尽必须**显式退出解析档**（D7：进出都必须写日志）——不然就成了"免费档"。
-                if (group.hoverAnalytic)
-                {
-                    float veA = EffectiveFullVectorVe(src);
-                    double gMagA = fieldAcc.magnitude;
-                    double dvA = HoverCore.EquivalentDvPerStep(gMagA, dtSeconds);
-                    if (veA <= 0f || !(dvA > 0.0))
-                    {
-                        LogTier(group, "解析档中止（没有可用全矢量 ve）⇒ 退出悬浮");
-                        SetHover(group, false);
-                        continue;
-                    }
-                    double dmA = GetGroupMass(group, src) * dvA / veA;
-                    float mfA = 0f;
-                    for (int i = 0; i < nets.Count; i++)
-                    {
-                        var nA = nets[i];
-                        if (!nA.HasRcsEngines || nA.MassFlow <= 0f || nA.propellant == null) continue;
-                        mfA += nA.MassFlow;
-                    }
-                    bool dryA = mfA <= 0f;
-                    double gotA = 0.0;
-                    if (!dryA)
-                    {
-                        for (int i = 0; i < nets.Count; i++)
-                        {
-                            var nA = nets[i];
-                            if (!nA.HasRcsEngines || nA.MassFlow <= 0f || nA.propellant == null) continue;
-                            double shareA = dmA * ((double)nA.MassFlow / mfA);
-                            gotA += ConsumeGroupPropellant(group, nA.propellant, (float)shareA);
-                        }
-                        dryA = gotA < dmA * 0.5;   // 抽不够（料尽）⇒ 判干
-                    }
-                    if (dryA)
-                    {
-                        LogTier(group, "解析档**料尽** ⇒ 退出悬浮（不静默）");
-                        SetHover(group, false);
-                        continue;
-                    }
-                    // 解析档的读数（**必须打**：这一档的看点就是"位置被钉死" ⇒ 区间 min/max 宽度应为 0）
-                    if (DebugDetailedSteering)
-                    {
-                        double rNowA = pos.magnitude;
-                        DVector3 radHatA = rNowA > 1e-9 ? pos * (1.0 / rNowA) : DVector3.up;
-                        double eA = DVector3.Dot(pos - tPos, radHatA);
-                        double vA = DVector3.Dot(vel, radHatA);
-                        group.hoverLogErrSum += eA; group.hoverLogVSum += vA; group.hoverLogCount++;
-                        if (eA < group.hoverLogErrMin) group.hoverLogErrMin = eA;
-                        if (eA > group.hoverLogErrMax) group.hoverLogErrMax = eA;
-                        group.hoverLogAccumSeconds += dtSeconds;
-                        if (group.hoverLogAccumSeconds >= HoverLogIntervalSeconds)
-                        {
-                            double nA = Math.Max(group.hoverLogCount, 1);
-                            PhysicsLogMessage($"[悬浮·解析档] G{group.GroupId} 高度差 现{eA:F3}｜区间[{group.hoverLogErrMin:F3},{group.hoverLogErrMax:F3}]均{group.hoverLogErrSum / nA:F3}｜径向速度 现{vA:F3}｜横向{(tPos - pos).magnitude:F2}｜**本步记账 Δv={dvA:F4} m/s ⇒ 耗料 {gotA:F3} kg**｜料{src.TotalPropellantMass:F0} kg");
-                            group.hoverLogAccumSeconds = 0.0;
-                            group.hoverLogErrMin = double.MaxValue;
-                            group.hoverLogErrMax = double.MinValue;
-                            group.hoverLogErrSum = 0.0;
-                            group.hoverLogVSum = 0.0;
-                            group.hoverLogCount = 0;
-                        }
-                    }
-                    continue;
-                }
-                var hoverSlices = hoverSliceScratch;
-                hoverSlices.Clear();
-                double fTotal = 0.0, mfTotal = 0.0;
-                for (int i = 0; i < nets.Count; i++)
-                {
-                    var n = nets[i];
-                    if (!n.HasRcsEngines || n.MassFlow <= 0f) continue;
-                    if (n.propellant == null || n.AvailableMass(src) <= 0f) continue;
-
-                    float envFactor = 1f;
-                    if (n.envelopeTerms != null)
-                    {
-                        double rhoH = 0.0;
-                        DVector3 vAirH = DVector3.zero;
-                        if (TryGetAeroContext(group, mgr, pos, vel, out double rhoCtx, out DVector3 vAirCtx))
-                        { rhoH = rhoCtx; vAirH = vAirCtx; }
-                        double phiH = AirBreathingCore.EnvelopeFactor(n.envelopeTerms, n.Thrust, rhoH, body.Atmosphere.rho0,
-                            AirBreathingCore.MachFromAirSpeed(vAirH.magnitude));
-                        if (!(phiH > 0.0)) continue;                     // 真空 ⇒ 吸气式网不出力（D5 同一条门控）
-                        envFactor = (float)phiH;
-                    }
-                    float cap = 1f;
-                    if (n.gasDraws != null)
-                    {
-                        for (int g = 0; g < n.gasDraws.Count; g++)
-                        {
-                            var gd = n.gasDraws[g];
-                            if (gd.propellant == null) continue;
-                            double oneCap = AirBreathingCore.IntakeThrottleCap(src.GetPropellantMass(gd.propellant),
-                                dtSeconds, gd.flowKgPerSec, n.MassFlow);
-                            if (oneCap < cap) cap = (float)oneCap;
-                        }
-                        if (cap <= 0f) continue;                         // 空气抽干 ⇒ 熄火（悬浮也不例外）
-                    }
-                    float fNet = (float)(n.Thrust * (double)cap * envFactor);
-                    hoverSlices.Add(new ThrustSlice { network = n, thrust = fNet, massFlow = n.MassFlow * cap });
-                    fTotal += fNet;
-                    mfTotal += n.MassFlow * cap;
-                }
-
-                double mass = GetGroupMass(group, src);
-
-                // ── [A7] 周期读数（**按物理秒累积**，不按 tick 差 —— 2026-10-06 实测踩过：
-                //    这个 mod 里 1 tick ≈ 1 物理秒，写成 `TicksGame + 600` 本意"10 秒"实际成了 10 分钟，
-                //    整段悬浮只打出一行。放在"推力不足"检查**之前**：料尽那一刻也要看得见。──
-                if (DebugDetailedSteering)
-                {
-                    DVector3 dPosR = pos - tPos;
-                    double rNow = pos.magnitude;
-                    DVector3 radialHat = rNow > 1e-9 ? pos * (1.0 / rNow) : DVector3.up;
-                    double eNow = DVector3.Dot(dPosR, radialHat);        // 正 = 高于目标
-                    double vRadNow = DVector3.Dot(vel, radialHat);       // 正 = 上升
-                    double gRadNow = DVector3.Dot(fieldAcc, radialHat);
-
-                    // 区间统计（2026-10-06 第三轮实测后加）：单点读数**看不出**"真在漂"还是"相位锁定的振荡"
-                    // （上一轮读数里"高度差恒定 + 径向速度恒定"两者自相矛盾，缺的就是这一组数）。
-                    group.hoverLogErrSum += eNow;
-                    group.hoverLogVSum += vRadNow;
-                    group.hoverLogCount++;
-                    if (eNow < group.hoverLogErrMin) group.hoverLogErrMin = eNow;
-                    if (eNow > group.hoverLogErrMax) group.hoverLogErrMax = eNow;
-
-                    if (group.hoverLogCount == 1)   // 首次给基线（开悬浮那一刻的半径/场/ρ）
-                    {
-                        group.hoverLogRadius0 = rNow;
-                        PhysicsLogMessage($"[悬浮] G{group.GroupId} 起点：船半径 {rNow:F1} m｜目标半径 {tPos.magnitude:F1} m｜场径向 {gRadNow:F4} m/s²｜定点高 {group.hoverAltitudeMeters:F1} m｜ρ {(TryGetAeroContext(group, mgr, pos, vel, out double rho0L, out _) ? rho0L : 0.0):F5} kg/m³");
-                    }
-
-                    group.hoverLogAccumSeconds += dtSeconds;
-                    if (group.hoverLogAccumSeconds >= HoverLogIntervalSeconds)
-                    {
-                        double n = Math.Max(group.hoverLogCount, 1);
-                        PhysicsLogMessage($"[悬浮] G{group.GroupId} 高度差 现{eNow:F1}｜区间[{group.hoverLogErrMin:F1},{group.hoverLogErrMax:F1}]均{group.hoverLogErrSum / n:F1}｜径向速度 现{vRadNow:F2}均{group.hoverLogVSum / n:F2}｜半径 船{rNow:F1}(起始{group.hoverLogRadius0:F1})目标{tPos.magnitude:F1}｜场径向{gRadNow:F4}｜横向现{(dPosR - radialHat * eNow).magnitude:F1}｜速度误差{(vel - tVel).magnitude:F2}｜指令{dvWanted:F3} 实给{(fTotal > 0.0 ? Math.Min(dvWanted, mass > 0.0 ? fTotal / mass * dtSeconds : 0.0) : 0.0):F3}｜可用a{(mass > 0.0 ? fTotal / mass : 0.0):F3}｜料{src.TotalPropellantMass:F0} kg");
-                        group.hoverLogAccumSeconds = 0.0;
-                        group.hoverLogErrMin = double.MaxValue;
-                        group.hoverLogErrMax = double.MinValue;
-                        group.hoverLogErrSum = 0.0;
-                        group.hoverLogVSum = 0.0;
-                        group.hoverLogCount = 0;
-                    }
-                }
-
-                if (!(fTotal > 0.0) || !(mfTotal > 0.0))
-                {
-                    if (!group.hoverShortfallLogged)
-                    {
-                        group.hoverShortfallLogged = true;
-                        // 读数要能自解释（2026-10-06 首轮实测的教训）：只写"推力不足"会让下一个人
-                        // 以为是"没装 RCS"，而实测的真相是"**全矢量网被抽干了**"（场景把船扔成惯性零速、
-                        // 控制器去追 523 m/s 的地面共转目标 ⇒ 3000 kg 烧光）。⇒ 网数/余料一并报出来。
-                        int rcsNets = 0, rcsDry = 0;
-                        for (int i = 0; i < nets.Count; i++)
-                        {
-                            if (!nets[i].HasRcsEngines || nets[i].MassFlow <= 0f) continue;
-                            rcsNets++;
-                            if (nets[i].propellant == null || nets[i].AvailableMass(src) <= 0f) rcsDry++;
-                        }
-                        PhysicsLogWarning($"[悬浮] G{group.GroupId} 推力不足 ⇒ 本步不纠偏（会掉）｜全矢量网 {rcsNets} 条（其中 **料尽/无料** {rcsDry} 条）｜全组余料 {src.TotalPropellantMass:F0} kg｜可用 a=0");
-                        // **料尽 ⇒ 显式退出**（2026-10-07 自动判据抓到：原先物理档料尽后 `hoverActive` 仍是 true，
-                        //   等于"嘴上还悬着、身子在掉" —— 与设计稿引的先例"燃料干涸自动退出"（§1.2）相悖，
-                        //   也与解析档的料尽退出不对称）。只有**真的没料**才退；"没装网"这类留着让人看见。
-                        if (HoverCore.ShouldExitHoverWhenDry(rcsNets, rcsDry))
-                        {
-                            LogTier(group, "物理档**料尽** ⇒ 退出悬浮（不静默：状态不再谎报'在悬浮'）");
-                            SetHover(group, false);
-                        }
-                    }
-                    continue;
-                }
-
-                double aAvail = fTotal / Math.Max(mass, 1.0);
-                double dvApply = Math.Min(dvWanted, aAvail * dtSeconds);   // 给不出就只给得起的量
-                double throttle = dvWanted > 0.0 ? dvApply / dvWanted : 0.0;
-                group.pendingImpulse += aCmd * (dvApply / Math.Max(aCmd.magnitude, 1e-12));
-                group.hoverLastDvCmd = dvWanted;
-                group.hoverLastDvApplied = dvApply;
-                group.hoverLastThrustN = fTotal;
-
-                // 扣料：耗料 = 等效质量流 × 实际油门（= m·dv/ve 的同一条账，走既有唯一消耗口）
-                double dm = mfTotal * dtSeconds * throttle;
-                for (int i = 0; i < hoverSlices.Count; i++)
-                {
-                    var s = hoverSlices[i];
-                    double share = mfTotal > 0.0 ? dm * (s.massFlow / mfTotal) : 0.0;
-                    if (share > 0.0)
-                        ConsumeGroupPropellant(group, s.network.propellant, (float)share);
-                }
-            }
-        }
-
-        // ══════════════════════════════════════════════════════════════════════════
-        //  [A8] 点到点解析搬运（解析档的"搬运/巡航"）
-        // ══════════════════════════════════════════════════════════════════════════
-
-        /// <summary>
-        /// **起一次解析搬运**（唯一入口）：把船从**当前位置**搬到给定目标状态，按 `Δv 总额` 计时计费。
-        ///
-        /// 准入（D8"付不起直接拒绝" + [A6]"解析档与气动互斥"）：
-        /// · 有引擎（`ve > 0`）—— 没引擎就没"等效 dv"可付；
-        /// · **起点与终点都不在大气里**（ρ = 0）—— 大气是物理档的属地，解析档不模拟受力 ✓ 与解析圆轨同一条规矩。
-        /// 进出**必须显式**（D7）：成与不成各一行日志（含 Δv 总额、时长、等效耗料率）。
-        /// </summary>
-        public bool StartAnalyticTransfer(SpaceEntityGroup group, DVector3 targetPos, DVector3 targetVel,
-            double dvTotal, double physicsTick)
-        {
-            if (group == null || !(dvTotal > 0.0)) return false;
-            var src = GetGroupPropulsionSource(group);
-            if (src == null || src.EffectiveVe <= 0f)
-            {
-                PhysicsLogWarning($"[搬运] G{group.GroupId} 拒绝：没有引擎 ⇒ 付不起等效 Δv");
-                return false;
-            }
-            float ve = src.EffectiveVe;
-            var mgr = celestialRef.Get();
-            if (mgr == null) return false;
-            // ⚠ **大气层内是允许的**（2026-10-07 用户纠正）：搬运/巡航这一行与"解析圆轨"不是一回事 ——
-            //   D8 说的是"解析档**不模拟受力**但**照扣料**"，不是"解析档不许进大气"。
-            //   原先把 [A6] 的"解析圆轨不许进大气"越界套到了搬运上 ⇒ 把巡航关在了大气层外面（那是错的门）。
-            //   这里只挡**真正不可能的事**：端点在地表以下（或天体中心）⇒ 拒绝。
-            if (group.CurrentOrbit.positionSystem.v.magnitude <= mgr.GetBodyById(group.CelestialBodyId)?.radius
-                || targetPos.magnitude <= 1e-6)
-            {
-                PhysicsLogWarning($"[搬运] G{group.GroupId} 拒绝：起点或终点在地表以下（几何不可能）");
-                return false;
-            }
-
-            // **[D7②] 交战 ⇒ 解析档不可用**（用户 2026-10-08 裁定：用现成的"有射弹"信号，**不新建交战触发**）：
-            //   解析搬运是"轨上"的（不模拟受力）⇒ 交战中不许用它（免"免疫扰动"的特权）。
-            //   ⚠ 这道门必须在**任何副作用之前**（尤其别先把悬浮退掉再拒绝 ⇒ 船白丢一次定点）。
-            if (CombatActionActive)
-            {
-                PhysicsLogWarning($"[搬运] G{group.GroupId} 拒绝起搬：**处于交战动作（有射弹在飞 / 导弹终末攻击）** ⇒ 解析档（轨上）不可用；交战结束后再搬，或改物理档机动");
-                return false;
-            }
-
-            // **[模式互斥] 起搬 ⇒ 先显式退出悬浮**（D7"进出必须显式"）：
-            //   悬浮 = 定点保持（每步把船按在锁点上），搬运 = 按航线每步推位置 —— **两种工作模式不能同时跑**。
-            //   ⚠ 2026-10-07 用户实测："飞船疑似被锚定死了，走不出去" —— 就是这两条在互相打架（旧代码起搬不清悬浮、
-            //     悬浮也不看搬运单）。这里改成一件事：**玩家要它走，就先把按着它的手松开**。
-            //   ⚠ 同时**记住"原来在悬着"**：大气层里没有悬浮就等于开始掉（实测：到达后 30 km 一路掉到地面，
-            //     撞地 339.7 m/s ⇒ 坠毁）。巡航的语义 = "搬过去、然后继续悬停" ⇒ **到点自动恢复原档位**。
-            if (group.hoverActive)
-            {
-                group.hoverResumeAfterTransfer = true;
-                group.hoverResumeAnalytic = group.hoverAnalytic;
-                SetHoverCore(group, false);
-                PhysicsLogMessage($"[档位] G{group.GroupId} 起搬 ⇒ **退出悬浮**（搬运与定点保持互斥）——**到点自动恢复{(group.hoverResumeAnalytic ? "解析" : "物理")}档悬浮**");
-            }
-            else
-            {
-                group.hoverResumeAfterTransfer = false;
-                group.hoverResumeAnalytic = false;
-            }
-
-            var pos = group.CurrentOrbit.positionSystem.v;
-            var vel = group.CurrentOrbit.velocitySystem.v;
-            double mass = GetGroupMass(group, src);
-            double aAvg = GetGroupAvailableAccel(group, src);
-
-            group.transferFromPos = pos;
-            group.transferFromVel = vel;
-            group.transferToPos = targetPos;
-            group.transferToVel = targetVel;
-            group.transferDvTotal = dvTotal;
-            group.transferStartTick = physicsTick;
-            group.transferDuration = AnalyticTransferCore.Duration(dvTotal, aAvg);
-            group.transferActive = true;
-            group.transferMidLogged = false;
-            group.transferArriveLogged = false;
-            PhysicsLogMessage($"[搬运] G{group.GroupId} 起搬（解析档）：Δv={dvTotal:F1} m/s｜时长={group.transferDuration:F1} s｜可用 a≈{aAvg:F3} m/s²｜等效耗料率≈{AnalyticTransferCore.PropellantThisStep(mass, dvTotal, ve) / Math.Max(group.transferDuration, 1e-9):F2} kg/s｜余料 {src.TotalPropellantMass:F0} kg");
-            return true;
-        }
-
-        /// <summary>
-        /// **中止解析搬运**（玩家从控制台按「停止」）：清搬运单、**留在当前位置与当前速度**（不"精确落位"到目标）。
-        /// 与料尽退出同一条纪律 —— **显式**（一行日志），不许静默消失。
-        /// </summary>
-        public bool StopAnalyticTransfer(SpaceEntityGroup group, string reason)
-        {
-            if (group == null || !group.transferActive) return false;
-            double u = AnalyticTransferCore.Progress(
-                TimeScaleManager.GetPhysicsTickSafe() - group.transferStartTick, group.transferDuration);
-            group.transferActive = false;
-            group.OrbitDirty = true;
-            PhysicsLogMessage($"[搬运] G{group.GroupId} **中止**（{(reason ?? "无理由")}）：停在当前位置（已到 u={u:F2}）｜Δv 只记到这儿");
-            return true;
-        }
-
-        /// <summary>本处可用推力加速度（解析搬运估时用）。</summary>
-        private double GetGroupAvailableAccel(SpaceEntityGroup group, IPropulsionSource src)
-        {
-            float f = 0f;
-            var nets = src.Networks;
-            for (int i = 0; i < nets.Count; i++) f += nets[i].Thrust;
-            double mass = GetGroupMass(group, src);
-            return mass > 0.0 ? f / mass : 0.0;
-        }
-
-        /// <summary>该点是否在大气里（ρ > 0）—— 与解析圆轨守卫**同一条口径**（`AtmosphereModel.IsInsideAtmosphere`）。</summary>
-        private static bool IsInsideAtmosphere(SpaceEntityGroup group, CelestialBodyManager mgr, DVector3 pos)
-        {
-            var body = mgr.GetBodyById(group.CelestialBodyId);
-            if (body == null || !body.Atmosphere.IsActive) return false;
-            double r = pos.magnitude;
-            if (!(r > body.radius)) return true;      // 地表以下也算"大气里"（保守）
-            return body.Atmosphere.IsInsideAtmosphere(r - body.radius);
-        }
 
         /// <summary>悬浮的切片 scratch（主线程复用；与操舵那个分开，免得两条路互相清空）。</summary>
         private List<ThrustSlice> hoverSliceScratch = new(4);
@@ -4140,7 +4559,7 @@ namespace PioneerFramework
         private int burnAuditLinesThisStep;
         private bool burnAuditTruncatedThisStep;
 
-        private void ApplyPendingImpulses()
+        private void ApplyPendingImpulses(double physicsTick)
         {
             burnAuditLinesThisStep = 0;             // 审计限流（2026-10-02）：每步重置
             burnAuditTruncatedThisStep = false;
@@ -4148,8 +4567,10 @@ namespace PioneerFramework
             {
                 if (!group.IsMovable) continue;
                 if (group.pendingImpulse.sqrMagnitude <= 0.0) continue;
-                if (group.IsCircularOrbit)
-                    group.ExitCircularOrbit();
+                // ECC-3：任何速度写入前交还物理权威；只物化当前权威解析档，清掉其它旧投影。
+                // 快速门（只读布尔，不改状态）：普通物理组不调用较大的 RequirePhysics，守住点火热路径。
+                if (group.IsCircularOrbit || group.transferActive || group.landed || group.hoverAnalytic)
+                    group.RequirePhysics(physicsTick, "pending impulse");
                 // ★ **逐步对账**（2026-09-19）：命令说这一步该给 aCmd·dt，这一行是**状态实际吃到的量**。
                 //   悬案：交付端逐项验证精确（每步命令 / 工质 / 方向），但有效能量系统性少 0.34%
                 //   （Δa = +8.46 km，而台架同政策全族只有 +0.9~+1.9 km）⇒ 这一步必须逐笔对。
@@ -4209,33 +4630,293 @@ namespace PioneerFramework
         private const double WheelDesatSeconds = 120.0;
         private const double RcsEffectiveVe = 3000.0;
 
+        /// <summary>B7a：每步预计算各群的实际执行器控制角冲量容量（本体系）。
+        /// 轮=wheelCapacity；RCS=RCS 总推力/组件推力 × 臂 × dt；操纵面在 ComputeGroupAeroAccel 里追加。
+        /// 仅 P0-1 饱和分支消费；快路径不记账。</summary>
+        private void PrepareActualActuatorCapacities(double dtSeconds)
+        {
+            if (!(dtSeconds > 0.0)) return;
+            foreach (var g in groups.Values)
+            {
+                if (g == null) continue;
+                DVector3 wheelCap = DVector3.zero;
+                DVector3 wheelEnvelope = DVector3.zero;
+                var inertia = g.InertiaResult;
+                DVector3 com = new(inertia.comX, inertia.comY, inertia.comZ);
+                var mapComp = g.GetLinkedMapComp();
+                double rcsArm = 0.0;
+                double rcsFuelKg = 0.0;
+                int wheelCount = 0;
+                int unitCount = 0;
+                int fuelGroups = 0;
+                foreach (int eid in g.GetEntityIds())
+                {
+                    var e = GetEntityById(eid);
+                    if (e == null) continue;
+                    var rcsTank = FindRcsTank(e);
+                    if (rcsTank != null) rcsFuelKg += rcsTank.massKg;
+                    if (e.wheelCapacity > 0.0)
+                    {
+                        // B7c：保守标量余量（保留字段兼容/兜底合成容量）；B8：逐轮快照走精确方向余量。
+                        double wheelAvailable = e.wheelCapacity - e.wheelMomentum.magnitude;
+                        if (wheelAvailable > 0.0)
+                            wheelCap += new DVector3(wheelAvailable, wheelAvailable, wheelAvailable);
+                        wheelEnvelope += ActuatorAllocationCore.WheelAxisUpperEnvelope(e.wheelCapacity, e.wheelMomentum);
+                        EnsureWheelUnitCapacity(g, wheelCount + 1);
+                        g.wheelUnitEntityIds![wheelCount] = eid;
+                        g.wheelUnitCapacities![wheelCount] = e.wheelCapacity;
+                        g.wheelUnitMoments![wheelCount] = e.wheelMomentum;
+                        wheelCount++;
+                    }
+                    double half = Math.Max(e.BoundsSize.x, Math.Max(e.BoundsSize.y, e.BoundsSize.z)) * 0.5;
+                    if (half > rcsArm) rcsArm = half;
+                    if (mapComp == null)
+                    {
+                        int fuelGroup = -1;
+                        double entityRcsFuel = rcsTank != null ? rcsTank.massKg : 0.0;
+                        // 2026-12-24：RCS = 各向同性角动量部件（忽略喷口方向）。每引擎只记
+                        // 力臂大小 |part.positionShip − com|、单步最大力冲量 thrust·dt、ve、工质组。
+                        for (int pi = 0; pi < e.Parts.Count; pi++)
+                        {
+                            var part = e.Parts[pi];
+                            if (part == null || part.isDestroyed) continue;
+                            var engine = part.GetComponent<Components.EngineComponentData>();
+                            if (engine == null || !engine.isVectoredRcs ||
+                                engine.massFlowRate <= 0f || engine.exhaustVelocity <= 0f) continue;
+                            double armMeters = (part.positionShip - com).magnitude;
+                            if (!(armMeters > 0.0)) continue;
+                            double thrustMag = engine.exhaustVelocity * engine.massFlowRate;
+
+                            if (fuelGroup < 0)
+                            {
+                                EnsureRcsFuelGroup(g, fuelGroups + 1);
+                                g.rcsFuelEntityIds![fuelGroups] = eid;
+                                g.rcsFuelAvailableKg![fuelGroups] = entityRcsFuel;
+                                g.rcsFuelUsedKg![fuelGroups] = 0.0;
+                                fuelGroup = fuelGroups;
+                                fuelGroups++;
+                            }
+                            EnsureRcsUnit(g, unitCount + 1);
+                            g.rcsUnitFuelGroup![unitCount] = fuelGroup;
+                            g.rcsUnitArmMeters![unitCount] = armMeters;
+                            g.rcsUnitMaxForceImpulse![unitCount] = thrustMag * dtSeconds;
+                            g.rcsUnitExhaustVelocity![unitCount] = engine.exhaustVelocity;
+                            g.rcsUnitUsedForceImpulse![unitCount] = 0.0;
+                            unitCount++;
+                        }
+                    }
+                }
+
+                // RCS 标量球容量：Map 用聚合推力×臂×dt 并受总工质上限；
+                // 无 Map 用一次各向同性分配（效率 arm·ve 从高到低）求当前工质/引擎上限下的最大角冲量，
+                // 随后清零账本供本步实际分配使用。
+                double rcsIsotropicCapacity = 0.0;
+                if (mapComp != null)
+                {
+                    if (mapComp.RcsTotalThrust > 0f && rcsArm > 0.0)
+                    {
+                        double thrustCap = mapComp.RcsTotalThrust * rcsArm * dtSeconds;
+                        double fuelCap = rcsFuelKg * RcsEffectiveVe * rcsArm;
+                        rcsIsotropicCapacity = thrustCap < fuelCap ? thrustCap : fuelCap;
+                    }
+                }
+                else if (unitCount > 0)
+                {
+                    double totalUpper = 0.0;
+                    for (int i = 0; i < unitCount; i++)
+                        totalUpper += g.rcsUnitArmMeters![i] * g.rcsUnitMaxForceImpulse![i];
+                    if (totalUpper > 0.0)
+                    {
+                        DVector3 capVec = ActuatorAllocationCore.AllocateRcsIsotropic(
+                            new DVector3(totalUpper, 0.0, 0.0), unitCount,
+                            g.rcsUnitArmMeters!, g.rcsUnitMaxForceImpulse!,
+                            g.rcsUnitExhaustVelocity!, g.rcsUnitFuelGroup!,
+                            g.rcsFuelAvailableKg!, g.rcsFuelUsedKg!, g.rcsUnitUsedForceImpulse!);
+                        rcsIsotropicCapacity = capVec.magnitude;
+                    }
+                    for (int i = 0; i < unitCount; i++) g.rcsUnitUsedForceImpulse![i] = 0.0;
+                    for (int i = 0; i < fuelGroups; i++) g.rcsFuelUsedKg![i] = 0.0;
+                }
+
+                for (int i = 0; i < wheelCount; i++) g.wheelUnitAllocated![i] = DVector3.zero;
+                g.wheelUnitCount = wheelCount;
+                g.rcsUnitCount = unitCount;
+                g.rcsFuelGroupCount = fuelGroups;
+                g.wheelImpulseCapacityBody = wheelCap;
+                // 兼容读数：旧逐轴向量字段按标量填满；实际门控走 rcsIsotropicImpulseCapacity 球容量。
+                g.rcsImpulseCapacityBody = new DVector3(rcsIsotropicCapacity, rcsIsotropicCapacity,
+                    rcsIsotropicCapacity);
+                g.rcsIsotropicImpulseCapacity = rcsIsotropicCapacity;
+                g.rcsArmMeters = rcsArm;
+                // 饱和闸门的盒 = 轮方向包络（RCS 球另行传入）；操纵面 cap*dt 在气动评估时叠加。
+                g.actualActuatorImpulseCapacityBody = wheelEnvelope;
+                g.pendingWheelImpulseBody = DVector3.zero;
+                g.pendingRcsImpulseBody = DVector3.zero;
+            }
+        }
+
+        private static void EnsureWheelUnitCapacity(SpaceEntityGroup g, int needed)
+        {
+            if (g.wheelUnitEntityIds != null && g.wheelUnitEntityIds.Length >= needed) return;
+            int cap = Math.Max(needed, g.wheelUnitEntityIds == null ? 4 : g.wheelUnitEntityIds.Length * 2);
+            Array.Resize(ref g.wheelUnitEntityIds, cap);
+            Array.Resize(ref g.wheelUnitCapacities, cap);
+            Array.Resize(ref g.wheelUnitMoments, cap);
+            Array.Resize(ref g.wheelUnitAllocated, cap);
+        }
+
+        private static void EnsureRcsUnit(SpaceEntityGroup g, int needed)
+        {
+            if (g.rcsUnitArmMeters != null && g.rcsUnitArmMeters.Length >= needed) return;
+            int cap = Math.Max(needed, g.rcsUnitArmMeters == null ? 4 : g.rcsUnitArmMeters.Length * 2);
+            Array.Resize(ref g.rcsUnitFuelGroup, cap);
+            Array.Resize(ref g.rcsUnitArmMeters, cap);
+            Array.Resize(ref g.rcsUnitMaxForceImpulse, cap);
+            Array.Resize(ref g.rcsUnitExhaustVelocity, cap);
+            Array.Resize(ref g.rcsUnitUsedForceImpulse, cap);
+        }
+
+        private static void EnsureRcsFuelGroup(SpaceEntityGroup g, int needed)
+        {
+            if (g.rcsFuelEntityIds != null && g.rcsFuelEntityIds.Length >= needed) return;
+            int cap = Math.Max(needed, g.rcsFuelEntityIds == null ? 4 : g.rcsFuelEntityIds.Length * 2);
+            Array.Resize(ref g.rcsFuelEntityIds, cap);
+            Array.Resize(ref g.rcsFuelAvailableKg, cap);
+            Array.Resize(ref g.rcsFuelUsedKg, cap);
+        }
+
+        /// <summary>B7c：并行区结束后主线程落账——轮动量（反向、容量）与 RCS 工质。</summary>
+        private void ApplyActualControlAllocations()
+        {
+            foreach (var g in groups.Values)
+            {
+                if (g == null) continue;
+                DVector3 wheel = g.pendingWheelImpulseBody;
+                DVector3 rcs = g.pendingRcsImpulseBody;
+                g.pendingWheelImpulseBody = DVector3.zero;
+                g.pendingRcsImpulseBody = DVector3.zero;
+
+                if (g.wheelUnitCount > 0)
+                {
+                    // B8：逐轮落账（与并行区精确方向分配同一组快照/结果）。
+                    bool any = g.WheelHasMomentum;
+                    bool changed = false;
+                    for (int i = 0; i < g.wheelUnitCount; i++)
+                    {
+                        DVector3 delta = g.wheelUnitAllocated![i];
+                        g.wheelUnitAllocated[i] = DVector3.zero;
+                        if (delta.sqrMagnitude <= 0.0) continue;
+                        changed = true;
+                        var e = GetEntityById(g.wheelUnitEntityIds![i]);
+                        if (e == null) continue;
+                        e.wheelMomentum -= delta;
+                        if (e.wheelMomentum.magnitude > e.wheelCapacity)
+                            e.wheelMomentum = e.wheelMomentum.normalized * e.wheelCapacity;
+                        if (e.wheelMomentum.sqrMagnitude > 1e-12) any = true;
+                    }
+                    if (changed) g.WheelHasMomentum = any;
+                }
+                else if (wheel.sqrMagnitude > 0.0)
+                {
+                    double totalCap = 0.0;
+                    foreach (int eid in g.GetEntityIds())
+                    {
+                        var e = GetEntityById(eid);
+                        if (e != null && e.wheelCapacity > 0.0) totalCap += e.wheelCapacity;
+                    }
+                    if (totalCap > 0.0)
+                    {
+                        bool any = g.WheelHasMomentum;
+                        foreach (int eid in g.GetEntityIds())
+                        {
+                            var e = GetEntityById(eid);
+                            if (e == null || e.wheelCapacity <= 0.0) continue;
+                            double share = e.wheelCapacity / totalCap;
+                            DVector3 delta = wheel * share;
+                            e.wheelMomentum -= delta;
+                            if (e.wheelMomentum.magnitude > e.wheelCapacity)
+                                e.wheelMomentum = e.wheelMomentum.normalized * e.wheelCapacity;
+                            if (e.wheelMomentum.sqrMagnitude > 1e-12) any = true;
+                        }
+                        g.WheelHasMomentum = any;
+                    }
+                }
+
+                if (g.rcsFuelGroupCount > 0)
+                {
+                    // B8：按工质组（实体）精确扣料；喷口分配已按组预算限制。
+                    for (int i = 0; i < g.rcsFuelGroupCount; i++)
+                    {
+                        double kg = g.rcsFuelUsedKg![i];
+                        g.rcsFuelUsedKg[i] = 0.0;
+                        if (!(kg > 0.0)) continue;
+                        var e = GetEntityById(g.rcsFuelEntityIds![i]);
+                        if (e == null) continue;
+                        var tank = FindRcsTank(e);
+                        if (tank != null) ConsumeRcs(e, tank, kg);
+                    }
+                }
+                else if (rcs.sqrMagnitude > 0.0)
+                {
+                    double arm = Math.Max(g.rcsArmMeters, 0.5);
+                    double fuelKg = rcs.magnitude / (RcsEffectiveVe * arm);
+                    double remaining = fuelKg;
+                    foreach (int eid in g.GetEntityIds())
+                    {
+                        if (!(remaining > 0.0)) break;
+                        var e = GetEntityById(eid);
+                        if (e == null) continue;
+                        var tank = FindRcsTank(e);
+                        if (tank == null) continue;
+                        double take = Math.Min(remaining, tank.massKg);
+                        if (take > 0.0)
+                        {
+                            ConsumeRcs(e, tank, take);
+                            remaining -= take;
+                        }
+                    }
+                }
+            }
+        }
+
         internal void StepAllGroupsWheel(float dt)
         {
             if (dt <= 0f) return;
             foreach (var g in groups.Values)
             {
                 if (g == null || !g.IsActive) continue;
+                g.externalTorqueBody = DVector3.zero;   // P0-1：每步重算；无燃烧/无轮=0
                 if (!g.HasActiveBurn && !g.WheelHasMomentum) continue;
 
                 var inertia = g.InertiaResult;
                 DVector3 com = new(inertia.comX, inertia.comY, inertia.comZ);
                 bool any = false;
+                // 坎星魔法动量轮（2026-10-27）：开 ⇒ 引擎力矩**不进轮子**；其余（卸载/扣料）照旧。
+                bool kerbinMagic = PioneerFrameworkLiteMod.Settings?.kerbinMagicWheel ?? false;
                 foreach (int eid in g.GetEntityIds())
                 {
                     var e = GetEntityById(eid);
-                    if (e == null || e.wheelCapacity <= 0.0) continue;
+                    if (e == null) continue;
 
-                    // 坎星魔法动量轮（2026-10-27）：开 ⇒ 引擎力矩**不进轮子**；其余（卸载/扣料）照旧。
-                    bool kerbinMagic = PioneerFrameworkLiteMod.Settings?.kerbinMagicWheel ?? false;
-                    DVector3 tau = (g.HasActiveBurn && !kerbinMagic)
-                        ? e.GetEngineTorqueAboutCom(com, out _)
-                        : DVector3.zero;
+                    DVector3 tau = g.HasActiveBurn ? e.GetEngineTorqueAboutCom(com, out _) : DVector3.zero;
+                    if (g.HasActiveBurn)
+                    {
+                        // P0-1：轮吸收后的残余才进船体外部力矩（避免与轮账本重复计账）；
+                        // 无轮 / kerbinMagic（引擎矩不进轮）⇒ 全矩进闭环。
+                        DVector3 residual = (kerbinMagic || e.wheelCapacity <= 0.0)
+                            ? tau
+                            : WheelDesaturationCore.UnabsorbedTorque(tau, e.wheelMomentum, e.wheelCapacity, dt);
+                        g.externalTorqueBody += residual;
+                    }
+
+                    if (e.wheelCapacity <= 0.0) continue;
                     var tank = FindRcsTank(e);
                     double arm = Math.Max(e.BoundsSize.x, Math.Max(e.BoundsSize.y, e.BoundsSize.z)) * 0.5;
                     if (arm <= 0.0) arm = 0.5;
 
+                    DVector3 tauForWheel = (g.HasActiveBurn && !kerbinMagic) ? tau : DVector3.zero;
                     var o = WheelDesaturationCore.Step(new WheelDesaturationCore.Inputs(
-                        dt, tau, e.wheelMomentum, e.wheelCapacity, WheelDesatSeconds,
+                        dt, tauForWheel, e.wheelMomentum, e.wheelCapacity, WheelDesatSeconds,
                         RcsEffectiveVe, arm, tank?.rcsEfficiency ?? 0f, tank?.massKg ?? 0.0));
 
                     e.wheelMomentum = o.Momentum;
@@ -4296,133 +4977,6 @@ namespace PioneerFramework
             public int ProbeSteps;
         }
 
-        internal readonly List<AutoStagePlan> autoStagePlans = new();
-
-        public void AddAutoStagePlan(int groupId, double stageEverySeconds, int stages)
-        {
-            if (stages <= 0 || stageEverySeconds <= 0.0) return;
-            autoStagePlans.Add(new AutoStagePlan
-            { GroupId = groupId, SecondsToStage = stageEverySeconds, StagesLeft = stages });
-        }
-
-        /// <summary>油尽抛级（2026-10-27）：当前活动级池 ≤ 容量×`fuelFraction` 且已烧 `minSeconds` ⇒ 抛最大级号。</summary>
-        public void AddAutoStageFuelPlan(int groupId, double fuelFraction, int stages, double minSeconds)
-        {
-            if (stages <= 0 || fuelFraction <= 0.0 || fuelFraction >= 1.0) return;
-            autoStagePlans.Add(new AutoStagePlan
-            { GroupId = groupId, FuelFraction = fuelFraction, StagesLeft = stages, MinSeconds = minSeconds });
-        }
-
-        /// <summary>撤掉某群的自动抛级计划（不动组上的开关位）。</summary>
-        public void CancelAutoStagePlan(int groupId)
-            => autoStagePlans.RemoveAll(p => p.GroupId == groupId);
-
-        /// <summary>玩家开关：状态落组上；开 ⇒ 建计划，关 ⇒ 撤计划。</summary>
-        public void SetAutoStage(SpaceEntityGroup? group, bool enabled)
-        {
-            if (group == null) return;
-            group.autoStageEnabled = enabled;
-            CancelAutoStagePlan(group.GroupId);
-            if (!enabled) return;
-            AddAutoStageFuelPlan(group.GroupId, group.autoStageFuelFraction, stages: 99, group.autoStageMinSeconds);
-        }
-
-        /// <summary>读档后按组上的开关重建计划（计划列表本身不序列化）。</summary>
-        internal void RebuildAutoStagePlans()
-        {
-            autoStagePlans.Clear();
-            if (groups == null) return;
-            foreach (var g in groups.Values)
-                if (g.autoStageEnabled)
-                    AddAutoStageFuelPlan(g.GroupId, g.autoStageFuelFraction, stages: 99, g.autoStageMinSeconds);
-        }
-
-        private SpaceEntity? FirstEntityOf(SpaceEntityGroup g)
-        {
-            foreach (int eid in g.GetEntityIds())
-            {
-                var e = GetEntityById(eid);
-                if (e != null) return e;
-            }
-            return null;
-        }
-
-        private static double FirstTankMass(SpaceEntity e)
-        {
-            for (int i = 0; i < e.Parts.Count; i++)
-            {
-                var t = e.Parts[i].GetComponent<Components.PropellantTankComponentData>();
-                if (t != null) return t.massKg;
-            }
-            return -1.0;
-        }
-
-        private void StepAutoStagePlans(double dt)
-        {
-            if (dt <= 0.0 || autoStagePlans.Count == 0) return;
-            for (int i = autoStagePlans.Count - 1; i >= 0; i--)
-            {
-                var plan = autoStagePlans[i];
-                var g = GetGroupById(plan.GroupId);
-                if (g == null || !g.IsActive) { autoStagePlans.RemoveAt(i); continue; }
-
-                plan.Elapsed += dt;
-                var te = FirstEntityOf(g);
-                double pool = te != null && te.HasPropulsionData ? te.propulsion[0].mass : -1.0;
-                double cap = te != null && te.HasPropulsionData ? te.propulsion[0].capacity : -1.0;
-                double tank = te != null ? FirstTankMass(te) : -1.0;
-
-                plan.LogAccum += dt;
-                if (plan.LogAccum >= 10.0)
-                {
-                    plan.LogAccum -= 10.0;
-                    double frac = cap > 0.0 ? pool / cap : -1.0;
-                    Log.Message($"[发射] G{g.GroupId} r={g.positionBody.magnitude / 1000.0:F1}km "
-                        + $"v={g.velocityBody.magnitude:F0}m/s 待抛={plan.StagesLeft} "
-                        + $"池={pool:F0}kg 罐={tank:F0}kg 油比={frac:F2} 网络={te?.propulsion.Count ?? 0} 质量={te?.AggregatedStats.mass ?? 0f:F0}kg 燃烧={g.HasActiveBurn}");
-                }
-
-                bool due;
-                if (plan.FuelFraction > 0.0)
-                {
-                    // 2026-10-28：燃烧中不切级（先把本级最后一点 ΔV 用完）；熄火/已空才切。
-                    due = AutoStageCore.ShouldStageByFuel(pool, cap, plan.FuelFraction,
-                        g.HasActiveBurn, plan.Elapsed, plan.MinSeconds);
-
-                    // 2026-10-28 临时探针：抛级判据的**输入**（池/罐容/油比/燃烧）+ 罐件权威账本。
-                    if (Prefs.DevMode && plan.ProbeSteps < 8)
-                    {
-                        plan.ProbeSteps++;
-                        double tankSum = SumTankKg(g);
-                        TickLog($"[抛级判据] G{g.GroupId} 池={pool:F0}kg 罐容={cap:F0}kg "
-                            + $"油比={(cap > 0.0 ? pool / cap : -1.0):F3} 燃烧={g.HasActiveBurn} "
-                            + $"已跑={plan.Elapsed:F1}s due={due}｜罐件Σ={tankSum:F0}kg 网络={te?.propulsion.Count ?? 0}"
-                            + $" 群质量={(te != null ? GetGroupMass(g, GetGroupPropulsionSource(g)) : 0.0):F0}kg");
-                    }
-                }
-                else
-                {
-                    plan.SecondsToStage -= dt;
-                    due = plan.SecondsToStage <= 0.0;
-                }
-                if (!due) continue;
-
-                var ng = TrySeparateStage(g, out string reason);
-                if (ng == null)
-                {
-                    Log.Message($"[发射] G{g.GroupId} 抛级失败：{reason}");
-                    autoStagePlans.RemoveAt(i);
-                    continue;
-                }
-
-                plan.StagesLeft--;
-                plan.Elapsed = 0.0;
-                // 2026-10-28：删掉"母舰 up×1500 占位再点火"——抛级后上升段有制导接手；
-                // 1500 m/s 径向冲量既非物理，也会把刚入轨的船打出目标轨道（实测：剩余 1500→1334）。
-                Log.Message($"[发射] 抛级 → G{ng.GroupId}；母舰 G{g.GroupId} 在烧={g.HasActiveBurn} 剩余待抛={plan.StagesLeft}");
-                if (plan.StagesLeft <= 0) autoStagePlans.RemoveAt(i);
-            }
-        }
 
         /// <summary>
         /// **落地船的纯解析档**（2026-10-28 用户裁定）：落地后固连坐标不变，
@@ -4473,29 +5027,27 @@ namespace PioneerFramework
         {
             foreach (var group in groups.Values)
             {
-                if (!group.HasPowerOrHeat) continue;
+                if (!group.powerThermal.HasPowerOrHeat) continue;
                 group.StepPowerThermal(group.BuildPowerInputs(dtSeconds));
             }
         }
 
         protected virtual void UpdateAllMovements(TimeScaleManager timeScaleManager)
+            => UpdateAllMovements(timeScaleManager, timeScaleManager?.CurrentPhysicsStep);
+
+        /// <summary>B（2026-11-02）：船步用**显式区间**跑。天体事务先提交，时钟的 activeStep 已清空；
+        /// 这里用提交前捕获的 `PhysicsStep` 提供 dt/子步/tick，不再依赖 `timeScaleManager.CurrentPhysicsStep`。</summary>
+        private void UpdateAllMovements(TimeScaleManager timeScaleManager, PhysicsStep? step)
         {
             if (warmupPhysicsStep) return;   // JIT 预热调用：编译完方法体即返回，不碰状态
             // ★ 2026-10-01 第三轮：**从函数第一行起**计时（此前只圈 `ApplySteering` 之后 ⇒
             //   `dt/physicsTick` 与 `celestialRef.Get()` 这段"未计时头"不在任何阶段里 —— 实测有一条
             //   3.16 ms 的步（t=27782，燃烧中）五段合计只有 78 µs，时间就落在这类缝里）。
             long phSteer = PerfProbe.PhaseClockStart();
-            double dtSeconds = UPDATE_INTERVAL_TICKS;
-            int subSteps = 1;
-            double physicsTick = Find.TickManager.TicksGame;
-            
-            if (timeScaleManager != null)
-            {
-                dtSeconds = timeScaleManager.PhysicsStepSeconds;
-                subSteps = timeScaleManager.SubSteps;
-                physicsTick = timeScaleManager.GetPhysicsTick();
-            }
-            double physicsStartTick = timeScaleManager?.CurrentPhysicsStep?.StartTick ?? physicsTick;
+            double dtSeconds = step?.Duration ?? UPDATE_INTERVAL_TICKS;
+            int subSteps = step?.SubSteps ?? 1;
+            double physicsTick = step?.EndTick ?? (timeScaleManager?.GetPhysicsTick() ?? Find.TickManager.TicksGame);
+            double physicsStartTick = step?.StartTick ?? physicsTick;
             
             var celestialMgr = celestialRef.Get();
             if (celestialMgr == null) return;
@@ -4507,7 +5059,7 @@ namespace PioneerFramework
 
             // ── 手动操舵（每物理步）：平移/旋转/SAS 输入应用 + 输入打断清队列（D10）──
             // ★ 2026-10-01：五个阶段各自圈时（`PerfProbe.PhaseClock*`）⇒ 步尖峰那行能直接指认"是哪一段贵"
-            ApplySteering(dtSeconds);
+            ApplySteering(dtSeconds, celestialMgr, physicsStartTick);
             PerfProbe.PhaseClockEnd(PerfProbe.PhaseSteer, phSteer);
 
             // ── [A8] 解析搬运：每步记账（`m·dv/ve`，与悬浮解析档同一个消耗口）+ 到达清单 ──
@@ -4524,7 +5076,7 @@ namespace PioneerFramework
             // ── 物理步首：统一施加上一步累积的合冲量（burn/碰撞动量交换/爆炸/手动 ΔV），
             //    然后清零。并行区此后只累积新冲量，不直接改速度。──
             long phImpulse = PerfProbe.PhaseClockStart();
-            ApplyPendingImpulses();
+            ApplyPendingImpulses(physicsStartTick);
             PerfProbe.PhaseClockEnd(PerfProbe.PhaseImpulse, phImpulse);
 
             // ── §5 电/热闭环（2026-10-22 步 4/5）：每物理步、每群一次，**只读派生缓存** ──
@@ -4534,8 +5086,19 @@ namespace PioneerFramework
             StepAllGroupsPowerThermal((float)dtSeconds);
             // 动量轮 + RCS 卸载（2026-10-26）：紧跟电/热步，主线程写、并行区只读。
             StepAllGroupsWheel((float)dtSeconds);
+            // B7a：P0-1 饱和分支的实际执行器角冲量容量（轮/RCS；操纵面在气动评估里加）。
+            PrepareActualActuatorCapacities(dtSeconds);
             // 自动抛级（2026-10-27 地表发射演示）：主线程、按时间阈值抛级并给下一级点火。
             StepAutoStagePlans(dtSeconds);
+            // 2026-12-25 惰性气动：先采样本步大气上下文（无介质 ⇒ 不建/不维护表、并行区不进气动热路径）。
+            PrepareAeroContextPlan(celestialMgr, physicsStartTick);
+            // B1：单 part T2 气动表的按几何版本重烘（主线程；只对 useAeroTable 且本步在大气介质内的组）。
+            PrepareGroupAeroTables();
+            // 2026-12-24/25：主线程预判本步哪些组属于 T2 大气气动组（供时间尺度精度限制 / P0-1 fast-path 判定）。
+            PrepareAeroPrecisionPlan();
+            // B2b1：操纵面实际偏转按通道速率限速（主线程；命令由 ApplySteering 写入）。
+            // B6b-2：子步组在 ComputeGroupPhysics 的子步循环内按 subDt 推进，这里跳过。
+            StepFlightControl(dtSeconds);
 
             // PERF-5：小规模回退顺序——预分配数组存结果，编组数低于阈值走顺序循环，避免并发容器分配
             long phPhysics = PerfProbe.PhaseClockStart();
@@ -4642,6 +5205,13 @@ namespace PioneerFramework
                 }
             }
 
+            // SOI 偏移表：每 tick 每帧根一次，组内判据只做加法。
+            for (int i = 0; i < movableGroups.Count; i++)
+            {
+                int root = celestialMgr.GetReferenceFrameId(movableGroups[i].CelestialBodyId);
+                if (root >= 0) celestialMgr.PrefetchSoiOffsets(root, physicsStartTick);
+            }
+
             if (movableGroups.Count < PARALLEL_PHYSICS_MIN_GROUPS)
             {
                 for (int i = 0; i < movableGroups.Count; i++)
@@ -4663,6 +5233,10 @@ namespace PioneerFramework
                 }
             }
             PerfProbe.PhaseClockEnd(PerfProbe.PhaseGroupPhysics, phPhysics);
+            // 2026-12-24 E_model + 手动/SAS 目标级 Exit / 姿态 ECC 残差入账（主线程；正常步早退）。
+            ProcessAeroExpectations(dtSeconds, physicsTick, movableGroups);
+            // B7c：主线程落账（轮动量/RCS 工质）；并行区只产生 pending 与环境读取。
+            ApplyActualControlAllocations();
 
             // ★ 主循环应用段（含燃烧诊断/日志、工质账、EndBurn、计划节点处理）：单独圈起来 ——
             //   这条路上有 **大量日志**（`[燃烧·对账]`/`[燃烧·诊断]`），是"步尖峰"的头号嫌疑之一。
@@ -4689,12 +5263,16 @@ namespace PioneerFramework
                 var result = physicsResults[ri];
                 if (!groups.TryGetValue(result.GroupId, out var group)) continue;
 
+                // ECC-2：解析悬浮退出意图只在这里提交（并行区只写 result，不改持久档位、不写日志）。
+                if (result.HoverAnalyticExitIntent)
+                    CommitHoverAnalyticExit(group, result.HoverAnalyticExitReason);
+
                 // §5（用户 2026-10-26 裁定：欠电 ⇒ 拒绝点火）：本步推进拿不到全额电力 ⇒
                 // 直接熄火（**主线程唯一写点**；与"工质尽"的 EndBurn 同一条退场路径）。
                 // 并行区只置 `BurnStarvedNoPower` 标记（不碰 group 状态）。
                 if (result.BurnStarvedNoPower)
                 {
-                    group.BurnEndedByPower = true;
+                    group.powerThermal.BurnEndedByPower = true;
                     group.EndBurn();
                 }
 
@@ -4758,7 +5336,7 @@ namespace PioneerFramework
                         {
                             var slice = slices[i];
                             float share = mfTotal > 0f ? (float)result.PropellantConsumed * (slice.massFlow / mfTotal) : 0f;
-                            float actual = ConsumeGroupPropellant(group, slice.network.propellant, share);
+                            float actual = ConsumeGroupPropellant(group, slice.network, share);
                             totalConsumed += actual;
 
                             // 2026-10-28 临时探针（用户实报"只有第一级能用"）：**三本账同框**——
@@ -4785,7 +5363,7 @@ namespace PioneerFramework
                                     double perFuel = gd.flowKgPerSec / slice.network.MassFlow;
                                     double airNeed = AirBreathingCore.AirRequired(actual, perFuel);
                                     if (airNeed > 0.0 && gd.propellant != null)
-                                        ConsumeGroupPropellant(group, gd.propellant, (float)airNeed);
+                                        ConsumeGroupPropellant(group, slice.network, (float)airNeed);
                                 }
                             }
                         }
@@ -4833,6 +5411,8 @@ namespace PioneerFramework
                         trackedManeuvers.Remove(group.GroupId);
                         alignStateByGroup.Remove(group.GroupId);
                         PhysicsLogMessage($"[Burn] Group {group.GroupId} burn completed: 实际时长={(group.burnActualStartTick >= 0.0 ? physicsTick - group.burnActualStartTick : 0.0):F0}s appliedDv={group.appliedBurnDV:F1} m/s actualDv(mass,veBurn={veBurn:F0})={actualDv:F1} m/s（比值 {(group.appliedBurnDV > 1e-9 ? actualDv / group.appliedBurnDV : 0.0):F4}）propellant={group.burnConsumedPropellant:F1} kg (propellantOut={allNetworksExhausted})｜全部网络合并 ve={veMerged:F0}（**非执行器所用**，仅参考）");
+                        if (PerfProbe.Enabled)
+                            eccLedger.RecordDeltaV(group.appliedBurnDV, actualDv);
                         group.burnActualEndTick = physicsTick;
                         LogNonRootBurnState(group, physicsTick, "收工后");   // 批5.B 探针（见方法注释）
                         LogRendezvousTrack(group, "烧完", group.appliedBurnDV);   // 交会轨迹读数：烧完那一刻
@@ -4984,7 +5564,7 @@ namespace PioneerFramework
                                 if (n.HasRcsEngines != rcsClass) continue;
                                 okActive++;
                                 double share = dmTotal * (n.MassFlow / mfTotal);
-                                float actual = ConsumeGroupPropellant(group, n.propellant, (float)share);
+                                float actual = ConsumeGroupPropellant(group, n, (float)share);
                                 if (actual < share - 0.001) okExhaustedCount++;
                             }
                             okExhausted = okActive == 0 || okExhaustedCount >= okActive;
@@ -5009,7 +5589,7 @@ namespace PioneerFramework
                         dtSeconds > 0.0 ? result.OrbitKeepingDvCost / dtSeconds : 0.0,
                         result.SyncBodyPos, result.SyncBodyVel);   // 批5.C 巡检探针（"全打上"版）
                 }
-                if (physicsPreparation == null && MoonRendezvousAcceptanceRunner.IsArmed)
+                if (MoonRendezvousAcceptanceRunner.IsArmed)
                     MoonRendezvousAcceptanceRunner.Tick(physicsTick, this);   // 绕月交会：自动判定（每步查一次）
                 PerfProbe.ApplySubClockEnd(PerfProbe.ApplySubBurnProbe, apBp);
 
@@ -5019,7 +5599,23 @@ namespace PioneerFramework
 
             PerfProbe.PhaseClockEnd(PerfProbe.PhaseApply, phApply);
 
-            if (physicsPreparation == null) CompleteMovementStep(physicsTick, celestialMgr);
+            CompleteMovementStep(physicsTick, celestialMgr);
+        }
+
+        /// <summary>
+        /// 更新通用飞行历史（主线程；每物理步一次）：最高高度与“是否曾达到物理大气顶”。
+        /// 只写本组字段；不参与积分/碰撞/时间基，不改变任何既有物理判据。
+        /// </summary>
+        private void UpdateFlightHistory(SpaceEntityGroup group, double physicsTick, CelestialBodyManager celestialMgr)
+        {
+            if (group == null || !group.IsActive) return;
+            if (group.CelestialBodyId < 0) return;
+            CelestialBodyInfo? body = celestialMgr?.GetBodyById(group.CelestialBodyId);
+            if (body == null || !(body.radius > 0.0)) return;
+            double alt = group.GetBodyPosition(physicsTick).v.magnitude - body.radius;
+            if (alt > group.flightMaxAltitudeMeters) group.flightMaxAltitudeMeters = alt;
+            if (!group.flightHasExitedAtmosphere && body.atmosphereThickness > 0.0 && alt >= body.atmosphereThickness)
+                group.flightHasExitedAtmosphere = true;
         }
 
         private void CompleteMovementStep(double physicsTick, CelestialBodyManager celestialMgr)
@@ -5028,6 +5624,12 @@ namespace PioneerFramework
             var groupsToCheck = groupsToCheckScratch;
             var movableGroups = movableGroupsScratch;
             if (PerfProbe.Enabled) PerfProbe.GroupsToCheckConsume(groupsToCheck.Count, movableGroups.Count);
+            // 2026-12-28：主线程更新通用飞行历史（最高高度 / 是否出过大气层），供安全接地事件与读档结果使用。
+            foreach (int historyGroupId in groupsToCheck)
+            {
+                if (!groups.TryGetValue(historyGroupId, out var historyGroup)) continue;
+                UpdateFlightHistory(historyGroup, physicsTick, celestialMgr);
+            }
             long apCollision = PerfProbe.ApplySubClockStart();   // apply 细分②：碰撞检查
             foreach (int groupId in groupsToCheck)
             {
@@ -5035,6 +5637,13 @@ namespace PioneerFramework
                 CheckPlanetCollision(group, physicsTick);   // ⚠ 传物理时钟：撞击判据与经纬度都用它
             }
             PerfProbe.ApplySubClockEnd(PerfProbe.ApplySubCollision, apCollision);
+
+            // SOI 换系（2026-11-04）：碰撞之后、机动之前；盒 SOI，1.01R 出 / 0.99R 进。
+            foreach (int groupId in groupsToCheck)
+            {
+                if (!groups.TryGetValue(groupId, out var group)) continue;
+                CheckGroupSoi(group, celestialMgr, physicsTick);
+            }
 
             // 精度限制和偏好恢复统一在物理批次边界仲裁。
 
@@ -5055,7 +5664,7 @@ namespace PioneerFramework
                         && SteeringController.GroupId == group.GroupId
                         && (SteeringController.AnyRotation || SteeringController.SasKind != SasTargetKind.None);
                     if (hadAutoAlign && !manualRotation)
-                        group.angularVelocity = DVector3.zero;
+                        group.SetControlTargetOmega(DVector3.zero);   // P0-1：下一步由闸门消旋（外力矩不再被即时吞掉）
                     continue;
                 }
 
@@ -5357,18 +5966,8 @@ namespace PioneerFramework
                 //   `burnDirectionSystem` 与 `pendingAlignDir`。**不能放在这里** —— 门过不去会 `continue`，
                 //   放这里的块永远执行不到（我第一版就是这么写的，实测 `带角度点火：残留 79.5°` ✗✗）。
 
-                bool hadOrbitKeeping = group.HasOrbitKeeping;
-                HashSet<int>? savedWhitelist = group.orbitKeepingWhitelist != null
-                    ? new HashSet<int>(group.orbitKeepingWhitelist) : null;
-
-                if (group.IsCircularOrbit)
-                    group.ExitCircularOrbit();
-
-                if (hadOrbitKeeping)
-                {
-                    group.HasOrbitKeeping = true;
-                    group.orbitKeepingWhitelist = savedWhitelist;
-                }
+                // ECC-3：点火前交还物理权威；圆轨保持是机动计划刻意开的，退出圆轨时保留。
+                group.RequirePhysics(physicsTick, "maneuver ignition", preserveOrbitKeeping: group.HasOrbitKeeping);
 
                 DVector3 relPos2 = group.positionBody;
                 DVector3 relVel2 = group.velocityBody;
@@ -5411,7 +6010,7 @@ namespace PioneerFramework
                     burnSeconds = burnSecForCenter,
                     networks = pm.useNetworks != null ? ManeuverNetworkMode.Explicit : ManeuverNetworkMode.InheritPlayer,
                     useNetworks = pm.useNetworks,
-                    useRcs = pm.useNetworks == null && group.enabledNetworkRcsOnly,
+                    useRcs = pm.useNetworks == null && group.propulsionSelection.enabledNetworkRcsOnly,
                     hasSolution = true,
                     radialDV = pm.radialDV,
                     tangentialDV = pm.tangentialDV,
@@ -5671,487 +6270,6 @@ namespace PioneerFramework
         /// "每检查周期重挂一次引导 + 重算一次不可行的 Lambert" ⇒ **无限循环刷日志**
         /// （实测 755 轮、每轮 2 行，同时永不收敛也永不告诉玩家）。到终点就如实放弃并通知玩家。
         /// </summary>
-        private void DegradeToApproach(SpaceEntityGroup group, SpaceEntityGroup target, DVector3 aimOffset, string cause)
-        {
-            if (group == null || target == null) return;
-            if (group.rendezvousIsApproach)
-            {
-                double distNow = (target.positionBody + aimOffset - group.positionBody).magnitude;
-                PhysicsLogWarning($"[Guidance] Group {group.GroupId} 交会中止：已在滚动接近模式且仍不可行（{cause}）· 距离 {distNow / 1000.0:F0}km");
-                Messages.Message($"Group {group.GroupId}：交会无法完成（{cause}），已中止。若两者轨道差得远，请先用「转移到圆轨」变轨再交会。", MessageTypeDefOf.RejectInput, false);
-                group.ClearRendezvousGuidance();
-                return;
-            }
-            group.RegisterApproachGuidance(target.GroupId, group.rendezvousUseNetworks, aimOffset);
-            double distM = (target.positionBody + aimOffset - group.positionBody).magnitude;
-            double etaH = distM / ApproachMaxClosingSpeed / 3600.0;
-            PhysicsLogMessage($"[Guidance] Group {group.GroupId} 精确交会 → 滚动接近（原因：{cause}）：动态 tof=距离/{ApproachMaxClosingSpeed:F0}m/s 修正量有界；当前距离 {distM / 1000.0:F0}km ⇒ 限速下约 {etaH:F1} 小时到达（远距降级会慢，属预期）");
-            Messages.Message($"Group {group.GroupId}：精确交会已转为滚动接近（{cause}）",
-                MessageTypeDefOf.NeutralEvent, false);
-        }
-
-        /// <summary>相位差（弧度，>0 = 本船落后需要追）：用两船相对中心天体的相位角算。</summary>
-        private double PhaseErrorRadians(SpaceEntityGroup group, SpaceEntityGroup target, double gm)
-        {
-            if (group == null || target == null) return 0.0;
-            DVector3 rA = group.positionBody, rB = target.positionBody;
-            DVector3 nA = DVector3.Cross(rA, group.velocityBody);
-            if (nA.sqrMagnitude < 1e-12) return 0.0;
-            DVector3 n = nA.normalized;
-            // 目标在本船轨道面上的分量角
-            DVector3 rBp = rB - n * DVector3.Dot(rB, n);
-            if (rBp.sqrMagnitude < 1e-6 || rA.sqrMagnitude < 1e-6) return 0.0;
-            double cosA = Math.Max(-1.0, Math.Min(1.0, DVector3.Dot(rA.normalized, rBp.normalized)));
-            double angle = Math.Acos(cosA);
-            // 目标在本船速度方向的哪一侧（>0 = 在前方 = 本船落后）
-            double side = DVector3.Dot(DVector3.Cross(rA, rBp), n);
-            return side >= 0.0 ? angle : -angle;
-        }
-
-        /// <summary>主推轴与目标方向的夹角（度）。无主推轴（全向类）返回 0。</summary>
-        private double MainAxisBurnAngleDeg(SpaceEntityGroup group, DVector3 targetDir)
-        {
-            DVector3 axis = GetMainThrustAxisSystem(group);
-            if (axis.sqrMagnitude < 1e-12 || targetDir.sqrMagnitude < 1e-12) return 0.0;
-            double dot = Math.Max(-1.0, Math.Min(1.0, DVector3.Dot(axis.normalized, targetDir.normalized)));
-            return Math.Acos(dot) * Mathf.Rad2Deg;
-        }
-
-        /// <summary>
-        /// 预对准开始日志：给出"当前夹角 / 按动量轮限速需要多久 / 距节点还有多久"三个数，
-        /// 让"对准有没有留够时间"当场可判（预对准不耗料，故不涉及工质）。
-        /// </summary>
-        private void LogPreAlignStarted(SpaceEntityGroup group, int executeTick, double physicsTick)
-        {
-            double angleDeg = MainAxisBurnAngleDeg(group, group.pendingAlignDir);
-            double rateDegS = Math.Max(group.MaxAngularRate, 1e-6) * Mathf.Rad2Deg;
-            PhysicsLogMessage($"[预对准] G{group.GroupId} 开始转向下一条机动：主推轴夹角 {angleDeg:F1}°（按 {rateDegS:F1}°/s 约需 {angleDeg / rateDegS:F0}s，节点 T-{executeTick - physicsTick:F0}s）");
-        }
-
-        // ══════════════════════════════════════════════════════════════════════════════════
-        // 批7 #2（2026-09-30）：阶梯规划的**本拍预取** —— 把"这一拍要重规划的组"的 `MakePlan`
-        // 先**并行**算出来（k 个组从 Σ(k) 变 ≈max(k)；实测天花板：8 组同拍 12.49 → 2.95 ms，4.24×），
-        // 主循环里照旧**串行提交**（排队/日志/状态写入一律留在主线程，R4 纪律）。
-        //
-        // ⚠ **行为不可能变**，靠三道保险：
-        //   ① 预取只搬**纯计算**（`MakePlan` 是 (OrbitView, OrbitView, tick, Params) 的纯函数）；
-        //   ② 主循环用到它之前**核对输入指纹**（两个 `OrbitView` 的 r/v **逐位**、tick、以及三个会变的
-        //      Params 来源）—— 不一致 ⇒ **回退到原来那行内联调用**（结果必然正确）；
-        //   ③ 预取是**最优努力**：没预取到、或预取多了没用上，都只是"少省一点"，不影响任何语义。
-        // ══════════════════════════════════════════════════════════════════════════════════
-        private struct LadderPrefetch
-        {
-            public double physicsTick;
-            public OrbitView self, goal;
-            public double desiredDistance, matchDistance, safeRadius;
-            public RendezvousLadder.Rung rung;
-            public List<PlanNode>? nodes;
-            public string? status;
-        }
-
-        private Dictionary<int, LadderPrefetch> ladderPrefetch = new();
-
-        /// <summary>本进程内**内联**阶梯规划被调用的次数（只喂 `[阶梯·耗时]` 的 `#序号`，DevMode 用）。</summary>
-        private int ladderPlanCalls;
-
-        /// <summary>后台 200 次 warmup 的曲线（完成前为 null）；由 `GameComponentTick` 在主线程打一次。</summary>
-        private string? ladderWarmBg;
-
-        /// <summary>本拍预取的阶梯计划（`UpdateRendezvousGuidance` 开头调一次；主循环里消费）。</summary>
-        private void PrefetchLadderPlans(double physicsTick)
-        {
-            long pfClock = Prefs.DevMode ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            ladderPrefetch.Clear();
-            var mgr = celestialRef.Get();
-            if (mgr == null) return;
-
-            // ── 串行：筛候选 + 快照输入（只读；与主循环同序） ──
-            var ids = new List<int>();
-            var selfs = new List<OrbitView>();
-            var goals = new List<OrbitView>();
-            var parsList = new List<RendezvousLadder.Params>();
-            foreach (var g in groups.Values)
-            {
-                if (!g.HasRendezvousGuidance || !g.IsMovable || !g.ladderEnabled) continue;
-                if (g.HasActiveBurn && !g.burnIsCorrection) continue;
-                if (physicsTick - g.ladderLastPlanTick < g.ladderMinReplanSeconds) continue;   // 节流没过 ⇒ 本拍不规划
-                if (!groups.TryGetValue(g.rendezvousTargetId, out var tgt) || !tgt.IsActive) continue;
-                // 走新律的组在主循环里**提前 return**、到不了阶梯块 ⇒ 别为它们白算（预取要最优努力，别浪费）
-                if (UseNewRendezvousLaw && !g.rendezvousIsApproach && tgt.CelestialBodyId == g.CelestialBodyId) continue;
-                if (!OrbitAdapter.TryToOrbitView(g, mgr, physicsTick, out OrbitView s)) continue;
-                if (!OrbitAdapter.TryToOrbitView(tgt, mgr, physicsTick, out OrbitView t)) continue;
-
-                ids.Add(g.GroupId);
-                selfs.Add(s);
-                goals.Add(t);
-                parsList.Add(new RendezvousLadder.Params
-                {
-                    DesiredDistance = g.EffectiveRendezvousGoal.distanceTol,
-                    MatchDistance = g.rendezvousMatchDist,
-                    MaxClosingSpeed = 100.0,
-                    MaxPhasingOrbits = 5.0,
-                    MinRadius = GetBodySafeRadius(g.CelestialBodyId),
-                });
-            }
-            if (ids.Count == 0) return;
-
-            // ── 并行：每组各写自己的槽位（单项成本取实测量级 ~1.7 ms 是保守的） ──
-            int n = ids.Count;
-            var rungs = new RendezvousLadder.Rung[n];
-            var nodesArr = new List<PlanNode>[n];
-            var statusArr = new string[n];
-            ParallelOps.For(n, 2e-3, k =>
-            {
-                rungs[k] = RendezvousLadder.MakePlan(selfs[k], goals[k], physicsTick, parsList[k],
-                    out List<PlanNode> nodes, out string status);
-                nodesArr[k] = nodes;
-                statusArr[k] = status;
-            });
-
-            // ── 串行：入表（键 = 组 id；指纹随条目一起存） ──
-            for (int k = 0; k < n; k++)
-                ladderPrefetch[ids[k]] = new LadderPrefetch
-                {
-                    physicsTick = physicsTick,
-                    self = selfs[k],
-                    goal = goals[k],
-                    desiredDistance = parsList[k].DesiredDistance,
-                    matchDistance = parsList[k].MatchDistance,
-                    safeRadius = parsList[k].MinRadius,
-                    rung = rungs[k],
-                    nodes = nodesArr[k],
-                    status = statusArr[k],
-                };
-
-            // 慢预取读数（2026-10-19）：2.1ms 引导尖峰到底是一份重几何，还是多组同拍重规划。
-            if (pfClock != 0)
-            {
-                double pfMs = (System.Diagnostics.Stopwatch.GetTimestamp() - pfClock) * 1000.0
-                              / System.Diagnostics.Stopwatch.Frequency;
-                if (pfMs > 2.0)
-                {
-                    var sb = new System.Text.StringBuilder();
-                    sb.Append(System.Globalization.CultureInfo.CurrentCulture, $"[阶梯·预取] {pfMs:F1} ms｜{n} 份");
-                    for (int k = 0; k < n; k++)
-                        sb.Append(System.Globalization.CultureInfo.CurrentCulture, $" G{ids[k]}/{rungs[k]}");
-                    PhysicsLogMessage(sb.ToString());
-                }
-            }
-        }
-
-        /// <summary>
-        /// 取本拍预取的阶梯计划：**只有输入指纹与当下完全一致才认**（逐位比 r/v + tick + 三个 Params 来源）。
-        /// 认不了就返回 false ⇒ 调用点回退到内联 `MakePlan`（行为与没有预取时**一模一样**）。
-        /// </summary>
-        private bool TryUseLadderPrefetch(SpaceEntityGroup group, OrbitView self, OrbitView goal,
-            double physicsTick, double desiredDistance, double matchDistance, double safeRadius,
-            out RendezvousLadder.Rung rung, out List<PlanNode> nodes, out string status)
-        {
-            rung = default;
-            nodes = new List<PlanNode>();
-            status = "";
-            if (!ladderPrefetch.TryGetValue(group.GroupId, out LadderPrefetch p)) return false;
-            if (p.physicsTick != physicsTick) return false;
-            if (!p.self.r.Equals(self.r) || !p.self.v.Equals(self.v)) return false;      // 逐位（`DVector3.Equals` 按位）
-            if (!p.goal.r.Equals(goal.r) || !p.goal.v.Equals(goal.v)) return false;
-            if (p.desiredDistance != desiredDistance || p.matchDistance != matchDistance || p.safeRadius != safeRadius)
-                return false;
-            if (p.nodes == null || p.status == null) return false;
-
-            rung = p.rung;
-            nodes = p.nodes;
-            status = p.status;
-            return true;
-        }
-
-        /// <summary>
-        /// **闭式霍曼的 DevMode 影子对照**（2026-10-21 正确性保险；交接 §11.36-N「若要加保险」）。
-        ///
-        /// 闭式霍曼与旧搜索**不再逐位相同**（台架：Δv ≤0.01%、点火时刻 ≤0.11% 周期）。这条探针让
-        /// 这种差异在**每一份真实计划上**自证一次，而不是只靠语料：同一几何再跑一次原搜索，
-        /// 把两边的 Δv 与点火时刻差打进日志。
-        ///
-        /// · **不参与任何决策**：结果只打日志、随即丢弃（计划/节点/组状态一个字段都不动）；
-        /// · **默认关**：`DebugShadowCompareClosedForm` 打开才跑（每份闭式计划多一次搜索 ≈1.7–2.7 ms，
-        ///   用户 2026-10-21 令"不允许增加性能消耗" ⇒ 关着时调用点只多读一个 static bool）；
-        /// · 调用点在 `[阶梯·耗时]` 计时块**之后** ⇒ 不污染规划成本读数；
-        /// · 搜索侧无解/抛异常也只打一行（闭式已给出计划，不影响）。
-        /// </summary>
-        private void ShadowCompareClosedFormHohmann(SpaceEntityGroup group, OrbitView self, OrbitView goal,
-            double now, List<PlanNode> nodes)
-        {
-            try
-            {
-                (DVector3 sv1, double st1, DVector3 sv2, double st2) =
-                    OrbitalManeuverCalculator.DeltaVAndTimeForHohmannTransfer(self, goal, now, coplanar: false);
-                if (double.IsNaN(st1) || double.IsInfinity(st1) || double.IsNaN(st2) || double.IsInfinity(st2))
-                {
-                    Log.Message($"[引导·影子对照] G{group.GroupId} 搜索侧无解（闭式已给出计划，不影响）");
-                    return;
-                }
-                double dvSearch = sv1.magnitude + sv2.magnitude;
-                double dvClosed = RendezvousLadder.TotalDv(nodes);
-                double rel = dvSearch > 1e-9 ? Math.Abs(dvClosed - dvSearch) / dvSearch : 0.0;
-                double utDelta = nodes.Count > 0 ? Math.Abs(nodes[0].ut - st1) : double.NaN;
-                double period = self.period;
-                double utRel = period > 0.0 ? utDelta / period : double.NaN;
-                Log.Message($"[引导·影子对照] G{group.GroupId} Δv 闭式 {dvClosed:F2} / 搜索 {dvSearch:F2} m/s" +
-                            $"（相对差 {rel:P2}）｜点火 UT 差 {utDelta:F0} s（{utRel:P2} 周期）");
-            }
-            catch (Exception ex)
-            {
-                Log.Message($"[引导·影子对照] G{group.GroupId} 搜索侧抛异常（闭式已给出计划，不影响）：" +
-                            $"{ex.GetType().Name}: {ex.Message}");
-            }
-        }
-
-        /// <summary>
-        /// 交会/接近引导：为处于引导的群组按实际状态修正轨迹（MechJeb 式"评估→修正→冷却"节奏）。
-        /// 两种模式共用一套引擎：
-        /// - 精确交会（rendezvousIsApproach=false）：出发段点火后生效，固定到达时刻，巡航 Lambert + 终端消速；
-        /// - 近距离接近（rendezvousIsApproach=true）：登记即生效，到达时刻按当前距离动态重算（tof=dist/限速），
-        ///   巡航 Lambert 拦截 + 终端"消速+温柔收拢"，贴近且相对速度归零即完成。
-        /// 无引导 / 燃烧中 / 队列里还有未执行机动（出发段或玩家接管）时跳过。
-        /// 巡航段：检查节流（30s）+ 预测脱靶量门控（&lt; 2km 视为 on-course 零烧），脱靶才 Lambert 修正；
-        /// 终端段（tof &lt; 60s）：消相对速度。修正烧后冷却 60s，避免追逐残差。
-        /// 修正烧复用 StartBurn（固定惯性方向 + 工质消耗 + 撞行星保护）。
-        /// 计算成本：节流后每次检查 = 1~2 次解析传播 + 偶尔 1 次 Lambert（µs 级），无性能压力。
-        /// </summary>
-        private void UpdateRendezvousGuidance(double physicsTick)
-        {
-            PrefetchLadderPlans(physicsTick);   // 批7 #2：本拍要重规划的组先并行算好（见其文档的三道保险）
-            foreach (var group in groups.Values)
-            {
-                if (!group.HasRendezvousGuidance) continue;
-                if (!group.IsMovable) continue;
-                if (group.HasActiveBurn && !group.burnIsCorrection) continue; // 机动 burn 不打断；修正 burn 允许重规划
-
-                // 队列里还有未执行机动（出发段在排队 / 玩家新排队）→ 引导让位
-                // ★ B5：判据本体在 `BurnExecutorPolicy.GuidanceYieldsToQueue`（任何条目都让，不只 Manual ——
-                //   比纯规则 `PlanOwnerRules.GuidanceMustYieldTo` 严；台架同一份）
-                if (BurnExecutorPolicy.GuidanceYieldsToQueue(group.plannedManeuvers.Count)) continue;
-
-                // 出发段尚未执行（仅精确交会模式）：若机动已被弹出（被阻止/取消）则引导作废
-                // 接近模式无出发段（登记即生效），跳过此检查
-                if (!group.rendezvousArmed && !group.rendezvousIsApproach)
-                {
-                    PhysicsLogMessage($"[Guidance] Group {group.GroupId} departure maneuver never executed, rendezvous guidance cancelled.");
-                    group.ClearRendezvousGuidance();
-                    continue;
-                }
-
-                if (!groups.TryGetValue(group.rendezvousTargetId, out var target) || !target.IsActive)
-                {
-                    PhysicsLogMessage($"[Guidance] Group {group.GroupId} rendezvous target {group.rendezvousTargetId} gone, guidance cancelled.");
-                    group.ClearRendezvousGuidance();
-                    continue;
-                }
-
-                // 瞄准偏移（跳帮落点）：目标局部系偏移 → 世界米偏移（含目标实体偏移与姿态旋转）。
-                // 零偏移 = 瞄准 group 中心（原行为）。
-                DVector3 aimOffset = ResolveTargetAimOffset(group, target);
-
-                DVector3 r1Rel = group.positionBody;
-                DVector3 v1Rel = group.velocityBody;
-
-                // ── 新远场律（2026-09-17 接线）──────────────────────────────────────
-                //   与纯测试台架**共用同一个入口** `RendezvousGuidanceLaw.Compose`（律只写一次）。
-                //   本分支只负责"取状态 / 定预算 / 选终端"，产出的 Δv 走**与旧路径共用的落地段**
-                //   （死区→可行性→撞行星保护→执行器→点火），故新律**原样继承**旧路径的全部保护。
-                //
-                //   口径差异（相对旧路径）：旧路径围绕"固定到达时刻 + 巡航 Lambert 修正"展开；
-                //   新律是**无截止时刻的反馈律**、自带分腿 ⇒ 不用 rendezvousArrivalTick，也**不设**
-                //   pendingAlignDir——旧预对准瞄的是"到达点消速方向"，对新律是错的目标，会与切向
-                //   nudge 打架（小 Δv 走 RCS 全矢量、大 Δv 由 burn 内部对准，都不需要它）。
-                if (UseNewRendezvousLaw && !group.rendezvousIsApproach
-                    && target.CelestialBodyId == group.CelestialBodyId)
-                {
-                    RunNewRendezvousLaw(group, target, aimOffset, r1Rel, v1Rel, physicsTick);
-                    continue;
-                }
-
-                // ⚠ 参考系前提（跨天体时显式挡住，不静默算错）：
-                //   `TryPredictTargetAtTick` 给的是**目标自己中心天体**系下的状态，而 r1Rel 是
-                //   追方中心天体系的 —— 两者只有在**同一中心天体**时才同系（旧路径隐含同一前提）。
-                //   跨天体（绕地追绕月）时两系相差一个平移与速度 ⇒ 新律会去追一个**幻影相位差**并
-                //   持续烧工质。这里退回旧路径（它至少还有脱靶量门控），并每检查周期报一次原因。
-                if (UseNewRendezvousLaw && !group.rendezvousIsApproach
-                    && target.CelestialBodyId != group.CelestialBodyId
-                    && physicsTick >= group.rendezvousLastCheckTick + NewLawControlDt)
-                {
-                    group.rendezvousLastCheckTick = physicsTick;
-                    PhysicsLogWarning($"[Guidance] Group {group.GroupId} 与目标 {target.GroupId} 的中心天体不同（{group.CelestialBodyId} vs {target.CelestialBodyId}）：新律的相位差需要同系状态，已退回旧路径。跨天体交会需先做参考系拼接（未实现）。");
-                }
-
-                // ── 巡航预对准（持续）：出发 burn 完成后立刻调头，为下一次主推（终端消速）提前对准 ──
-                // 终端 dv ≈ (目标到达速度 − 本船速度)，用当前相对速度方向做代理姿态；
-                // 终端点火时已对准 → 无转向死区（否则最后 180° 调头 + 4km/s 消速叠一起必炸）。
-                // 修正 burn 点火时由 burn 内部 AlignMainAxis 覆盖此姿态，烧完自动回归。
-                if (!group.HasActiveBurn)
-                {
-                    if (TryPredictTargetAtTick(target, group.rendezvousArrivalTick, out _, out var vTargetHold))
-                    {
-                        DVector3 killDir = (vTargetHold - group.velocityBody).normalized;
-                        if (killDir.sqrMagnitude > 1e-9)
-                            group.pendingAlignDir = killDir;
-                    }
-                }
-
-                double arrivalTick;
-                double tof;
-                if (group.rendezvousIsApproach)
-                {
-                    // 接近模式：动态到达时刻 = now + dist / 限速（修正量有界、轨道扰动小）；
-                    // 贴近且相对速度归零 → 接近完成
-                    double distNow = (target.positionBody + aimOffset - r1Rel).magnitude;
-                    double relvelNow = (target.velocityBody - v1Rel).magnitude;
-                    if (distNow < ApproachCompletionDistance && relvelNow < ApproachCompletionRelVel)
-                    {
-                        PhysicsLogMessage($"[Guidance] Group {group.GroupId} approach complete: dist={distNow:F0}m relvel={relvelNow:F1} m/s");
-                        Messages.Message($"Group {group.GroupId} 已接近 Group {group.rendezvousTargetId}（距离 {distNow:F0} m）", MessageTypeDefOf.TaskCompletion);
-                        group.ClearRendezvousGuidance();
-                        continue;
-                    }
-                    // ★ 时间律改成 **MJ 的形式**（2026-09-20，条目 16：我们抄错了 MJ）：
-                    //   `tof = 逐轴 d / min(√(2·d·a), 限速)`（见 `RendezvousGuidanceCore.ApproachTimeSeconds`）。
-                    //   ⚠ 旧写法是常数时间律 `tof = dist/50` ✗ + 一个"进 5 km 就 tof=1"的补丁压极限环 ✗✗；
-                    //     MJ 这条对距离**连续** ⇒ **补丁不需要了**（顺手删掉一个静默失效面）。
-                    double aApp = Math.Max(EstimateMainAcceleration(group), 0.01);
-                    // 相对位置在**本船 RTN**上分解（`r1Rel/v1Rel` 就是本船相对中心天体的状态 ⇒ 它的 RTN 即本船 RTN ✓）
-                    DVector3 rhatA = r1Rel.normalized;
-                    DVector3 hhatA = DVector3.Cross(r1Rel, v1Rel).normalized;
-                    DVector3 thatA = DVector3.Cross(hhatA, rhatA);
-                    DVector3 relA = target.positionBody + aimOffset - r1Rel;      // 本船 → 目标
-                    tof = Math.Max(RendezvousGuidanceCore.ApproachTimeSeconds(
-                        DVector3.Dot(relA, rhatA), DVector3.Dot(relA, thatA), DVector3.Dot(relA, hhatA),
-                        aApp, ApproachMaxClosingSpeed), 1.0);
-                    arrivalTick = physicsTick + tof;
-                }
-                else
-                {
-                    arrivalTick = group.rendezvousArrivalTick;
-                    tof = arrivalTick - physicsTick;
-                    if (tof <= 0.0)
-                    {
-                        // 到达点已过：交会完成（终端消速已在上个检查周期内完成），不追打
-                        PhysicsLogMessage($"[Guidance] Group {group.GroupId} rendezvous complete (arrival passed).");
-                        group.ClearRendezvousGuidance();
-                        continue;
-                    }
-                }
-
-                // ── 终端判定（动态）：固定窗口 60s，或「消相对速度所需时间已逼近剩余时间」→ 提前进终端 ──
-                // 巡航 Lambert 只保证到点位置、不保证到点速度；必须提前开始消速（相对速度大时动辄数百秒）。
-                bool inTerminal = tof < GuidanceTerminalWindow;
-                double aMain = EstimateMainAcceleration(group);
-                if (!inTerminal && aMain > 0.01
-                    && TryPredictTargetAtTick(target, arrivalTick, out _, out var vTermRel0))
-                {
-                    DVector3 drEst = target.positionBody + aimOffset - r1Rel;
-                    double distEst = drEst.magnitude;
-                    double relVel = (vTermRel0 - v1Rel).magnitude;
-                    // 终端 = 第二次主推（主引擎全力消速）：在"刹车距离"处入场——
-                    // 刹车距离 = relVel²/(2·aMain)，此时全力消速恰好覆盖剩余距离，到目标时速度归零。
-                    // 过早入场会停短（曾出现 ~1000km 停短）；过晚入场会冲过。
-                    double brakingDist = relVel * relVel / (2.0 * aMain);
-                    if (distEst <= brakingDist + 30000.0) // +30km 余量（引导 10s 节拍），末段位置收敛补正
-                        inTerminal = true;
-                }
-
-                // ── 巡航预对准（持续）：出发 burn 完成后立刻调头，为下一次主推（终端消速）提前对准 ──
-                // 终端 dv ≈ (目标到达速度 − 本船速度)，用当前相对速度方向做代理姿态；
-                // 终端点火时已对准 → 无转向死区。修正 burn 点火时由 burn 内部 AlignMainAxis 临时覆盖。
-                if (!group.HasActiveBurn)
-                {
-                    if (TryPredictTargetAtTick(target, arrivalTick, out _, out var vTargetHold))
-                    {
-                        DVector3 killDir = (vTargetHold - v1Rel).normalized;
-                        if (killDir.sqrMagnitude > 1e-9)
-                            group.pendingAlignDir = killDir;
-                    }
-                }
-
-                // 修正烧后冷却 + 检查节流：避免追逐残差与高频点火（on-course 时大多更新直接跳过）。
-                // 终端段跳过冷却（消速要连续迭代）；进行中的修正 burn 也不受冷却限制（允许打断重烧）。
-                if (!group.HasActiveBurn && !inTerminal
-                    && physicsTick < group.rendezvousLastBurnTick + GuidanceBurnCooldown) continue;
-                double checkInterval = inTerminal ? GuidanceTerminalCheckInterval : GuidanceCheckInterval;
-                if (physicsTick < group.rendezvousLastCheckTick + checkInterval) continue;
-                group.rendezvousLastCheckTick = physicsTick;
-
-                double gm = GetBodyGM(group.CelestialBodyId);
-                double missM = double.NaN;
-                DVector3 dv;
-
-                if (inTerminal)
-                {
-                    // 终端 = 第二次主推（主引擎全力消速）：dv = 目标速度 − 当前速度（4.4km/s 级）。
-                    // 入场已按刹车距离门控（relVel²/2aMain），全力消速恰好覆盖剩余距离 → 到目标速度归零。
-                    // 速度接近匹配但距离仍大时补位置收敛（轨迹整形），避免"停在远处"。
-                    if (!TryPredictTargetAtTick(target, arrivalTick, out _, out var vTargetRel))
-                        continue;
-                    DVector3 drClose = target.positionBody + aimOffset - r1Rel;
-                    double distClose = drClose.magnitude;
-                    dv = vTargetRel - v1Rel;
-                    double relVel = dv.magnitude;
-                    if (relVel < 100.0 && distClose > 10000.0)
-                    {
-                        // 速度已匹配但距离还大：补位置收敛（dr/tof，RCS 级小修正）
-                        dv = vTargetRel + drClose / Math.Max(tof, 1.0) - v1Rel;
-                    }
-                    double needDv = dv.magnitude; // 数学模型：主推 Δv（或末段综合 dv）
-                    // 对比日志：距离 + 相对速度 + 主推 Δv（数学模型目标）
-                    if (DebugDetailedSteering)
-                    {
-                        PhysicsLogMessage($"[Terminal] G{group.GroupId} tof={tof:F0}s dist={distClose / 1000.0:F0}km relVel={relVel:F1}m/s mainDv={needDv:F1}m/s");
-                    }
-                }
-                else
-                {
-                    // 巡航：预测脱靶量门控 → 只有真的会脱靶才修，on-course 零烧
-                    if (!TryPredictTargetAtTick(target, arrivalTick, out var r2Rel, out _))
-                        continue;
-                    DVector3 r2Aim = r2Rel + aimOffset;
-                    DVector3 r1ArrivalPred = OrbitMath.GetPositionAtTimeDelta(r1Rel, v1Rel, tof, gm);
-                    missM = (r1ArrivalPred - r2Aim).magnitude;
-                    if (double.IsNaN(missM) || missM < GuidanceMissThreshold)
-                        continue;
-                    TransferGeometry geom = group.rendezvousPrograde
-                        ? TransferGeometry.ShortWay : TransferGeometry.LongWay;
-                    DVector3 vi;
-                    try
-                    {
-                        (vi, _) = Gooding.Solve(gm, r1Rel, r2Aim, tof, geom);
-                    }
-                    catch (Exception)
-                    {
-                        continue; // 本次无解，下次再试
-                    }
-                    dv = vi - v1Rel;
-                }
-
-                ApplyGuidanceCorrection(group, target, aimOffset, gm, physicsTick, r1Rel, v1Rel, dv,
-                    inTerminal, inTerminal, tof, missM,
-                    group.rendezvousIsApproach ? "(approach)" : inTerminal ? "(terminal)" : "",
-                    newLawMode: false, deadbandMps: GuidanceBurnDeadband);
-            }
-        }
-
-        /// <summary>
-        /// 交会的**终点**：如实放弃并告诉玩家。不复用"降级到另一套引擎"——那在远目标上会算出
-        /// 没道理的账单（限速 167 小时 / 一次 3828 m/s 拦截），实测还会每周期重挂一次引导空转。
-        /// 消息里给出**可执行的下一步**（先用「转移到圆轨」变轨），而不是只报错。
-        /// </summary>
-        private void GiveUpRendezvous(SpaceEntityGroup group, SpaceEntityGroup target, DVector3 aimOffset, string cause)
-        {
-            if (group == null) return;
-            double distKm = target != null
-                ? (target.positionBody + aimOffset - group.positionBody).magnitude / 1000.0
-                : double.NaN;
-            PhysicsLogWarning($"[Guidance] Group {group.GroupId} 交会中止：{cause}（距离 {distKm:F0}km）");
-            Messages.Message($"Group {group.GroupId}：交会中止（{cause}）。若两者轨道相差较远，请先用「转移到圆轨」变轨后再交会。", MessageTypeDefOf.RejectInput, false);
-            group.ClearRendezvousGuidance();
-        }
 
         /// <summary>
         /// 引导修正烧的**落地段**（两条律共用）：死区 → 可行性 → 撞行星保护 → 执行器选择 → StartBurn。
@@ -6283,28 +6401,19 @@ namespace PioneerFramework
                 }
             }
 
-            // ⚠ 任何引导烧都必须先**退出圆轨解析模式**：圆轨群组的位置/速度每步由 GetCircularPositionAtTick
-            // /GetCircularVelocityAtTick 重算 ⇒ 冲量（pendingImpulse）会被静默抹掉，等于没烧。
-            // 机动点火路径早有这一步（见上面 hadOrbitKeeping 的保存/恢复），引导修正烧此前漏了
-            // ⇒ "登记即生效"的滚动接近对圆轨船完全无效（两艘放置船互相接近会原地不动，且日志全绿）。
-            if (group.IsCircularOrbit)
-            {
-                bool hadKeeping = group.HasOrbitKeeping;
-                HashSet<int>? keptWhitelist = group.orbitKeepingWhitelist;   // ExitCircularOrbit 会把它置空
-                group.ExitCircularOrbit();
-                if (hadKeeping)
-                {
-                    group.HasOrbitKeeping = true;                            // 圆轨保持是交会计划刻意开的，别丢
-                    if (keptWhitelist != null)
-                        group.orbitKeepingWhitelist = keptWhitelist;
-                }
+            // ⚠ 任何引导烧都必须先**交还物理权威**（ECC-3）：圆轨群组的位置/速度每步由
+            // GetCircularPositionAtTick/GetCircularVelocityAtTick 重算 ⇒ 冲量（pendingImpulse）会被静默抹掉。
+            // 机动点火路径同样先 RequirePhysics（preserveOrbitKeeping 保留计划刻意开的轨道保持），
+            // 引导修正烧此前漏了这一步 ⇒ "登记即生效"的滚动接近对圆轨船完全无效（两艘放置船互相接近会原地不动，且日志全绿）。
+            bool wasCircularForGuidance = group.IsCircularOrbit;
+            group.RequirePhysics(physicsTick, "guidance correction", preserveOrbitKeeping: group.HasOrbitKeeping);
+            if (wasCircularForGuidance)
                 PhysicsLogMessage($"[Guidance] Group {group.GroupId} 退出圆轨解析模式（修正烧要真的改轨道）");
-            }
 
             // 修正 burn 使用任务网络（继承出发机动的工质选择）；执行机构沿用既有 15 s 窗口判据。
             var rcsMc = group.GetLinkedMapComp();
             bool useRcs = false;
-            if (!group.enabledNetworkRcsOnly && rcsMc != null && rcsMc.HasRcs)
+            if (!group.propulsionSelection.enabledNetworkRcsOnly && rcsMc != null && rcsMc.HasRcs)
             {
                 double rcsMass = GetGroupMass(group, rcsMc);
                 double aRcs = rcsMc.RcsTotalThrust / Math.Max(rcsMass, 1.0);
@@ -6324,6 +6433,7 @@ namespace PioneerFramework
                 Log.Message($"[Guidance] Group {group.GroupId} 修正点火被拒（控制核心/欠电）dv={dv.magnitude:F1} {tag}");
                 return;
             }
+            if (PerfProbe.Enabled) eccLedger.RecordCorrection();
             group.rendezvousLastBurnTick = physicsTick; // 冷却：烧完等一个冷却期再评估
             if (trackedManeuvers.ContainsKey(group.GroupId))
                 trackedManeuvers[group.GroupId] = new ManeuverTracker { ExecutePhysicsTick = physicsTick, IsActive = true };
@@ -6498,6 +6608,8 @@ namespace PioneerFramework
 
                 PhysicsLogMessage($"[Guidance] Group {group.GroupId} rendezvous complete（阶梯引导）: dist={relDist:F0}m relVel={relSpeed:F2} m/s｜目的={group.EffectiveRendezvousGoal}｜相位差={(double.IsNaN(phaseErrDeg) ? "—" : $"{phaseErrDeg:+0.0;-0.0;0}°")}");
                 Messages.Message($"Group {group.GroupId} 交会完成（距离 {relDist:F0} m，相对速度 {relSpeed:F2} m/s）", MessageTypeDefOf.TaskCompletion);
+                if (PerfProbe.Enabled)
+                    eccLedger.RecordTerminal(relDist, relSpeed, met: true);
                 group.ClearRendezvousGuidance();
                 return;
             }
@@ -6542,6 +6654,8 @@ namespace PioneerFramework
                     group.pendingImpulse = DVector3.zero;   // 本步已无待施加冲量
                     PhysicsLogMessage($"[Guidance·捷径] G{group.GroupId} **收尾捷径生效**：dist={relDist:F0} m ≤ 容差、残余相对速度 {relSpeed:F3} m/s ≤ 一步可给 {aMainStep:F3} m/s（a_full={aMainStep / Math.Max(UPDATE_INTERVAL_TICKS, 1e-9):F3}×dt={UPDATE_INTERVAL_TICKS:F0}s）⇒ **直接抹平相对速度**并**退出交会**（省掉整条控制链；物理上等价于全油门烧一步）");
                     Messages.Message($"Group {group.GroupId} 交会完成（捷径：抹平 {relSpeed:F2} m/s）", MessageTypeDefOf.TaskCompletion);
+                    if (PerfProbe.Enabled)
+                        eccLedger.RecordTerminal(relDist, relSpeed, met: true);
                     group.ClearRendezvousGuidance();
                     return;
                 }
@@ -6870,12 +6984,6 @@ namespace PioneerFramework
         private void LogNonRootRendezvousState(SpaceEntityGroup group, double physicsTick, double keepingAccMps2,
             DVector3 syncPos, DVector3 syncVel)
         {
-            if (physicsPreparation != null)
-            {
-                var owner = physicsPreparation.Owner;
-                physicsPreparation.Messages.Add(() => owner.LogNonRootRendezvousState(owner.groups[group.GroupId], physicsTick, keepingAccMps2, syncPos, syncVel));
-                return;
-            }
             // 最便宜的闸门先走：没有交会引导的编队连组件/天体表都不查（调用点已先筛，这里是双保险）。
             if (!group.HasRendezvousGuidance) return;
             var cm = Current.Game?.GetComponent<CelestialBodyManager>();
@@ -6938,12 +7046,6 @@ namespace PioneerFramework
         /// </summary>
         private void LogNonRootBurnState(SpaceEntityGroup group, double physicsTick, string tag)
         {
-            if (physicsPreparation != null)
-            {
-                var owner = physicsPreparation.Owner;
-                physicsPreparation.Messages.Add(() => owner.LogNonRootBurnState(owner.groups[group.GroupId], physicsTick, tag));
-                return;
-            }
             if (!PerfProbe.TickLog) return;
             var cm = Current.Game?.GetComponent<CelestialBodyManager>();
             var cd = cm?.GetBodyById(group.CelestialBodyId);
@@ -7207,325 +7309,6 @@ namespace PioneerFramework
         ///    残差 ≤ 阈值则一次性扣除对应工质并入轨（第二次计算的圆轨），否则保持正常轨道。
         /// </summary>
         /// <summary>兼容壳：点火唯一入口在 <see cref="SpaceEntityGroup.BeginBurn" />（2026-10-27）。</summary>
-        public bool BeginBurn(SpaceEntityGroup group, in ManeuverPlan plan)
-            => group != null && group.BeginBurn(in plan);
-
-        public bool BeginCircularize(SpaceEntityGroup group, int bodyId)
-        {
-            if (group == null) return false;
-            if (group.IsCircularOrbit)
-            {
-                Messages.Message($"Group {group.GroupId} 已在圆轨。", MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-            if (group.HasActiveBurn || group.HasPendingCircularize)
-            {
-                Messages.Message($"Group {group.GroupId} 正在执行机动，请稍候。", MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-
-            int realTick = Find.TickManager.TicksGame;
-            if (!TryComputeCircularState(bodyId, group.CurrentOrbit.positionSystem.v, group.CurrentOrbit.velocitySystem.v, realTick,
-                out DVector3 vCircSystem, out double r))
-            {
-                Messages.Message($"Group {group.GroupId} 无法计算天体 {bodyId} 的圆轨状态。", MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-
-            DVector3 dvVec = vCircSystem - group.CurrentOrbit.velocitySystem.v;
-            double nodeDV = dvVec.magnitude;
-            if (nodeDV < 0.5)
-            {
-                // 已接近圆轨（<0.5 m/s）：免 burn，直接走第二段结算
-                return TryCompleteCircularize(group, bodyId, vCircSystem);
-            }
-
-            // ── 工质检查：所需 + 阈值（两段机动最坏消耗 = 机动所需 + 残差阈值）──
-            var src = GetGroupPropulsionSource(group);
-            if (src == null || src.Networks.Count == 0)
-            {
-                Messages.Message($"Group {group.GroupId} 无推进能力，无法消耗 dV 进入圆轨。", MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-            double mDry = GetGroupMass(group, null);
-            var est = BurnCalculator.Estimate((float)(nodeDV + CircularizeDvThreshold), (float)mDry, src, src.Networks, null);
-            if (!est.Feasible)
-            {
-                string reason = est.Networks == null || est.Networks.Count == 0
-                    ? "未安装引擎或未启用任何工质网络"
-                    : $"工质不足（需约 {est.RequiredPropellant:F0} kg，最大可达 ΔV {est.MaxDeltaV:F0} m/s）";
-                Messages.Message($"Group {group.GroupId} 无法进入圆轨：{reason}。", MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-
-            // ── 立即执行节点：退出圆轨残留，开始缓释 burn（全网络）──
-            // 燃烧时长按**可用加速度**给（2026-10-29 A）：旧值固定 30 s ⇒ 在远地点附近烧 30 秒，
-            // 船离开顶点、积累 ~10 m/s 径向漂移 ⇒ 结算残差正好压在阈值上方（地球 8/10 发失败）。
-            // 现在 = 2×最短时间（≈脉冲量级），夹在 [2 s, 30 s]；低推力船仍能烧完。
-            double thrustSum = 0.0;
-            for (int i = 0; i < src.Networks.Count; i++) thrustSum += src.Networks[i].Thrust;
-            double aCirc = thrustSum > 1.0 ? thrustSum / Math.Max(mDry, 1.0) : 0.0;
-            double burnSeconds = aCirc > 1e-6
-                ? Math.Clamp(2.0 * nodeDV / aCirc, 2.0, 30.0)
-                : 30.0;
-
-            var plan = new ManeuverPlan
-            {
-                dv = dvVec,
-                burnSeconds = burnSeconds,
-                networks = ManeuverNetworkMode.All,
-                clearCircularOrbit = true,
-            };
-            if (!BeginBurn(group, in plan))
-            {
-                Messages.Message($"Group {group.GroupId} 圆轨点火被拒（控制核心/欠电）。", MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-            group.HasPendingCircularize = true;
-            group.pendingCircularizeBodyId = bodyId;
-            // 机动追踪：进入圆轨 burn 期间自动降速到 Normal
-            trackedManeuvers[group.GroupId] = new ManeuverTracker
-            {
-                ExecutePhysicsTick = TimeScaleManager.GetPhysicsTickSafe(),
-                IsActive = true
-            };
-
-            PhysicsLogMessage($"[Circularize] Group {group.GroupId} 圆轨机动开始: body={bodyId} r={r / 1000.0:F0}km 节点ΔV={nodeDV:F1}m/s（检查含阈值余量 {CircularizeDvThreshold:F1}）");
-            return true;
-        }
-
-        /// <summary>
-        /// 圆轨第二段结算（在缓释 burn 完成后调用）：按当前轨道二次计算圆轨，
-        /// 当前速度与圆轨速度残差 ≤ 阈值则一次性扣除对应工质并入轨（第二次计算的圆轨）；
-        /// 残差过大则放弃入轨，保持正常轨道（可再次点击圆轨重试）。
-        /// </summary>
-        /// <param name="precomputedVCirc">已接近圆轨时直接传入的圆轨速度（避免重复计算）。</param>
-        private bool TryCompleteCircularize(SpaceEntityGroup group, int bodyId, DVector3? precomputedVCirc = null)
-        {
-            if (group == null) return false;
-            group.HasPendingCircularize = false;
-            group.pendingCircularizeBodyId = -1;
-
-            int realTick = Find.TickManager.TicksGame;
-            // 最后一步 burn 冲量尚未施加：并入当前速度得到真实速度
-            DVector3 vNow = group.CurrentOrbit.velocitySystem.v + group.pendingImpulse;
-
-            DVector3 vCirc;
-            double r;
-            if (precomputedVCirc.HasValue)
-            {
-                vCirc = precomputedVCirc.Value;
-                r = 0.0;
-            }
-            else if (!TryComputeCircularState(bodyId, group.CurrentOrbit.positionSystem.v, vNow, realTick, out vCirc, out r))
-            {
-                PhysicsLogWarning($"[Circularize] Group {group.GroupId} 二次计算圆轨失败，保持正常轨道。");
-                return false;
-            }
-
-            double residual = (vCirc - vNow).magnitude;
-            if (residual > CircularizeDvThreshold)
-            {
-                PhysicsLogMessage($"[Circularize] Group {group.GroupId} 残差 {residual:F1} m/s 超过阈值 {CircularizeDvThreshold:F1}，未进入圆轨（保持正常轨道，可重试）。");
-                PhysicsMessage($"Group {group.GroupId} 圆轨失败：残差 {residual:F1} m/s 超过阈值 {CircularizeDvThreshold:F1} m/s。", MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-
-            // ── 成功：真实速度（含最后冲量）落位 → 清空 pending → 一次性扣残差工质 → 进入圆轨 ──
-            group.CurrentOrbit.velocitySystem = (SystemVec3)vNow;
-            group.pendingImpulse = DVector3.zero; // 已并入 vNow，不再叠加
-            ConsumeDeltaVOneShot(group, residual);
-            group.EnterCircularOrbit(realTick, bodyId);
-
-            // 2026-10-30 用户裁定：**圆轨化收尾要中和角速度（消旋）**。
-            // 为什么必须在这里做：圆轨化成功 = 制导交接点（`RocketLaunchController` 随后
-            // `activeLaunches.RemoveAt`、`aeroAlignToAirflow=false`）⇒ 之后**没有任何东西再写 ω**，
-            // 而空间里也没有阻尼 ⇒ 交接瞬间的残余 ω（上升段姿态对准的收敛尾巴，或分离接触擦出来的转动）
-            // 会被**永久冻结**，玩家看到"二级一直在转"。这里主动归零，交出一条姿态稳定的船。
-            // 口径：手动旋转 / SAS 开着时不碰 ω（由玩家或控制器随后写），与机动队列的消旋同一判据。
-            bool manualRotation = SteeringController.IsOpen
-                && SteeringController.GroupId == group.GroupId
-                && (SteeringController.AnyRotation || SteeringController.SasKind != SasTargetKind.None);
-            double spinBeforeDeg = group.angularVelocity.magnitude * Mathf.Rad2Deg;
-            if (!manualRotation) group.angularVelocity = DVector3.zero;
-
-            PhysicsLogMessage($"[Circularize] Group {group.GroupId} 进入圆轨: body={bodyId} r={(r > 0.0 ? r / 1000.0 : group.circularRadius / 1000.0):F0}km 残差ΔV={residual:F1} m/s（≤阈值 {CircularizeDvThreshold:F1}）已一次性扣工质"
-                + (manualRotation ? $"｜手动/SAS 在控，保留 |ω|={spinBeforeDeg:F3}°/s" : $"｜已消旋（交接前 |ω|={spinBeforeDeg:F3}°/s）"));
-            return true;
-        }
-
-        /// <summary>
-        /// 计算某天体在当前状态下的圆轨速度向量（世界系）与轨道半径。
-        /// 数学与 EnterCircularOrbit 一致（含月球等非行星天体的坐标换算）。
-        /// </summary>
-        private bool TryComputeCircularState(int bodyId, DVector3 posSystem, DVector3 velSystem, int realTick,
-            out DVector3 vCircSystem, out double radiusMeters)
-        {
-            vCircSystem = DVector3.zero;
-            radiusMeters = 0.0;
-            var mgr = Current.Game?.GetComponent<CelestialBodyManager>();
-            if (mgr == null) return false;
-            var body = mgr.GetBodyById(bodyId);
-            if (body == null) return false;
-
-            DVector3 relPos = posSystem, relVel = velSystem;
-            bool runtimeFrame = mgr.TryGetCelestialRuntime(out _);
-            var offset = runtimeFrame ? mgr.BodyFrameOffset(bodyId, realTick) : default;
-            if (runtimeFrame)
-            {
-                relPos -= offset.Position;
-                relVel -= offset.Velocity;
-            }
-            else if (body.bodyType != CelestialBodyType.Planet)
-            {
-                relPos -= mgr.GetBodyPositionParent(bodyId, realTick);
-                relVel -= mgr.GetBodyVelocityParent(bodyId, realTick);
-            }
-            radiusMeters = relPos.magnitude;
-            if (radiusMeters < 0.01) return false;
-
-            double mu = runtimeFrame ? body.gravitationalParameter : body.gravitationalParameter > 0.0
-                ? body.gravitationalParameter : SpaceConstants.PrimaryGravitationalParameter;
-            if (!(mu > 0)) return false;
-            double vTan = System.Math.Sqrt(mu / radiusMeters);
-
-            DVector3 radialDir = relPos.normalized;
-            DVector3 normal = DVector3.Cross(relPos, relVel).normalized;
-            if (normal.sqrMagnitude < 0.01)
-                normal = DVector3.up; // 速度为零/纯径向退化
-            DVector3 tangentDir = DVector3.Cross(normal, radialDir).normalized;
-            if (tangentDir.sqrMagnitude < 0.01)
-            {
-                DVector3 refVec = System.Math.Abs(radialDir.y) < 0.9 ? DVector3.up : DVector3.forward;
-                tangentDir = DVector3.Cross(refVec, radialDir).normalized;
-            }
-            vCircSystem = tangentDir * vTan;
-            if (runtimeFrame) vCircSystem += offset.Velocity;
-            else if (body.bodyType != CelestialBodyType.Planet)
-                vCircSystem += mgr.GetBodyVelocityParent(bodyId, realTick);
-            return true;
-        }
-
-        /// <summary>
-        /// 一次性按火箭方程把残差 dV 换算为工质并扣除（按各网络 ṁ 比例分配，与 burn/轨道保持一致）。
-        /// 对应「小于阈值就一次性减去 dV（减去对应工质）」。
-        /// </summary>
-        /// <summary>
-        /// B2.2-b **闭环微调**：按「现在这一刻的轨道」与**意图轨道**的差算一次小 Δv 并排队。
-        /// 执行完全走**既有机动队列**（执行器、选网、工质、居中、日志、诊断全部沿用现成那一套 ——
-        /// 微调就是一次普通机动，不是第二套执行路径）。
-        ///
-        /// 判据（三条，全部满足才打）：
-        ///   · `TrimBurn.TryPlan` 成功（共面可达）；
-        ///   · Δv 落在**合理带** <c>[TrimDvMin, TrimDvMax]</c>：太小没有意义（会被点火门/死区吃掉），
-        ///     太大说明不是"末段收口"而是"计划本身错了"—— 那种情况该由计划侧报警，**不能悄悄补一个大机动**；
-        ///   · 每次机动最多一次（`trimFired`）。
-        /// </summary>
-        private void TryQueueTrimBurn(SpaceEntityGroup group, CelestialBodyManager mgr, double physicsTick)
-        {
-            group.trimFired = true;      // 无论成不成，判过就不再判（否则每 tick 刷屏）
-            // 主燃的累计 Δv 此刻还在（`appliedBurnDV` 要等微调自己 `StartBurn` 才被清）⇒ 留给验收读数用：
-            // 否则验收会显示"实际已烧 = 微调那 1.3 m/s"，把主燃的 808 藏起来（2026-09-20 实测踩到）。
-            group.trimMainBurnDv = group.appliedBurnDV;
-            if (!OrbitAdapter.TryToOrbitView(group, mgr, physicsTick, out OrbitView ovNow))
-                return;
-
-            (DVector3 rNow, DVector3 vNow) = ovNow.GameFrameStateAtUT(physicsTick);   // 出边口（批6 S2）
-            // ★ 主燃烧**最后一步的冲量**此刻可能还没落位（它在下一步的物理步首才并入速度）。
-            //   不补上的话，微调会把"那一笔还没到"当成残差 ⇒ 规划出一个假的修正量。
-            //   口径与 `TryCompleteCircularize` 逐字相同（"最后一步 burn 冲量尚未施加：并入当前速度"）。
-            vNow += group.pendingImpulse;
-            if (!TrimBurn.TryPlan(rNow, vNow, ovNow.mu, group.trimTargetA, group.trimTargetH,
-                    out DVector3 dvSystem, out string why, out double aUsed))
-            {
-                PhysicsLogMessage($"[燃烧·微调] G{group.GroupId} 不微调：{why}");
-                return;
-            }
-
-            double dvMag = dvSystem.magnitude;
-            if (dvMag < TrimDvMin || dvMag > TrimDvMax)
-            {
-                PhysicsLogMessage($"[燃烧·微调] G{group.GroupId} 不微调：Δv={dvMag:F3} m/s 落在合理带 [{TrimDvMin:F2}, {TrimDvMax:F0}] 之外｜目标 a={group.trimTargetA / 1000.0:F0} km");
-                return;
-            }
-
-            // 分量按**当前** RTN 分解（执行器整段燃烧只换框架、不换解）
-            OrbitMath.DeltaVSystemToComponents(rNow, vNow, dvSystem, out double rad, out double tan, out double nor);
-            group.trimLastDv = dvMag;
-            group.QueueManeuver((float)rad, (float)tan, (float)nor, TrimLeadTicks, PlanOwner.Executor);
-            PhysicsLogMessage($"[燃烧·微调] G{group.GroupId} 闭环微调：Δv={dvMag:F3} m/s（R/T/N {rad:F2}/{tan:F2}/{nor:F2}）｜本点 r={rNow.magnitude / 1000.0:F1} km，目标 a={group.trimTargetA / 1000.0:F1} km（差 {(rNow.magnitude - group.trimTargetA) / 1000.0:F1} km）");
-            // 退化支必须**显式写出**：本点不在意图曲线上时，一发点火只能"保形状、把尺度锚到本点"
-            // （见 `TrimBurn` 类注释的取舍）⇒ 半长轴会落在 r 而不是 a_t，读数上要看得出来。
-            if (Math.Abs(aUsed - group.trimTargetA) > 1.0)
-                PhysicsLogMessage($"[燃烧·微调] G{group.GroupId} 目标退化：本点 r={rNow.magnitude / 1000.0:F1} km 不在意图轨道径向范围内（a_t={group.trimTargetA / 1000.0:F1} km、e_t={Math.Sqrt(Math.Max(0.0, 1.0 - group.trimTargetH * group.trimTargetH / (ovNow.mu * group.trimTargetA))):E4}）⇒ 保形状、锚定本点 ⇒ a 落在 {aUsed / 1000.0:F1} km（与意图差 {(aUsed - group.trimTargetA) / 1000.0:F1} km）；**这一发修的是 e，不是 a**");
-        }
-
-        /// <summary>
-        /// **一次性付一笔 Δv**（火箭方程唯一算式：`Δm = m₀(1 − e^(−Δv/ve))`，按各网络 ṁ 占比分摊扣料）。
-        /// <paramref name="tag"/> 只影响日志前缀（既有调用方传默认值 ⇒ 输出逐字不变）；
-        /// 返回实际扣掉的工质 (kg)，受存量截断时可与需求不同。
-        /// 主动降落由 ConsumeLandingDeltaV 按报价分配逐个网络扣料。
-        /// </summary>
-        private double ConsumeDeltaVOneShot(SpaceEntityGroup group, double dv, string tag = "Circularize")
-        {
-            if (dv <= 0.001) return 0.0;
-            var src = GetGroupPropulsionSource(group);
-            if (src == null) return 0.0;
-            double ve = src.EffectiveVe;
-            if (ve <= 0.0) return 0.0;
-            double m0 = GetGroupMass(group, src);
-            // Δm = m0·(1 − e^(−ΔV/ve))
-            double dm = m0 * (1.0 - Math.Exp(-dv / ve));
-            if (dm <= 0.0) return 0.0;
-
-            double mfTotal = 0.0;
-            foreach (var n in src.Networks)
-                mfTotal += n.MassFlow;
-            if (mfTotal <= 0.0) return 0.0;
-            double actual = 0.0;
-            foreach (var n in src.Networks)
-            {
-                double share = dm * (n.MassFlow / mfTotal);
-                actual += ConsumeGroupPropellant(group, n.propellant, (float)share);
-            }
-            PhysicsLogMessage($"[{tag}] Group {group.GroupId} {(tag == "Circularize" ? "残差 " : "")}dV 一次性消耗: {dv:F1} m/s → 需工质 {dm:F1} kg／实扣 {actual:F1} kg");
-            return actual;
-        }
-
-        /// <summary>
-        /// 紧急终止当前缓释 burn：丢弃剩余 dV（已烧的工质不退，已累积未施加的冲量照常施加），
-        /// 恢复网络/喷焰表现，清掉圆轨结算标记与机动追踪。
-        /// </summary>
-        public void EmergencyStopBurn(SpaceEntityGroup group)
-        {
-            if (group == null || !group.HasActiveBurn) return;
-            double applied = group.appliedBurnDV;
-            double planned = applied + group.remainingBurnDV;
-            group.EndBurn();
-            group.RestorePlayerNetworkSelection();
-            group.GetLinkedMapComp()?.SetThrustersBurning(false);
-            trackedManeuvers.Remove(group.GroupId);
-            if (group.HasPendingCircularize)
-            {
-                group.HasPendingCircularize = false;
-                group.pendingCircularizeBodyId = -1;
-            }
-            PhysicsLogMessage($"[Burn] Group {group.GroupId} burn EMERGENCY STOPPED by player (applied {applied:F1} / {planned:F1} m/s)");
-            Messages.Message($"Group {group.GroupId} 机动已紧急终止（已施加 {applied:F1} / {planned:F1} m/s）。", MessageTypeDefOf.NeutralEvent, false);
-        }
-
-        /// <summary>
-        /// 取消 group 从指定索引（含）开始的机动规划（保留前面的）。
-        /// 队列清空时同时移除机动追踪，避免自动降速卡在 Normal。
-        /// </summary>
-        public void CancelGroupManeuvers(SpaceEntityGroup group, int index)
-        {
-            if (group == null || index < 0) return;
-            group.CancelManeuversFrom(index);
-            if (group.plannedManeuvers.Count == 0)
-                trackedManeuvers.Remove(group.GroupId);
-            Messages.Message($"Group {group.GroupId} 已取消第 {index + 1} 段及以后的机动规划。", MessageTypeDefOf.NeutralEvent, false);
-        }
 
 
         // ── 行星碰撞 ──
@@ -7592,7 +7375,7 @@ namespace PioneerFramework
         }
 
         /// <summary>经纬度（弧度）→ "北纬 30.0° 东经 120.0°"。**落点读数的唯一格式口**（两处各写一份即两套口径）。</summary>
-        private static string FormatLongLat(double latRad, double lonRad)
+        internal static string FormatLongLat(double latRad, double lonRad)
         {
             double latDeg = latRad * 180.0 / Math.PI;
             double lonDeg = lonRad * 180.0 / Math.PI;
@@ -7623,6 +7406,8 @@ namespace PioneerFramework
         private void CheckPlanetCollision(SpaceEntityGroup group, double physicsTick)
         {
             if (group == null || !group.IsActive) return;
+            // 2026-11-03：碎片撞天体 ⇒ 走唯一退役出口（记垃圾并销毁），不当船做着陆/坠毁结算。
+            if (group.IsDebris) { RetireDebris(group, "impact"); return; }
             if (group.exemptPlanetCollision) return; // 火箭爬升段豁免（出生于大气层内），入轨时清除
             if (group.landed) return;                // 已在面上（解析档）：不再做碰撞结算
 
@@ -7632,7 +7417,24 @@ namespace PioneerFramework
             // 天体相对的位置/速度：本物理步**刚算好**（`positionBody/velocityBody`），不再另算一份
             DVector3 relPos = group.positionBody;
             DVector3 relVel = group.velocityBody;
-            if (relPos.sqrMagnitude > surfaceRadius * surfaceRadius) return;
+
+            // 2026-11-29（P3，次生影响批）：判据从"**组原点** vs 球面"改成"**最低零件** vs 球面"。
+            // 旧判据完全不看 part 尺寸/朝向 ⇒ 560 m 长条船最多迟 280 m 才判撞地，落地后零件直接陷进地表。
+            // ⚠ 性能闸：绝大多组离地表比"整艘船的最大半径"还远 ⇒ 先付一句 O(实体数) 的粗筛，
+            //   只有进入这个保守壳层才逐件算支撑点（零件级几何只在真正贴地时付）。
+            double shipExtent = GroupMaxExtentFromOrigin(group);
+            if (relPos.magnitude - surfaceRadius > shipExtent) return;
+
+            // 这里按零件 OBB 沿径向的支撑点求"到球面的距离"：竖放长船提前半个船长触发，横放只提前 20 m。
+            DQuaternion groupRot = PartGeometry.EffectiveRotation(group.CurrentOrbit.rotation);
+            bool hasPartGeometry = TryGetLowestPartClearance(group, relPos, groupRot, surfaceRadius,
+                out double groundClearance, out DVector3 groundContact);
+            if (!hasPartGeometry)
+            {
+                groundClearance = relPos.magnitude - surfaceRadius;   // 无零件：退回组原点（旧口径）
+                groundContact = relPos;
+            }
+            if (groundClearance > 0.0) return;
 
             // Provider pose and spin use the same physical instant as the body-relative ship state.
             // Without an instance runtime, the existing Y-axis surface convention remains available.
@@ -7659,13 +7461,65 @@ namespace PioneerFramework
                 return;
             }
 
+            // D2b：多 part 船（>1 件）触地 ⇒ 残骸（玩家/AI 同规则）。
+            if (Landing.SurfaceTouchdownService.IsMultiPartShip(this, group))
+            {
+                int wreckBodyId = group.CelestialBodyId;
+                PhysicsLogMessage($"[Collision] Multi-part group {groupId} WRECKED on {bodyName} at ({spot}) — touchdown speed {impactSpeed:F1} m/s.");
+                group.lastLandingOutcome = GroupLandingOutcome.Crashed;
+                group.lastLandingGroundSpeedMps = impactSpeed;
+                group.lastLandingPhysicsTick = physicsTick;
+                group.lastLandingBodyId = wreckBodyId;
+                FireGroupLandingHandlers(GroupCrashed, BuildGroupLandingEvent(group, impactSpeed, physicsTick, relPos, latRad, lonRad,
+                    GroupLandingOutcome.Crashed, "multi-part-touchdown"));
+                DestroyGroup(groupId, $"多 part 船触地{bodyName}（{spot}），接地 {impactSpeed:F1} m/s");
+                SpawnWreck(mgr, wreckBodyId, relPos, physicsTick, groupId);
+                return;
+            }
+
+            // P0-3（D4）：玩家有图船显式绕过速度门；AI 有图船触地即销毁（残骸 P1-1）；
+            // AI/无图探针仍走下面的 IsSafeLandingSpeed 判据。
+            int playerFactionId = Faction.OfPlayer.loadID;
+            bool mappedSource = Landing.SurfaceTouchdownService.HasMappedSource(this, group);
+            if (mappedSource && playerFactionId >= 0 && group.FactionId != playerFactionId)
+            {
+                int wreckBodyId = group.CelestialBodyId;
+                PhysicsLogMessage($"[Collision] AI mapped group {groupId} DESTROYED on {bodyName} at ({spot}) — touchdown speed {impactSpeed:F1} m/s.");
+                group.lastLandingOutcome = GroupLandingOutcome.Crashed;
+                group.lastLandingGroundSpeedMps = impactSpeed;
+                group.lastLandingPhysicsTick = physicsTick;
+                group.lastLandingBodyId = wreckBodyId;
+                FireGroupLandingHandlers(GroupCrashed, BuildGroupLandingEvent(group, impactSpeed, physicsTick, relPos, latRad, lonRad,
+                    GroupLandingOutcome.Crashed, "ai-mapped-touchdown"));
+                DestroyGroup(groupId, $"AI 有图组触地{bodyName}（{spot}），接地 {impactSpeed:F1} m/s");
+                SpawnWreck(mgr, wreckBodyId, relPos, physicsTick, groupId);
+                return;
+            }
+
+            bool playerTouchdown = Landing.SurfaceTouchdownService.CanHandle(this, group, playerFactionId);
+            if (playerTouchdown)
+            {
+                SettleOnSurface(group, ref relPos, groundClearance);
+                if (Landing.SurfaceTouchdownService.TryHandle(this, group, relPos, relVel, physicsTick, impactSpeed, latRad, lonRad,
+                    allowUnsafeSpeed: true)) return;
+            }
+
             // 判据本体 = `SpaceConstants.IsSafeLandingSpeed`（唯一权威、可纯测；本处只调用）
             if (!SpaceConstants.IsSafeLandingSpeed(impactSpeed))
             {
+                if (PhysicsFragments.TryInterceptCrash(group, impactSpeed, surfaceRadius, relPos, relVel)) return;
                 PhysicsLogMessage($"[Collision] Group {groupId} CRASHED into {bodyName} at ({spot}) — ground-relative impact speed {impactSpeed:F1} m/s (max safe {SpaceConstants.MaxSafeLandingSpeedMps:F0} m/s). Entities destroyed.");
 
                 Messages.Message($"Group {groupId} 坠毁于{bodyName}（{spot}）：撞击速度 {impactSpeed:F1} m/s，超过安全限值 {SpaceConstants.MaxSafeLandingSpeedMps:F0} m/s。",
                     MessageTypeDefOf.ThreatBig);
+
+                // 2026-12-28：通用坠毁事件（在 DestroyGroup 之前；group 仍可查；不改变原有销毁语义）。
+                group.lastLandingOutcome = GroupLandingOutcome.Crashed;
+                group.lastLandingGroundSpeedMps = impactSpeed;
+                group.lastLandingPhysicsTick = physicsTick;
+                group.lastLandingBodyId = group.CelestialBodyId;
+                FireGroupLandingHandlers(GroupCrashed, BuildGroupLandingEvent(group, impactSpeed, physicsTick, relPos, latRad, lonRad,
+                    GroupLandingOutcome.Crashed, "impact-speed"));
 
                 // **坠毁 ⇒ 连地图一起销毁**（2026-10-07 用户裁定）—— 这件事现在**收口在 `DestroyGroup` 内部**，
                 // 本处只把原因传进去（2026-10-08 用户裁定："地图处置收口进 DestroyGroup"）。
@@ -7675,6 +7529,11 @@ namespace PioneerFramework
             else
             {
                 PhysicsLogMessage($"[Collision] Group {groupId} LANDED on {bodyName} at ({spot}) — ground-relative touchdown speed {impactSpeed:F1} m/s.");
+
+                // 2026-11-29（P3）：落地结算前把组原点沿径向推到"最低零件刚好贴面"——
+                // 长条船不再悬在半空落地，零件也不会陷进地表。只改位置（等价一次穿透投影），不改速度；
+                // Landed 档随后按这个位置钉固连坐标。
+                SettleOnSurface(group, ref relPos, groundClearance);
 
                 if (Landing.SurfaceTouchdownService.TryHandle(this, group, relPos, relVel, physicsTick, impactSpeed, latRad, lonRad)) return;
 
@@ -7686,8 +7545,106 @@ namespace PioneerFramework
                 // （当时没有 Landed 解析档）。现口径：任何安全接地都进 Landed 档，`LandGroup` 不依赖 Map
                 // （无图探针同样适用）⇒ 不把销毁支并回来。
                 LandGroup(group, physicsTick);
+                // 2026-12-28：通用安全接地事件（在 LandGroup 之后；不改 GroupLanded 语义）。
+                group.lastLandingOutcome = GroupLandingOutcome.SafelyLanded;
+                group.lastLandingGroundSpeedMps = impactSpeed;
+                group.lastLandingPhysicsTick = physicsTick;
+                group.lastLandingBodyId = group.CelestialBodyId;
+                FireGroupLandingHandlers(GroupSafelyLanded, BuildGroupLandingEvent(group, impactSpeed, physicsTick, relPos, latRad, lonRad,
+                    GroupLandingOutcome.SafelyLanded, "safe-touchdown"));
                 return;
             }
+        }
+
+        /// <summary>P1-1/D2b：触地销毁后，在该 tile 放一个纯 WorldObject 残骸（无地图/永久/不可打捞）。</summary>
+        private static void SpawnWreck(CelestialBodyManager? mgr, int bodyId, DVector3 relPos, double physicsTick, int groupId)
+        {
+            if (mgr == null) return;
+            PlanetLayer? layer = Launch.GetSurfaceState.GetLayerForBody(mgr, bodyId);
+            if (layer == null) return;
+            int tileId = Launch.GetSurfaceState.EciToTile(relPos, mgr, bodyId, physicsTick);
+            if (tileId < 0) return;
+            var def = DefDatabase<WorldObjectDef>.GetNamedSilentFail("PF_LandedWreck");
+            if (def == null) { Log.Warning("[PFL Wreck] Missing WorldObjectDef PF_LandedWreck."); return; }
+            var wreck = (Landing.LandedWreckWorldObject)WorldObjectMaker.MakeWorldObject(def);
+            wreck.Tile = new PlanetTile(tileId, layer);
+            wreck.SourceGroupId = groupId;
+            Find.WorldObjects.Add(wreck);
+        }
+
+        /// <summary>P0-3：把组原点沿径向推到最低零件贴面；只改位置，不改速度。</summary>
+        private static void SettleOnSurface(SpaceEntityGroup group, ref DVector3 relPos, double groundClearance)
+        {
+            if (groundClearance < 0.0 && relPos.sqrMagnitude > 1e-12)
+            {
+                DVector3 settle = relPos.normalized * (-groundClearance);
+                group.CurrentOrbit.positionSystem = (SystemVec3)(group.CurrentOrbit.positionSystem.v + settle);
+                group.OrbitDirty = true;
+                relPos += settle;
+            }
+        }
+
+        /// <summary>
+        /// **最低零件到球面的径向距离**（2026-11-29 P3）。返回 false = 这艘船没有任何零件几何。
+        /// `clearance` &gt; 0 = 在地表上方；`groundContact` = 最低零件朝向地表的那一点（天体局部系）。
+        ///
+        /// 口径：零件 OBB 沿"零件中心径向"的支撑距离（球面半径 ≫ 船体 ⇒ 径向即接触法线）。
+        /// 竖放 560 m 长船支撑 ≈ 280 m（提前半个船长触发）；横放 ≈ 20 m（只提前 20 m）——
+        /// 不是"一律用半长"，那会把横放的长船也提前 280 m 判撞地。
+        /// </summary>
+        private bool TryGetLowestPartClearance(SpaceEntityGroup group, DVector3 relPos, DQuaternion groupRot,
+            double surfaceRadius, out double clearance, out DVector3 groundContact)
+        {
+            clearance = double.MaxValue;
+            groundContact = relPos;
+            bool has = false;
+            foreach (int eid in group.GetEntityIds())
+            {
+                var entity = GetEntityById(eid);
+                if (entity == null) continue;
+                var parts = entity.Parts;
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    var part = parts[i];
+                    if (part == null) continue;
+                    DVector3 center = relPos
+                        + DVector3.Rotate(PartWorld.PartBoundsCenterGroupLocal(entity, groupRot, part), groupRot);
+                    double dist = center.magnitude;
+                    DVector3 n = dist > 1e-9 ? center.normalized : DVector3.up;
+                    DQuaternion rot = PartWorld.PartWorldRotation(groupRot, entity, part);
+                    PartGeometry.Axes(rot, out DVector3 ax, out DVector3 ay, out DVector3 az);
+                    DVector3 half = part.boundsSizeShip * 0.5;
+                    double support = System.Math.Abs(DVector3.Dot(ax, n)) * half.x
+                                   + System.Math.Abs(DVector3.Dot(ay, n)) * half.y
+                                   + System.Math.Abs(DVector3.Dot(az, n)) * half.z;
+                    double c = dist - support - surfaceRadius;
+                    if (!has || c < clearance)
+                    {
+                        clearance = c;
+                        groundContact = center - n * support;
+                        has = true;
+                    }
+                }
+            }
+            return has;
+        }
+
+        /// <summary>
+        /// 组内任何零件/实体相对组原点的**保守最大半径**（O(实体数)，不碰零件）。
+        /// 用于行星碰撞的便宜闸门：`|relPos| − 表面半径 &gt; 该值` ⇒ 不可能有零件贴地，直接走开。
+        /// `entity.BoundsSize` 是"零件包围盒的尺寸"（不是偏移），所以用 `Position + 2×尺寸` 才是保守上界。
+        /// </summary>
+        private double GroupMaxExtentFromOrigin(SpaceEntityGroup group)
+        {
+            double extent = 0.0;
+            foreach (int eid in group.GetEntityIds())
+            {
+                var entity = GetEntityById(eid);
+                if (entity == null) continue;
+                double r = entity.Position.magnitude + 2.0 * entity.BoundsSize.magnitude;
+                if (r > extent) extent = r;
+            }
+            return extent;
         }
 
         /// <summary>
@@ -7828,7 +7785,10 @@ namespace PioneerFramework
             DVector3 offVel = GetBodyVelocityOffsetSystem(targetBodyId, tick).v;
             DVector3 tileFixed = Launch.GetSurfaceState.TileToFixedPosition(layer, tile, body.radius);
 
-            if (mgr.TryGetCelestialRuntime(out var runtime) && runtime.Physics is not Celestial.ExistingCelestialEphemerisBridge)
+            // ⚠ 报价面必须与渲染/EciToTile 用同一个 provider 姿态：ExistingCelestialEphemerisBridge 也走
+            //   FixedSurfaceState/EvaluateSurface；legacy Evaluate 只用标量 omega，会忽略 provider 的
+            //   GetBodyMotion.Orientation（2026-12-09 月球 4606 km 的根因）。
+            if (mgr.TryGetCelestialRuntime(out _))
             {
                 var surface = Launch.GetSurfaceState.FixedSurfaceState(mgr, targetBodyId, tileFixed.normalized * body.radius, tick);
                 quote = LandingQuote.EvaluateSurface(group.CurrentOrbit.positionSystem.v, group.CurrentOrbit.velocitySystem.v,
@@ -7904,6 +7864,42 @@ namespace PioneerFramework
             var src = GetGroupPropulsionSource(group);
             if (src == null) return 0f; // 无推进源 → 扣 0
             return (float)src.TryConsumePropellant(def, kg);
+        }
+
+        /// <summary>
+        /// **按网络扣工质**（C-full 块池，2026-11-03）：网络带 `(stageId, blockId)` 时只从该块的罐/条目扣；
+        /// 块身份为 -1（导弹/地图侧/旧数据）⇒ 回落旧的聚合口径（行为不变）。
+        /// </summary>
+        private float ConsumeGroupPropellant(SpaceEntityGroup group, PropellantNetwork network, float kg)
+        {
+            if (network?.propellant == null || kg <= 0f || group == null) return 0f;
+            if (group.debugInfinitePropellant) return kg;
+
+            if (network.blockId >= 0)
+            {
+                foreach (int eid in group.GetEntityIds())
+                {
+                    var e = GetEntityById(eid);
+                    if (e == null) continue;
+                    if (!HasBlockPropulsion(e, network.propellant, network.stageId, network.blockId)) continue;
+                    return (float)e.TryConsumePropellantBlock(
+                        network.propellant, network.stageId, network.blockId, kg);
+                }
+            }
+
+            var src = GetGroupPropulsionSource(group);
+            return src == null ? 0f : (float)src.TryConsumePropellant(network.propellant, kg);
+        }
+
+        private static bool HasBlockPropulsion(SpaceEntity e, PropellantDef def, int stageId, int blockId)
+        {
+            var list = e.propulsion;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var d = list[i];
+                if (d != null && d.propellant == def && d.stageId == stageId && d.blockId == blockId) return true;
+            }
+            return false;
         }
 
         /// <summary>无 Map 主推型双罐燃料摘要（主网 vs RCS 网，同 def 去重后合计）供 [Thrust] 日志。</summary>
@@ -8150,137 +8146,6 @@ namespace PioneerFramework
 
         // ── 持久化 ──
 
-        public override void LoadedGame()
-        {
-            base.LoadedGame();
-            SpacecraftMapRegistry.Reconcile();
-            RestorePhysicsClockAnchor();
-            LongEventHandler.ExecuteWhenFinished(MainTabWindow_PFView.PrewarmStellarPipelines);
-        }
-
-        public override void StartedNewGame()
-        {
-            base.StartedNewGame();
-            SpacecraftMapRegistry.Reconcile();
-            RestorePhysicsClockAnchor();
-            LongEventHandler.ExecuteWhenFinished(MainTabWindow_PFView.PrewarmStellarPipelines);
-        }
-
-        /// <summary>
-        /// 读档/新局收尾后预热（2026-10-19 尖峰归因）：
-        /// 实测第一次碰撞帧 11.2ms 里碰撞本身只有 1.1ms；2.5ms 是引力源表**首次构建**、
-        /// 1.3ms 是 apply 块里调试/巡检路径首次 JIT。这类一次性成本必须放在 **FinalizeInit**
-        /// 而不是 `ExposeData(PostLoadInit)`：`CelestialBodyManager.ExposeData` 会在 PostLoadInit
-        /// 把 `initialized` 置回 false，早于它的预热会被随后的重建吃掉（2026-10-19 13:20 日志实证）。
-        /// 失败只告警：预热是优化，不是读档依赖。
-        /// </summary>
-        public override void FinalizeInit()
-        {
-            base.FinalizeInit();
-            try
-            {
-                var warmMgr = Current.Game?.GetComponent<CelestialBodyManager>();
-                if (warmMgr != null)
-                {
-                    double warmTick = TimeScaleManager.GetPhysicsTickSafe();
-                    warmMgr.PrefetchSystemSources(1, warmTick);   // 1 = 地球（与调试场景同值）
-                    ApplyAnalyticTransfer(0.0, warmTick, warmMgr);
-                    ApplyHover(0.0, warmTick, warmMgr);
-
-                    // 最大的一笔：`UpdateAllMovements` 自身（~千行）的首次 JIT 落在第一个物理步的
-                    // "阶段之前"（步钟已启动、第一个阶段钟还没开始）⇒ 实测 12–13ms 残差。
-                    // 这里用 early-return 预热：方法体在入口处已被完整编译，随后立刻返回，不碰任何状态。
-                    warmupPhysicsStep = true;
-                    // 形参在标志检查之后才会被碰 ⇒ 传 null! 安全（只为触发方法体 JIT）
-                    try { UpdateAllMovements(Current.Game?.GetComponent<TimeScaleManager>()!); }
-                    finally { warmupPhysicsStep = false; }
-
-                    // 合成组预热：`ComputeGroupPhysics` 的首次 JIT / 天体场路径只在“有组的第一步”付
-                    // （2026-10-19 13:32 日志：碰撞帧的组物理 4,326µs，扣掉引力/源表后 ~3.6ms 是首次路径）。
-                    // 临时组不注册进 groups / 细网格、不可碰撞、远场；结果丢弃，不落盘。
-                    var warmGroup = new SpaceEntityGroup(-1, 0)
-                    {
-                        IsActive = true,
-                        IsMovable = true,
-                        IsCollidable = false,
-                        CelestialBodyId = 1,
-                        CurrentOrbit = new OrbitState
-                        {
-                            positionSystem = (SystemVec3)new DVector3(1.0e9, 0.0, 0.0),
-                            velocitySystem = (SystemVec3)new DVector3(0.0, 3000.0, 0.0),
-                            rotation = DQuaternion.identity
-                        }
-                    };
-                    ComputeGroupPhysics(warmGroup, 0.0, warmTick, warmMgr, new GravityScratch(), 1);
-
-                    // 碰撞纯函数预热（2026-10-19 P0）：实测隔离冷启动 CollectPartContacts 1.8–2.3ms、
-                    // TryFindDeepestPartPair 0.5–0.7ms、CollisionSolver 4.4–5.6ms。纯静态、无组/实体/
-                    // 地图状态；10 km/s 的爆炸/伤害路径不覆盖（需另案隔离预热）。
-                    CombatManager.WarmupCollisionPaths();
-
-                    // 阶梯规划预热（2026-10-21）：游戏内 MakePlan 6.9–9.2ms vs 台架 0.2–0.5ms。
-                    // **实测结论（重要）**：net10 上 `DOTNET_TieredCompilation=0` 时全支 0.26–0.95ms，
-                    // 开着分层编译时即使 24 次热身仍 2.2ms、**200 次才收敛到 0.27/0.78ms** ⇒
-                    // 贵的不是算法、是 **tier0 代码**（每组每 120s 才调一次 ⇒ 永远升不上 tier1）。
-                    // 所以：①同步 24 次兜住"读档后马上要用"的第一拍；②后台再跑 200 次把 tier1 催到位
-                    // （结果丢弃、不碰状态；`Warmup` 是纯函数，后台线程安全）。曲线只在 DevMode 打。
-                    double ladderMu = GetBodyGM(1);
-                    double ladderBodyR = GetBodySafeRadius(1);
-                    string ladderWarm = RendezvousLadder.Warmup(ladderMu, ladderBodyR, 24);
-                    if (ladderWarm.Length > 0 && Prefs.DevMode)
-                        Log.Message($"[阶梯·预热] {ladderWarm}");
-                    try
-                    {
-                        System.Threading.Tasks.Task.Run(() =>
-                        {
-                            try { ladderWarmBg = RendezvousLadder.Warmup(ladderMu, ladderBodyR, 200); }
-                            catch { /* 后台预热失败无声：只影响速度 */ }
-                        });
-                    }
-                    catch { /* 线程池不可用时静默降级 */ }
-                }
-            }
-            catch (System.Exception e)
-            {
-                PhysicsLogWarning($"[Prefetch] 初始化预热失败（不影响读档）：{e.GetType().Name}: {e.Message}");
-            }
-        }
-
-        public override void ExposeData()
-        {
-            base.ExposeData();
-            Scribe_Collections.Look(ref entities, "entities", LookMode.Value, LookMode.Deep);
-            Scribe_Collections.Look(ref groups, "groups", LookMode.Value, LookMode.Deep);
-            Scribe_Values.Look(ref nextGroupId, "nextGroupId", 0);
-            Scribe_Values.Look(ref nextEntityId, "nextEntityId", 0);
-            // 载荷注册表（2026-10-26）：id → 载荷设计（深拷）；载荷舱只存 id。
-            Scribe_Collections.Look(ref payloadDesigns, "payloadDesigns", LookMode.Value, LookMode.Deep);
-            Scribe_Values.Look(ref nextPayloadDesignId, "nextPayloadDesignId", 1);
-            if (payloadDesigns == null) payloadDesigns = new Dictionary<int, GroundAssembly.RocketDesignSpec>();
-            if (Scribe.mode == LoadSaveMode.PostLoadInit)
-            {
-                RebuildAutoStagePlans();
-                nextGroupId = Math.Max(nextGroupId,MaxLiveId(groups.Keys)+1);
-                nextEntityId = Math.Max(nextEntityId,MaxLiveId(entities.Keys)+1);
-                planetGrids = new Dictionary<int, SpatialGrid3D<ISpatialEntity>>();
-                groupLastCoarsePos = new Dictionary<int, DVector3>();
-                hoverActiveCount = 0;   // [A7] 静态计数**按档重数**（静态量跨会话 ⇒ 不重数就会与档差一位）
-                foreach (var group in groups.Values)
-                {
-                    if (group.hoverActive) hoverActiveCount++;
-                    var targetGrid = GetGridForGroup(group.GroupId);
-                    if (targetGrid != null)
-                    {
-                        targetGrid.Add(group, group.Position);
-                        groupLastCoarsePos[group.GroupId] = group.Position;
-                    }
-                }
-
-            }
-        }
 
     }
 }
-
-
-

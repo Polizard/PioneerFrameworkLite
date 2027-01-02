@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Shipyard_Prefab.label>Prefab Shipyard</PF_Shipyard_Prefab.label>
+  <PF_Shipyard_Prefab.description>A self-contained shipyard platform providing hull construction, external part installation and material delivery. Plan a build region to its right and start construction; the platform and its support cells always belong to the station.</PF_Shipyard_Prefab.description>
+  <PF_Shipyard_Core.label>Shipyard Core Module</PF_Shipyard_Core.label>
+  <PF_Shipyard_Core.description>Control core of a modular shipyard: defines the build region, provides hull construction and material delivery, and manages orders. Add arms or automation modules to install external parts.</PF_Shipyard_Core.description>
+  <PF_Shipyard_Arm.label>Shipyard Arm</PF_Shipyard_Arm.label>
+  <PF_Shipyard_Arm.description>Installation facility of a modular shipyard. Its work range covers 3D installation targets (even outside the map), while operator and delivery positions stay beside the arm, so pawns never need to walk to the install point. Disabling it removes installation capability and orders report missing or out-of-range equipment.</PF_Shipyard_Arm.description>
+  <PF_Shipyard_Automation.label>Automated Construction Module</PF_Shipyard_Automation.label>
+  <PF_Shipyard_Automation.description>Unmanned construction module: provides installation and automation with a longer range. With Automation capability the default policy scales work rate by its automation value. Swap or combine with arms; failure reasons refresh immediately when toggled.</PF_Shipyard_Automation.description>
+  <PF_Shipyard_Access.label>Shipyard Access Platform</PF_Shipyard_Access.label>
+  <PF_Shipyard_Access.description>Walkable construction access/platform. Its cells are forced to belong to the station so pawns can reach work stations; it provides no shipyard capability and takes no part in orders.</PF_Shipyard_Access.description>
+</LanguageData>

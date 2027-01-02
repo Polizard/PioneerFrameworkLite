@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using RimWorld;
 using UnityEngine;
 using Verse;
@@ -6,7 +7,7 @@ namespace PioneerFramework.Launch
 {
     /// <summary>
     /// 离港火箭尾焰（与 DMS 包 <c>CompEffecterColdLaunch.ThrowExhaust</c> 同级思路）；喷口朝向优先用相邻 tick 的 <see cref="Skyfaller.DrawPos"/> 差分。
-    /// <see cref="ThrowExhaust"/> 可启用单束尾向火焰；<see cref="PostDraw"/> 锥形为可选叠层，主可见性以 Fleck 为准。
+    /// <see cref="ThrowExhaust"/> 负责尾迹粒子，<see cref="PostDraw"/> 负责附着在喷口上的主焰。
     /// </summary>
     public class CompRocketExhaustTrail : ThingComp
     {
@@ -18,7 +19,7 @@ namespace PioneerFramework.Launch
 
         private Vector3 lastDrawPosForVelocity;
 
-        /// <summary>上一 tick 有效喷焰时缓存，供 <see cref="PostDraw"/> 锥形使用（与 <c>ThrowExhaust</c> 不同步时勿单独依赖）。</summary>
+        /// <summary>上一 tick 的喷口位置和方向，供 <see cref="PostDraw"/> 复用。</summary>
         private Vector3 lastExhaustAnchor;
         private float lastExhaustRotationDeg;
         private float lastEvaluate;
@@ -81,9 +82,43 @@ namespace PioneerFramework.Launch
             hasLastDrawPos = true;
         }
 
-        /// <summary>
-        /// 纯色双段锥形叠层（尾向）。离港 <see cref="Skyfaller"/> 上 Comp 的 PostDraw 调用链未必总与预期一致，故主焰必须在 <see cref="ThrowExhaust"/> 中保证。
-        /// </summary>
+        // 所有离台火箭共用一张网格。局部 +Z 沿喷射方向，中心白热、边缘橙色、末端透明。
+        private static Mesh? plumeMesh;
+
+        public static Mesh CreatePlumeMesh()
+        {
+            var mesh = new Mesh { name = "PF_LaunchPlume" };
+            var points = new List<Vector3>();
+            var colors = new List<Color>();
+            var uvs = new List<Vector2>();
+            var triangles = new List<int>();
+            void Row(float z, float radius, Color center, Color rim)
+            {
+                int start = points.Count;
+                for (int i = -2; i <= 2; i++)
+                {
+                    points.Add(new Vector3(radius * i * 0.5f, 0f, z));
+                    colors.Add(i == 0 ? center : Mathf.Abs(i) == 1 ? rim : new Color(1f, 0.24f, 0.02f, 0f));
+                    uvs.Add(new Vector2((i + 2) * 0.25f, z));
+                    if (start == 0 || i == 2) continue;
+                    int k = start + i + 2;
+                    triangles.Add(k - 5); triangles.Add(k); triangles.Add(k + 1);
+                    triangles.Add(k - 5); triangles.Add(k + 1); triangles.Add(k - 4);
+                }
+            }
+            Row(0f, 0.60f, Color.white, new Color(1f, 0.95f, 0.65f));
+            Row(0.2f, 0.85f, Color.white, new Color(1f, 0.70f, 0.24f));
+            Row(0.58f, 0.48f, new Color(1f, 0.88f, 0.44f), new Color(1f, 0.38f, 0.04f, 0.8f));
+            Row(1f, 0.02f, new Color(1f, 0.32f, 0.02f, 0f), new Color(1f, 0.16f, 0f, 0f));
+            mesh.SetVertices(points);
+            mesh.SetColors(colors);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>跟随喷口的连续主焰。烟尘仍由 CompTick 产生，暂停重绘不会增加粒子。</summary>
         public override void PostDraw()
         {
             base.PostDraw();
@@ -111,27 +146,13 @@ namespace PioneerFramework.Launch
                 Mathf.Clamp01(PropsTyped.continuousFlameMinAlpha),
                 Mathf.Clamp01(PropsTyped.continuousFlameMaxAlpha),
                 blend);
-            Color flameColor = new Color(1f, 0.48f, 0.08f, alpha);
-            Material mat = SolidColorMaterials.SimpleSolidColorMaterial(flameColor);
-            float rad = lastExhaustRotationDeg * Mathf.Deg2Rad;
-            Vector3 forward = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
-            Vector3 exhaustDir = -forward;
-            Vector3 drawPos = lastExhaustAnchor + exhaustDir * (length * 0.5f);
-            drawPos.y = AltitudeLayer.MoteOverhead.AltitudeFor();
-            Quaternion rot = Quaternion.Euler(0f, lastExhaustRotationDeg + 180f, 0f);
-            // 采用双段锥形：靠近喷口更粗，远端更细，避免出现反向“喇叭口”观感。
-            float nearLength = length * 0.58f;
-            float tailLength = Mathf.Max(0.06f, length - nearLength);
-            float nearWidth = width;
-            float tailWidth = Mathf.Max(0.03f, width * 0.48f);
-            Vector3 nearPos = lastExhaustAnchor + exhaustDir * (nearLength * 0.5f);
-            nearPos.y = drawPos.y;
-            Vector3 tailPos = lastExhaustAnchor + exhaustDir * (nearLength + tailLength * 0.5f);
-            tailPos.y = drawPos.y;
-            Matrix4x4 nearMatrix = Matrix4x4.TRS(nearPos, rot, new Vector3(nearWidth, 1f, nearLength));
-            Matrix4x4 tailMatrix = Matrix4x4.TRS(tailPos, rot, new Vector3(tailWidth, 1f, tailLength));
-            Graphics.DrawMesh(MeshPool.plane10, nearMatrix, mat, 0);
-            Graphics.DrawMesh(MeshPool.plane10, tailMatrix, mat, 0);
+            if (plumeMesh == null) plumeMesh = CreatePlumeMesh();
+            Vector3 nozzle = lastExhaustAnchor;
+            nozzle.y = AltitudeLayer.MoteOverhead.AltitudeFor();
+            Quaternion rotation = Quaternion.Euler(0f, lastExhaustRotationDeg + 180f, 0f);
+            var matrix = Matrix4x4.TRS(nozzle, rotation, new Vector3(width, 1f, length));
+            var mat = SolidColorMaterials.SimpleSolidColorMaterial(new Color(1f, 1f, 1f, alpha), true);
+            Graphics.DrawMesh(plumeMesh, matrix, mat, 0);
         }
 
         private bool ShouldShowExhaust(Skyfaller skyfaller)

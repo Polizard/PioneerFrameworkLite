@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PF_Shipyard_Cancel>取消订单</PF_Shipyard_Cancel>
+  <PF_Shipyard_CancelNothing>没有可取消的进行中订单。</PF_Shipyard_CancelNothing>
+  <PF_Shipyard_CancelOk>订单已取消（默认不退款，材料账保留）。</PF_Shipyard_CancelOk>
+  <PF_Shipyard_CancelReason_CoreRemoved>船坞核心已移除</PF_Shipyard_CancelReason_CoreRemoved>
+  <PF_Shipyard_CancelReason_Player>玩家取消</PF_Shipyard_CancelReason_Player>
+  <PF_Shipyard_Cap_Automation>自动化施工</PF_Shipyard_Cap_Automation>
+  <PF_Shipyard_Cap_Dock>停靠</PF_Shipyard_Cap_Dock>
+  <PF_Shipyard_Cap_HeavyLift>重件吊装</PF_Shipyard_Cap_HeavyLift>
+  <PF_Shipyard_Cap_HullBuild>船体建造</PF_Shipyard_Cap_HullBuild>
+  <PF_Shipyard_Cap_InstallPart>部件安装</PF_Shipyard_Cap_InstallPart>
+  <PF_Shipyard_Cap_MaterialDelivery>物资交付</PF_Shipyard_Cap_MaterialDelivery>
+  <PF_Shipyard_Cap_None>无能力</PF_Shipyard_Cap_None>
+  <PF_Shipyard_Close>关闭</PF_Shipyard_Close>
+  <PF_Shipyard_Continue>继续施工（补建）</PF_Shipyard_Continue>
+  <PF_Shipyard_ContinueOk>已继续原目标船的施工（只补建未装船的件）。</PF_Shipyard_ContinueOk>
+  <PF_Shipyard_CraftRow>目标舰船：{0} #{1}（{2}）</PF_Shipyard_CraftRow>
+  <PF_Shipyard_CraftState_Designing>设计中</PF_Shipyard_CraftState_Designing>
+  <PF_Shipyard_CraftState_Destroyed>已损毁</PF_Shipyard_CraftState_Destroyed>
+  <PF_Shipyard_CraftState_Docked>已停靠</PF_Shipyard_CraftState_Docked>
+  <PF_Shipyard_CraftState_InTransit>在途</PF_Shipyard_CraftState_InTransit>
+  <PF_Shipyard_CraftState_Landed>已着陆</PF_Shipyard_CraftState_Landed>
+  <PF_Shipyard_CraftState_Ready>就绪</PF_Shipyard_CraftState_Ready>
+  <PF_Shipyard_CraftState_UnderConstruction>在建</PF_Shipyard_CraftState_UnderConstruction>
+  <PF_Shipyard_DefaultCraftName>在建飞船</PF_Shipyard_DefaultCraftName>
+  <PF_Shipyard_Deliver>交付材料</PF_Shipyard_Deliver>
+  <PF_Shipyard_DeliverOk>材料已交付齐备。</PF_Shipyard_DeliverOk>
+  <PF_Shipyard_DesignNew>新建设计</PF_Shipyard_DesignNew>
+  <PF_Shipyard_DesignOpen>打开设计器</PF_Shipyard_DesignOpen>
+  <PF_Shipyard_DesignOption>{0} [{1}] r{2} · {3} 件</PF_Shipyard_DesignOption>
+  <PF_Shipyard_DesignPicked>已选择设计：{0}</PF_Shipyard_DesignPicked>
+  <PF_Shipyard_DesignSaved>设计已保存：{0}（r{1}，{2} 件）</PF_Shipyard_DesignSaved>
+  <PF_Shipyard_DesignSelect>选择设计</PF_Shipyard_DesignSelect>
+  <PF_Shipyard_Facilities>设施与能力</PF_Shipyard_Facilities>
+  <PF_Shipyard_FacilityDisabledMsg>已停用设施：{0}</PF_Shipyard_FacilityDisabledMsg>
+  <PF_Shipyard_FacilityEnabledMsg>已启用设施：{0}</PF_Shipyard_FacilityEnabledMsg>
+  <PF_Shipyard_FacilityInoperable>不可用</PF_Shipyard_FacilityInoperable>
+  <PF_Shipyard_FacilityKind_Access>施工通道</PF_Shipyard_FacilityKind_Access>
+  <PF_Shipyard_FacilityKind_Core>核心</PF_Shipyard_FacilityKind_Core>
+  <PF_Shipyard_FacilityKind_Module>模块</PF_Shipyard_FacilityKind_Module>
+  <PF_Shipyard_FacilityKind_Prefab>预制</PF_Shipyard_FacilityKind_Prefab>
+  <PF_Shipyard_FacilityOffAction>停用</PF_Shipyard_FacilityOffAction>
+  <PF_Shipyard_FacilityOnAction>启用</PF_Shipyard_FacilityOnAction>
+  <PF_Shipyard_FacilityRow>{0} · {1} · {2} · 范围 {3} m · 工时 {4}/s · 自动化 {5}</PF_Shipyard_FacilityRow>
+  <PF_Shipyard_Facility_Disable>停用设施</PF_Shipyard_Facility_Disable>
+  <PF_Shipyard_Facility_DisabledReason>已手动停用</PF_Shipyard_Facility_DisabledReason>
+  <PF_Shipyard_Facility_Enable>启用设施</PF_Shipyard_Facility_Enable>
+  <PF_Shipyard_Facility_Inspect>能力：{0} · 施工范围 {1} m · 工时 {2}/s</PF_Shipyard_Facility_Inspect>
+  <PF_Shipyard_Facility_OffInspect>（已停用）</PF_Shipyard_Facility_OffInspect>
+  <PF_Shipyard_Facility_ToggleDesc>切换该设施的能力贡献（{0}）。停用/启用后订单的失败原因会立即刷新。</PF_Shipyard_Facility_ToggleDesc>
+  <PF_Shipyard_Facility_Unavailable>建筑不可用</PF_Shipyard_Facility_Unavailable>
+  <PF_Shipyard_FailureMsg_EquipmentDisabled>设备已停用或不可用：{0}。启用设备后才能施工。</PF_Shipyard_FailureMsg_EquipmentDisabled>
+  <PF_Shipyard_FailureMsg_CellOutsideRegion>甲板格 ({0},{1}) 不在船体建造区域内。</PF_Shipyard_FailureMsg_CellOutsideRegion>
+  <PF_Shipyard_FailureMsg_NoHullBuild>船坞没有可用的船体建造能力（HullBuild）。</PF_Shipyard_FailureMsg_NoHullBuild>
+  <PF_Shipyard_Failure_Cancelled>已取消</PF_Shipyard_Failure_Cancelled>
+  <PF_Shipyard_Failure_CellOutsideRegion>甲板格越界</PF_Shipyard_Failure_CellOutsideRegion>
+  <PF_Shipyard_Failure_Collision>安装碰撞</PF_Shipyard_Failure_Collision>
+  <PF_Shipyard_Failure_CollisionWithHull>与船体碰撞</PF_Shipyard_Failure_CollisionWithHull>
+  <PF_Shipyard_Failure_Completed>已完成</PF_Shipyard_Failure_Completed>
+  <PF_Shipyard_Failure_DeployedBlocked>展开净空受阻</PF_Shipyard_Failure_DeployedBlocked>
+  <PF_Shipyard_Failure_EquipmentDisabled>设备已停用</PF_Shipyard_Failure_EquipmentDisabled>
+  <PF_Shipyard_Failure_EquipmentOutOfRange>超出设备施工范围</PF_Shipyard_Failure_EquipmentOutOfRange>
+  <PF_Shipyard_Failure_FacilityChanged>设施已变化</PF_Shipyard_Failure_FacilityChanged>
+  <PF_Shipyard_Failure_FoldedBlocked>折叠受阻</PF_Shipyard_Failure_FoldedBlocked>
+  <PF_Shipyard_Failure_InvalidDesign>设计无效</PF_Shipyard_Failure_InvalidDesign>
+  <PF_Shipyard_Failure_MissingInstallCapability>缺少安装设备</PF_Shipyard_Failure_MissingInstallCapability>
+  <PF_Shipyard_Failure_MissingMaterial>缺料</PF_Shipyard_Failure_MissingMaterial>
+  <PF_Shipyard_Failure_MissingMaterialDelivery>缺少物资交付能力</PF_Shipyard_Failure_MissingMaterialDelivery>
+  <PF_Shipyard_Failure_MissingPartDef>未收录零件定义</PF_Shipyard_Failure_MissingPartDef>
+  <PF_Shipyard_Failure_MissingPrerequisite>前置未完成</PF_Shipyard_Failure_MissingPrerequisite>
+  <PF_Shipyard_Failure_NoHullBuildCapability>缺少船体建造能力</PF_Shipyard_Failure_NoHullBuildCapability>
+  <PF_Shipyard_Failure_NoOrder>无订单</PF_Shipyard_Failure_NoOrder>
+  <PF_Shipyard_Failure_None>无</PF_Shipyard_Failure_None>
+  <PF_Shipyard_Failure_NotStarted>未开工</PF_Shipyard_Failure_NotStarted>
+  <PF_Shipyard_Failure_Paused>已暂停</PF_Shipyard_Failure_Paused>
+  <PF_Shipyard_Failure_RegionEmpty>施工范围为空</PF_Shipyard_Failure_RegionEmpty>
+  <PF_Shipyard_Failure_UnknownPart>设计里没有该零件</PF_Shipyard_Failure_UnknownPart>
+  <PF_Shipyard_Gizmo_Open>打开船坞</PF_Shipyard_Gizmo_Open>
+  <PF_Shipyard_Gizmo_OpenDesc>打开船坞窗口：查看施工范围、设施能力、目标船与设计、施工订单与每件原因；可开工/暂停/继续/取消/设置范围。</PF_Shipyard_Gizmo_OpenDesc>
+  <PF_Shipyard_Gizmo_PauseDesc>暂停/继续当前施工订单。暂停只停工时推进与材料扣用，不改写已有甲板归属。</PF_Shipyard_Gizmo_PauseDesc>
+  <PF_Shipyard_Header>船坞：{0}（{1} #{2}）</PF_Shipyard_Header>
+  <PF_Shipyard_Inspect_Building>{0}：{1}（{2}）· 在建 {3} #{4}</PF_Shipyard_Inspect_Building>
+  <PF_Shipyard_Inspect_Cancelled>{0}：订单已取消</PF_Shipyard_Inspect_Cancelled>
+  <PF_Shipyard_Inspect_Done>{0}：已完成 {1} #{2}</PF_Shipyard_Inspect_Done>
+  <PF_Shipyard_Inspect_Idle>{0}：未开工</PF_Shipyard_Inspect_Idle>
+  <PF_Shipyard_ItemNoPosition>—</PF_Shipyard_ItemNoPosition>
+  <PF_Shipyard_ItemPrereq>前置未完成：{0}</PF_Shipyard_ItemPrereq>
+  <PF_Shipyard_ItemReason>原因：{0}</PF_Shipyard_ItemReason>
+  <PF_Shipyard_ItemRow>{0} {1} [{2}] · 目标 {3} · 工时 {4}/{5}</PF_Shipyard_ItemRow>
+  <PF_Shipyard_ItemRow2>料：{0} · 操作位 {1} · 交付位 {2}</PF_Shipyard_ItemRow2>
+  <PF_Shipyard_ItemStatus_Blocked>阻塞</PF_Shipyard_ItemStatus_Blocked>
+  <PF_Shipyard_ItemStatus_Cancelled>已取消</PF_Shipyard_ItemStatus_Cancelled>
+  <PF_Shipyard_ItemStatus_Completed>已完成</PF_Shipyard_ItemStatus_Completed>
+  <PF_Shipyard_ItemStatus_InProgress>施工中</PF_Shipyard_ItemStatus_InProgress>
+  <PF_Shipyard_ItemStatus_Pending>待施工</PF_Shipyard_ItemStatus_Pending>
+  <PF_Shipyard_ItemStatus_Ready>待推进</PF_Shipyard_ItemStatus_Ready>
+  <PF_Shipyard_Items>施工项（{0}）</PF_Shipyard_Items>
+  <PF_Shipyard_Locate>定位</PF_Shipyard_Locate>
+  <PF_Shipyard_Located>已定位：{0}</PF_Shipyard_Located>
+  <PF_Shipyard_LocateFailed>无法定位该施工项（目标船或设计中的零件不存在）。</PF_Shipyard_LocateFailed>
+  <PF_Shipyard_MetaRow>范围 {0} ｜ 设计 {1} ｜ {2}</PF_Shipyard_MetaRow>
+  <PF_Shipyard_Msg_Blocked>订单存在阻塞项。</PF_Shipyard_Msg_Blocked>
+  <PF_Shipyard_Msg_Cancelled>订单已取消。</PF_Shipyard_Msg_Cancelled>
+  <PF_Shipyard_Msg_DesignLocked>施工进行中，不能更换设计；请用设计器编辑当前设计（新增/移除件会自动同步进订单）。</PF_Shipyard_Msg_DesignLocked>
+  <PF_Shipyard_Msg_DesignNotFound>找不到设计 {0}。</PF_Shipyard_Msg_DesignNotFound>
+  <PF_Shipyard_Msg_MaterialsMissing>地图上可扣用的实物材料不足（或被禁止/不在交付范围）。</PF_Shipyard_Msg_MaterialsMissing>
+  <PF_Shipyard_Msg_MaterialsReady>材料已齐备。</PF_Shipyard_Msg_MaterialsReady>
+  <PF_Shipyard_Msg_NoCore>船坞核心建筑不存在或已损毁。</PF_Shipyard_Msg_NoCore>
+  <PF_Shipyard_Msg_NoDesign>尚未选择设计。</PF_Shipyard_Msg_NoDesign>
+  <PF_Shipyard_Msg_NoDesignStore>设计库不可用。</PF_Shipyard_Msg_NoDesignStore>
+  <PF_Shipyard_Msg_NoOrder>没有施工订单。</PF_Shipyard_Msg_NoOrder>
+  <PF_Shipyard_Msg_NoShipyard>船坞不存在或已被移除。</PF_Shipyard_Msg_NoShipyard>
+  <PF_Shipyard_Msg_NotPaused>订单尚未暂停。</PF_Shipyard_Msg_NotPaused>
+  <PF_Shipyard_Msg_NotSpaceMap>只能在太空站/航天器地图内开工（甲板归属只跟踪这类地图）。</PF_Shipyard_Msg_NotSpaceMap>
+  <PF_Shipyard_Msg_NotStarted>订单尚未开工。</PF_Shipyard_Msg_NotStarted>
+  <PF_Shipyard_Msg_OrderEnded>订单已结束。</PF_Shipyard_Msg_OrderEnded>
+  <PF_Shipyard_Msg_Paused>订单已暂停；继续后才能推进/交付材料。</PF_Shipyard_Msg_Paused>
+  <PF_Shipyard_Msg_RegionNegative>施工范围宽高不能为负。</PF_Shipyard_Msg_RegionNegative>
+  <PF_Shipyard_Msg_RegionNull>施工范围为空引用。</PF_Shipyard_Msg_RegionNull>
+  <PF_Shipyard_Msg_RegionTooLarge>显式格列表超过上限 {0} 格。</PF_Shipyard_Msg_RegionTooLarge>
+  <PF_Shipyard_Msg_ResumeBlocked>继续失败：订单仍处于阻塞/暂停状态。</PF_Shipyard_Msg_ResumeBlocked>
+  <PF_Shipyard_NewDesignName>在建飞船</PF_Shipyard_NewDesignName>
+  <PF_Shipyard_NoCraft>（尚未开工）</PF_Shipyard_NoCraft>
+  <PF_Shipyard_NoDesign>（未选择设计）</PF_Shipyard_NoDesign>
+  <PF_Shipyard_NoDesigns>（没有设计；请点「新建设计」）</PF_Shipyard_NoDesigns>
+  <PF_Shipyard_NoFacilities>（没有可用设施）</PF_Shipyard_NoFacilities>
+  <PF_Shipyard_NoItems>（没有施工项；铺甲板请走原版蓝图）</PF_Shipyard_NoItems>
+  <PF_Shipyard_NoItemsNoOrder>（尚未开工；先选择设计再点「开工 / 提交施工」）</PF_Shipyard_NoItemsNoOrder>
+  <PF_Shipyard_NoManager>船坞管理器不可用。</PF_Shipyard_NoManager>
+  <PF_Shipyard_NoOrderRow>施工订单：（尚未开工）</PF_Shipyard_NoOrderRow>
+  <PF_Shipyard_NoShipyard>船坞不存在或已被移除。</PF_Shipyard_NoShipyard>
+  <PF_Shipyard_OrderFailure>订单阻塞：{0}</PF_Shipyard_OrderFailure>
+  <PF_Shipyard_OrderPausedHint>订单已暂停：工时推进与材料扣用已停止；已有归属不变。</PF_Shipyard_OrderPausedHint>
+  <PF_Shipyard_OrderRow>{0} · {1} · 工时 {2} · {3}</PF_Shipyard_OrderRow>
+  <PF_Shipyard_OrderStatus_Blocked>阻塞</PF_Shipyard_OrderStatus_Blocked>
+  <PF_Shipyard_OrderStatus_Cancelled>已取消</PF_Shipyard_OrderStatus_Cancelled>
+  <PF_Shipyard_OrderStatus_Completed>已完成</PF_Shipyard_OrderStatus_Completed>
+  <PF_Shipyard_OrderStatus_Draft>草稿</PF_Shipyard_OrderStatus_Draft>
+  <PF_Shipyard_OrderStatus_InProgress>施工中</PF_Shipyard_OrderStatus_InProgress>
+  <PF_Shipyard_OrderStatus_Paused>已暂停</PF_Shipyard_OrderStatus_Paused>
+  <PF_Shipyard_OrderStatus_WaitingForMaterials>等待材料</PF_Shipyard_OrderStatus_WaitingForMaterials>
+  <PF_Shipyard_Pause>暂停施工</PF_Shipyard_Pause>
+  <PF_Shipyard_PauseNothing>当前没有可暂停的订单（或已暂停）。</PF_Shipyard_PauseNothing>
+  <PF_Shipyard_PauseOk>已暂停施工。</PF_Shipyard_PauseOk>
+  <PF_Shipyard_Refresh>刷新</PF_Shipyard_Refresh>
+  <PF_Shipyard_Refreshed>已刷新。</PF_Shipyard_Refreshed>
+  <PF_Shipyard_RegionApplied>施工范围已更新。</PF_Shipyard_RegionApplied>
+  <PF_Shipyard_RegionApply>应用范围</PF_Shipyard_RegionApply>
+  <PF_Shipyard_RegionCells>显式格列表（{0} 格）</PF_Shipyard_RegionCells>
+  <PF_Shipyard_RegionDefault>默认范围</PF_Shipyard_RegionDefault>
+  <PF_Shipyard_RegionEmpty>未设置</PF_Shipyard_RegionEmpty>
+  <PF_Shipyard_RegionHeight>高</PF_Shipyard_RegionHeight>
+  <PF_Shipyard_RegionInvalid>范围输入无效：需要整数，宽高 ≥ 0。</PF_Shipyard_RegionInvalid>
+  <PF_Shipyard_RegionLabel>施工范围</PF_Shipyard_RegionLabel>
+  <PF_Shipyard_RegionMinX>X</PF_Shipyard_RegionMinX>
+  <PF_Shipyard_RegionMinZ>Z</PF_Shipyard_RegionMinZ>
+  <PF_Shipyard_RegionRect>({0},{1}) {2}×{3}</PF_Shipyard_RegionRect>
+  <PF_Shipyard_RegionWidth>宽</PF_Shipyard_RegionWidth>
+  <PF_Shipyard_Resubmit>提交施工</PF_Shipyard_Resubmit>
+  <PF_Shipyard_Resume>继续施工</PF_Shipyard_Resume>
+  <PF_Shipyard_ResumeOk>已继续施工。</PF_Shipyard_ResumeOk>
+  <PF_Shipyard_Start>开工 / 提交施工</PF_Shipyard_Start>
+  <PF_Shipyard_StartFailed>操作未完成：{0}</PF_Shipyard_StartFailed>
+  <PF_Shipyard_StartOk>已开工并提交施工。</PF_Shipyard_StartOk>
+  <PF_Shipyard_SubmitOk>已提交施工（等待材料或工时推进）。</PF_Shipyard_SubmitOk>
+</LanguageData>

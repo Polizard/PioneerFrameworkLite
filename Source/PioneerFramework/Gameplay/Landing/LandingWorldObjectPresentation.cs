@@ -14,7 +14,8 @@ namespace PioneerFramework.Landing
             .Select(line => line.Trim()).Where(line => line.Length > 0));
 
         private static bool IsLandingMarker(Type type) => type == typeof(LandingTransitWorldObject) ||
-            type == typeof(LandedGroupWorldObject) || type == typeof(LandedShipMapParent);
+            type == typeof(LandedGroupWorldObject) || type == typeof(LandedShipMapParent) ||
+            type == typeof(LandedWreckWorldObject);
 
         internal static float ExpandedTransition(Type type, bool enabled, bool hiddenByRules, float original) =>
             enabled && !hiddenByRules && IsLandingMarker(type) ? 1f : original;

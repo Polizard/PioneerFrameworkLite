@@ -54,7 +54,7 @@
         <plumeSegmentScale>0.55</plumeSegmentScale>
         <minDensity>0.2</minDensity>
         <flameWidthMultiplier>1.2</flameWidthMultiplier>
-        <initialLateralPhasePct>0.234375</initialLateralPhasePct>
+        <initialLateralPhasePct>0.125</initialLateralPhasePct>
         <secondStageFlameRampPct>0.1875</secondStageFlameRampPct>
         <secondStageFlameMinScaleMultiplier>0.5</secondStageFlameMinScaleMultiplier>
         <secondStageFlameMinLengthMultiplier>0.5</secondStageFlameMinLengthMultiplier>
@@ -216,7 +216,8 @@
     </inspectorTabs>
     <designationCategory>Misc</designationCategory>
     <uiOrder>2202</uiOrder>
-    <uiIconScale>0.1</uiIconScale>
+    <uiIconPath>UI/Icons/SpaceLaunchTechnology/BasicRocket</uiIconPath>
+    <uiIconScale>1</uiIconScale>
   </ThingDef>
 
   <ThingDef ParentName="BuildingBase">
@@ -269,7 +270,8 @@
     </inspectorTabs>
     <designationCategory>Misc</designationCategory>
     <uiOrder>2203</uiOrder>
-    <uiIconScale>0.1</uiIconScale>
+    <uiIconPath>UI/Icons/SpaceLaunchTechnology/ReusableRocket</uiIconPath>
+    <uiIconScale>1</uiIconScale>
   </ThingDef>
 
   <ThingDef ParentName="BuildingBase">
@@ -309,7 +311,8 @@
     <comps>
       <li Class="PioneerFramework.GroundAssembly.CompProperties_ReturnedBooster" />
     </comps>
-    <uiIconScale>0.1</uiIconScale>
+    <uiIconPath>UI/Icons/SpaceLaunchTechnology/ReturnedBooster</uiIconPath>
+    <uiIconScale>1</uiIconScale>
   </ThingDef>
 
 </Defs>

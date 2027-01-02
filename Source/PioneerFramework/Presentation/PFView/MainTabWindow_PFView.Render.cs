@@ -332,7 +332,8 @@ namespace PioneerFramework
         private void CleanupResources()
         {
             DestroyBuildingVisuals();
-            DestroyAllReliefMeshes();   // 浮雕网格是运行时 Mesh：不显式销毁会跟着会话泄漏
+            DestroyAllVoxelMeshes();    // 体素网格是运行时 Mesh：不显式销毁会跟着会话泄漏
+            DestroyAllReliefMeshes();   // 旧浮雕网格（已停用；保留销毁以防旧缓存）
             ShipSkinAssets.Destroy();   // 舰船蒙皮材质（2026-10-19；贴图由 ContentFinder 持有）
             DestroySurfaceResources();  // 基底球材质 + 补丁网格/材质同上
             DestroyAtmosphereShellMaterials();  // 大气壳材质同上（网格是静态资源，不销毁）

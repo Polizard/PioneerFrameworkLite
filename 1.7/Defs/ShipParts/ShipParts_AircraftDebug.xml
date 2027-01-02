@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- B2b2 调试单 part 翼面飞机（2026-12-20）：无 Map、仅调试生成。 -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>PF_ShipPart_Aircraft_Debug</defName>
+    <label>调试翼面飞机</label>
+    <category>hull</category>
+    <massKg>1200</massKg>
+    <boundsX>2</boundsX>
+    <boundsY>2</boundsY>
+    <boundsZ>6</boundsZ>
+    <shape>Box</shape>
+    <aeroRef>PF_AeroPart_Aircraft_Debug</aeroRef>
+    <!-- B3a（2026-12-21）：调试飞机推进/燃料（仅调试生成器消费；非生产目录）。 -->
+    <exhaustVelocity>1500</exhaustVelocity>
+    <massFlowRate>5</massFlowRate>
+    <propellantDefName>PF_Propellant_Chemical</propellantDefName>
+    <tankCapacityKg>600</tankCapacityKg>
+    <tankInitialKg>600</tankInitialKg>
+  </ShipPartDef>
+</Defs>

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- ════════════════════════════════════════════════════════════════════
+       T1 首站核心舱外部件（实际 ShipPartDef，与 DMSNF_CraftModule_Core_Station 配套）：
+       · 单件“集成核心舱段”：ve 3000 m/s、ṁ 100 kg/s → 推力 300 kN；
+         12 t 干重 + 20000 kg 化学推进剂罐 + 控制核心 + 两个通用对接口（port-a/port-b）；
+       · 报价依据：与 PF_ShipPart_Tank_Kerolox_Heavy（干重 20 t，450 钢 + 6 部件）、
+         PF_ShipPart_Engine_Lifter_Heavy（5.5 t，240 钢 + 8 部件）、DMSNF_DockingModule
+         （单口 80 钢 + 4 部件）与 DMSNF_ReentryVehicle（5.8 t，700 钢 + 20 部件）同量级折算：
+         12 t 结构 + 集成储罐/发动机/控制核心 + 两口 ≈ 钢 900 + 工业部件 30。
+       · 无图阶段不载客：ShipPartDef.crewCapacity 不写（0）；载人席位在 T4 载人船设计里提供；
+       · capabilityTags 只写外部件实际具备的 Mobility/Autonomous/RemoteControl/Communication/Refuel；
+         不写 IndependentMapHabitat/DockHost/PrimaryMapKeeper —— 居住/停靠宿主/主图保护
+         由部署后的站体状态与站内真实设备（DMSNF_UniversalDockingPort 等）提供；
+       · 两处 Docking 口放在圆柱两侧（x=±4、y=0、z=0），normal 朝外（∓X），up=+Z；
+         口宽/高 2 m，通道 0.5–8 m，同时支持机械停靠与可通行对接，共享电力/推进剂/货物。
+       ════════════════════════════════════════════════════════════════════ -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>DMSNF_StationCore</defName>
+    <label>首站核心舱段</label>
+    <description>首站核心舱的集成外部件：自带推进、控制核心与 20000 kg 化学推进剂储罐，干重 12 t。两侧各有一个通用对接口（port-a / port-b）；可机动、自主运行、远程控制、通信与加注。居住、停靠与主图能力由部署后的站体和实际设备提供。</description>
+    <category>thruster</category>
+    <assemblyCost>
+      <Steel>900</Steel>
+      <ComponentIndustrial>30</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>12000</massKg>
+    <boundsX>8</boundsX>
+    <boundsY>30</boundsY>
+    <boundsZ>8</boundsZ>
+    <stackLengthMeters>30</stackLengthMeters>
+    <shape>Cylinder</shape>
+    <armorMaterial>PF_Armor_Steel</armorMaterial>
+    <armorThicknessMm>12</armorThicknessMm>
+    <exhaustVelocity>3000</exhaustVelocity>
+    <massFlowRate>100</massFlowRate>
+    <propellantDefName>PF_Propellant_Chemical</propellantDefName>
+    <tankCapacityKg>20000</tankCapacityKg>
+    <tankInitialKg>0</tankInitialKg>
+    <capabilityTags>
+      <li>Mobility</li>
+      <li>Autonomous</li>
+      <li>RemoteControl</li>
+      <li>Communication</li>
+      <li>Refuel</li>
+    </capabilityTags>
+    <interfaces>
+      <li>
+        <id>port-a</id>
+        <kind>Docking</kind>
+        <x>-4</x>
+        <y>0</y>
+        <z>0</z>
+        <normalX>-1</normalX>
+        <normalY>0</normalY>
+        <normalZ>0</normalZ>
+        <upX>0</upX>
+        <upY>0</upY>
+        <upZ>1</upZ>
+        <width>2</width>
+        <height>2</height>
+        <allowRotation>false</allowRotation>
+        <allowContinuousRotation>false</allowContinuousRotation>
+        <channelMinLength>0.5</channelMinLength>
+        <channelMaxLength>8</channelMaxLength>
+        <supportsTraversable>true</supportsTraversable>
+        <supportsMechanical>true</supportsMechanical>
+        <sharePower>true</sharePower>
+        <shareFuel>true</shareFuel>
+        <shareCargo>true</shareCargo>
+      </li>
+      <li>
+        <id>port-b</id>
+        <kind>Docking</kind>
+        <x>4</x>
+        <y>0</y>
+        <z>0</z>
+        <normalX>1</normalX>
+        <normalY>0</normalY>
+        <normalZ>0</normalZ>
+        <upX>0</upX>
+        <upY>0</upY>
+        <upZ>1</upZ>
+        <width>2</width>
+        <height>2</height>
+        <allowRotation>false</allowRotation>
+        <allowContinuousRotation>false</allowContinuousRotation>
+        <channelMinLength>0.5</channelMinLength>
+        <channelMaxLength>8</channelMaxLength>
+        <supportsTraversable>true</supportsTraversable>
+        <supportsMechanical>true</supportsMechanical>
+        <sharePower>true</sharePower>
+        <shareFuel>true</shareFuel>
+        <shareCargo>true</shareCargo>
+      </li>
+    </interfaces>
+    <presets>
+      <li>
+        <typeId>PropellantTankComponentData</typeId>
+        <parameters>
+          <li><key>capacityKg</key><value>20000</value></li>
+          <li><key>massKg</key><value>20000</value></li>
+          <li><key>propellant</key><value>PF_Propellant_Chemical</value></li>
+        </parameters>
+      </li>
+      <li>
+        <typeId>ControlCoreComponentData</typeId>
+      </li>
+    </presets>
+  </ShipPartDef>
+</Defs>

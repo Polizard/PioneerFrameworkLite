@@ -7,6 +7,9 @@ using PioneerFramework.Launch;
 
 namespace PioneerFramework.GroundAssembly
 {
+    /// <summary>子模组接管其建筑的设计指令和检查栏。施工和报价仍由组装器处理。</summary>
+    public interface IAssemblyCommandHost { }
+
     /// <summary>组装器状态机（**一个 comp 同时管设计与建造**，2026-10-28 用户令简化）。</summary>
     public enum AssemblerState
     {
@@ -22,7 +25,7 @@ namespace PioneerFramework.GroundAssembly
         /// <summary>建造速率（每秒推进的工时；默认 1 ⇒ 1 工时 = 1 秒）。</summary>
         public float workPerSecond = 1f;
 
-        /// <summary>工人必须在这个距离内（格）才算在施工。</summary>
+        /// <summary>旧版范围施工配置，保留字段供已有 Def 读取。</summary>
         public float workerRadius = 12f;
 
         /// <summary>
@@ -41,21 +44,18 @@ namespace PioneerFramework.GroundAssembly
     /// <summary>
     /// **火箭组装器**（2026-10-28，第一步：设计与建造都归这一个建筑 Comp）。
     ///
-    /// 与旧链（`CompAssemblyPad` + 蓝图 + `CompUnfinishedRocket` + 完工通知）的分工差异：
-    /// · 旧链把设计放在台、施工放在框架、完工再回写台 —— 三段各自持有一部分状态，接缝靠通知；
-    /// · 本类**只有一个所有者**：设计规格、建造进度、完工状态都在这里，且都随本体存档；
-    ///   建完的火箭"就是这台机器里的这份规格"，不生成蓝图/框架中间物（第一步刻意如此）。
-    ///
-    /// 建造语义（第一步）：需要 `workerRadius` 内**有殖民者**；每秒推进 `workPerSecond` 工时；
+    /// 组装台保存设计和工单。新工单通过原版蓝图与框架接收材料，框架备料齐全后由多个工位协同装配。
+    /// 旧存档中已经开始的工单继续使用组装台的材料容器。
     /// 工时 = Σ 件数 ×（40 + 干重/100 + 罐容/1000），夹在 60…12000。
-    /// 不消耗材料（材料/科技留到接资源层时再定）——这一点写进窗口提示，免得玩家以为白送是 bug。
     /// </summary>
-    public class CompRocketAssembler : ThingComp
+    public partial class CompRocketAssembler : ThingComp, IThingHolder
     {
+        private const int MaxStationsPerRow = 64;
+
         // 第一步刻意无舱内地图（CabinType.None）：舱室需要脐带塔/登船流程，那是另一条线。
         private RocketDesignSpec design = new() { CabinType = RocketCabinType.None };
         private AssemblerState state = AssemblerState.Idle;
-        private float workDone;
+        private double workDone;
         private float workRequired;
         private int launchTicksLeft;
         private int currentStage;
@@ -65,11 +65,11 @@ namespace PioneerFramework.GroundAssembly
 
         public AssemblerState State => state;
 
-        public float WorkDone => workDone;
+        public float WorkDone => (float)workDone;
 
         public float WorkRequired => workRequired;
 
-        public float Progress01 => workRequired > 1e-4f ? Mathf.Clamp01(workDone / workRequired) : 0f;
+        public float Progress01 => workRequired > 1e-4f ? Mathf.Clamp01((float)(workDone / workRequired)) : 0f;
 
         /// <summary>可以改设计（空闲/设计中）。建造中、已完工都不许改。</summary>
         public bool CanEditDesign => state == AssemblerState.Idle || state == AssemblerState.Designing;
@@ -149,11 +149,24 @@ namespace PioneerFramework.GroundAssembly
             int? stageId = null, float radiusM = 0f, Func<string, ShipPartDef?>? lookup = null)
         {
             if (def == null || !CanEditDesign) return false;
-            count = Mathf.Clamp(count, 1, 8);
             var parts = Design.parts;
-            if (parentIndex < 0 || parentIndex >= parts.Count) return false;
-            var parent = parts[parentIndex];
-            if (parent == null) return false;
+            var additions = BuildRadialParts(parts, def, count, parentIndex, ClampStage(stageId ?? currentStage),
+                radiusM, lookup);
+            if (additions.Count == 0) return false;
+            parts.AddRange(additions);
+            if (state == AssemblerState.Idle) state = AssemblerState.Designing;
+            return true;
+        }
+
+        internal List<DesignPartSpec> PreviewRadialParts(ShipPartDef def, int count, int parentIndex)
+            => BuildRadialParts(design.parts, def, count, parentIndex, ClampStage(currentStage), 0f, null);
+
+        private static List<DesignPartSpec> BuildRadialParts(List<DesignPartSpec> parts, ShipPartDef def, int count,
+            int parentIndex, int stage, float radiusM, Func<string, ShipPartDef?>? lookup)
+        {
+            if (parentIndex < 0 || parentIndex >= parts.Count || parts[parentIndex] is not { } parent)
+                return new List<DesignPartSpec>();
+            count = Mathf.Clamp(count, 1, 8);
             lookup ??= name => DefDatabase<ShipPartDef>.GetNamedSilentFail(name);
 
             var parentDef = lookup(parent.defName);
@@ -185,11 +198,11 @@ namespace PioneerFramework.GroundAssembly
                 pz = RowTopZ(parts, parentIndex, lookup) - ph * 0.5f;
             }
 
-            int stage = ClampStage(stageId ?? currentStage);
+            var additions = new List<DesignPartSpec>(count);
             for (int i = 0; i < count; i++)
             {
                 float a = Mathf.PI * 2f * i / count;
-                parts.Add(new DesignPartSpec
+                additions.Add(new DesignPartSpec
                 {
                     defName = def.defName,
                     category = def.category,
@@ -203,8 +216,7 @@ namespace PioneerFramework.GroundAssembly
                     localPosition = new DVector3(px + radius * Mathf.Cos(a), py + radius * Mathf.Sin(a), pz),
                 });
             }
-            if (state == AssemblerState.Idle) state = AssemblerState.Designing;
-            return true;
+            return additions;
         }
 
         /// <summary>
@@ -216,9 +228,21 @@ namespace PioneerFramework.GroundAssembly
         {
             if (def == null || !CanEditDesign) return false;
             var parts = Design.parts;
-            if (parentIndex < 0 || parentIndex >= parts.Count) return false;
-            var parent = parts[parentIndex];
-            if (parent == null) return false;
+            var addition = BuildAxialPart(parts, def, parentIndex, below, lookup);
+            if (addition == null) return false;
+            parts.Add(addition);
+            if (state == AssemblerState.Idle) state = AssemblerState.Designing;
+            return true;
+        }
+
+        internal DesignPartSpec? PreviewAxialPart(ShipPartDef def, int parentIndex, bool below)
+            => BuildAxialPart(design.parts, def, parentIndex, below, null);
+
+        private static DesignPartSpec? BuildAxialPart(List<DesignPartSpec> parts, ShipPartDef def, int parentIndex,
+            bool below, Func<string, ShipPartDef?>? lookup)
+        {
+            if (parentIndex < 0 || parentIndex >= parts.Count || parts[parentIndex] is not { } parent)
+                return null;
             lookup ??= name => DefDatabase<ShipPartDef>.GetNamedSilentFail(name);
 
             var parentDef = lookup(parent.defName);
@@ -231,7 +255,7 @@ namespace PioneerFramework.GroundAssembly
                 : RowTopZ(parts, parentIndex, lookup) - ph * 0.5f;
             float z = below ? pz - (ph + ch) * 0.5f : pz + (ph + ch) * 0.5f;
 
-            parts.Add(new DesignPartSpec
+            return new DesignPartSpec
             {
                 defName = def.defName,
                 category = def.category,
@@ -243,9 +267,7 @@ namespace PioneerFramework.GroundAssembly
                 useExplicitPose = true,
                 parentIndex = parentIndex,
                 localPosition = new DVector3(px, py, z),
-            });
-            if (state == AssemblerState.Idle) state = AssemblerState.Designing;
-            return true;
+            };
         }
 
         /// <summary>
@@ -310,6 +332,22 @@ namespace PioneerFramework.GroundAssembly
             return true;
         }
 
+        internal bool CopyRadialFromDesignWindow(int index)
+        {
+            var parts = Design.parts;
+            int oldCount = parts.Count;
+            if (!RadialCopy(index)) return false;
+            int shift = parts.Count - oldCount;
+            // Existing children still point to the first resulting row at index.
+            // Rows whose parents were originally farther down the list must move with them.
+            foreach (var part in parts)
+            {
+                if (part != null && part.parentIndex > index && part.parentIndex < oldCount)
+                    part.parentIndex += shift;
+            }
+            return true;
+        }
+
         /// <summary>某行在堆叠里的**顶面 z**（与 DesignPartAssembler/Schematic 同口径；显式行不推进游标）。</summary>
         private static float RowTopZ(List<DesignPartSpec> parts, int index, Func<string, ShipPartDef?> lookup)
         {
@@ -370,7 +408,7 @@ namespace PioneerFramework.GroundAssembly
         public bool AddPart(ShipPartDef? def, int qty = 1, int? stageId = null, int? parallelCount = null)
         {
             if (def == null || qty <= 0 || !CanEditDesign) return false;
-            qty = Math.Min(qty, 64);
+            qty = Math.Min(qty, MaxStationsPerRow);
             int stage = ClampStage(stageId ?? currentStage);
             int parallel = ParallelLayout.Clamp(parallelCount ?? currentParallel);
 
@@ -381,27 +419,79 @@ namespace PioneerFramework.GroundAssembly
                 // 2026-10-28：**同级号才合并**——否则"上面级 1 台 + 一级 9 台"会被并成一行 10 台，
                 // 抛级时整行一起走，用户看到的"切分全扎堆"就是这么来的。
                 // 2026-10-29：并联台数也是合并键的一部分（4 台的十字与 6 台的六方几何不同，不能并成一行）。
-                if (e != null && e.defName == def.defName && e.category == def.category
-                    && e.stageId == stage && RocketDesignRules.ParallelOf(e) == parallel)
+                if (e != null && MatchesStackRow(e, def, stage, parallel))
                 {
-                    e.quantity = Math.Min(64, e.quantity + qty);
+                    e.quantity = Math.Min(MaxStationsPerRow, e.quantity + qty);
                     if (state == AssemblerState.Idle) state = AssemblerState.Designing;
                     return true;
                 }
             }
 
-            d.parts.Add(new DesignPartSpec
-            {
-                defName = def.defName,
-                category = def.category,
-                quantity = qty,
-                parallelCount = parallel,
-                installPosition = def.category,
-                stageId = stage,
-            });
+            d.parts.Add(CreateStackRow(def, qty, stage, parallel));
             if (state == AssemblerState.Idle) state = AssemblerState.Designing;
             return true;
         }
+
+        internal bool TryInsertPartAt(ShipPartDef def, int index, DesignPartSpec? sameNode,
+            out int addedRow, out string reason)
+        {
+            addedRow = -1;
+            reason = "";
+            if (!CanEditDesign)
+            {
+                reason = "当前状态无法编辑设计。";
+                return false;
+            }
+
+            var parts = design.parts;
+            if (def == null || index < 0 || index > parts.Count)
+            {
+                reason = "插入位置或目录件已失效。";
+                return false;
+            }
+
+            int stage = ClampStage(currentStage);
+            int parallel = CurrentParallel;
+            if (sameNode != null && index < parts.Count && ReferenceEquals(parts[index], sameNode)
+                && !sameNode.useExplicitPose && MatchesStackRow(sameNode, def, stage, parallel))
+            {
+                if (sameNode.quantity >= MaxStationsPerRow)
+                {
+                    reason = $"这一行已达到 {MaxStationsPerRow} 个轴向站。";
+                    return false;
+                }
+                sameNode.quantity++;
+            }
+            else
+            {
+                parts.Insert(index, CreateStackRow(def, 1, stage, parallel));
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    var row = parts[i];
+                    if (row != null && row.parentIndex >= index && row.parentIndex < int.MaxValue)
+                        row.parentIndex++;
+                }
+            }
+
+            addedRow = index;
+            if (state == AssemblerState.Idle) state = AssemblerState.Designing;
+            return true;
+        }
+
+        private static bool MatchesStackRow(DesignPartSpec row, ShipPartDef def, int stage, int parallel)
+            => row.defName == def.defName && row.category == def.category && row.stageId == stage
+                && RocketDesignRules.ParallelOf(row) == parallel;
+
+        private static DesignPartSpec CreateStackRow(ShipPartDef def, int quantity, int stage, int parallel)
+            => new DesignPartSpec
+            {
+                defName = def.defName,
+                category = def.category,
+                quantity = quantity,
+                parallelCount = parallel,
+                installPosition = def.category,
+                stageId = stage,
+            };
 
         /// <summary>
         /// **在堆叠顺序里前后移动一行**（2026-10-29 用户令："让选中部件的顺序可以前后移动"）。
@@ -519,15 +609,23 @@ namespace PioneerFramework.GroundAssembly
         }
 
         /// <summary>某一级里的工质箱**件数**（= 站数 × 并联台数）。</summary>
-        public int TankCountInStage(int stage)
+        public int TankCountInStage(int stage, Func<string, ShipPartDef?>? catalogLookup = null)
         {
+            catalogLookup ??= name => string.IsNullOrEmpty(name)
+                ? null : DefDatabase<ShipPartDef>.GetNamedSilentFail(name);
             int n = 0;
             var parts = Design.parts;
             for (int i = 0; i < parts.Count; i++)
             {
                 var e = parts[i];
-                if (e != null && e.stageId == stage && (e.category == "tank" || e.category == "rcs-tank"))
-                    n += RocketDesignRules.PartCountOf(e);
+                if (e == null || e.stageId != stage) continue;
+                bool tankRow = e.category == "tank" || e.category == "rcs-tank";
+                if (!tankRow)
+                {
+                    ShipPartDef? def = catalogLookup(e.defName);
+                    tankRow = def != null && PartCatalogTraits.ProvidesTank(def);
+                }
+                if (tankRow) n += RocketDesignRules.PartCountOf(e);
             }
             return n;
         }
@@ -549,16 +647,16 @@ namespace PioneerFramework.GroundAssembly
         /// 活动级能不能自己点火：**每个活动级**同时有引擎和工质箱（C-full 下并联级各自成池）。
         /// 只有引擎没罐 ⇒ 有推力没油；只有罐没引擎 ⇒ 推力 0。两种都会被发射门拒。
         /// </summary>
-        public bool ActiveStageReady
+        public bool ActiveStageReady => ActiveStageReadyWith(null);
+
+        /// <summary>B9：带目录查询的重载（测试注入；null ⇒ DefDatabase）。</summary>
+        public bool ActiveStageReadyWith(Func<string, ShipPartDef?>? catalogLookup)
         {
-            get
-            {
-                var stages = ActiveStages;
-                if (stages.Count == 0) return false;
-                foreach (int s in stages)
-                    if (EngineCountInStage(s) <= 0 || TankCountInStage(s) <= 0) return false;
-                return true;
-            }
+            var stages = ActiveStages;
+            if (stages.Count == 0) return false;
+            foreach (int s in stages)
+                if (EngineCountInStage(s) <= 0 || TankCountInStage(s, catalogLookup) <= 0) return false;
+            return true;
         }
 
         /// <summary>某一类零件的**件数**（= 站数 × 并联台数）。</summary>
@@ -578,10 +676,32 @@ namespace PioneerFramework.GroundAssembly
         /// 控制核心件数。**纯零件火箭必须带一个**（2026-10-28 用户令：KSP 命令舱语义）：
         /// 没有它就没有"谁在驾驶"，点火门不该放行。
         /// </summary>
-        public int ControlCount => CountInDesign("control");
+        public int ControlCount => ControlCountWith(null);
+
+        /// <summary>B9：控制核心件数——category=control 行，或目录件 presets 带 ControlCoreComponentData（单 part 多角色）。</summary>
+        public int ControlCountWith(Func<string, ShipPartDef?>? catalogLookup)
+        {
+            catalogLookup ??= name => string.IsNullOrEmpty(name)
+                ? null : DefDatabase<ShipPartDef>.GetNamedSilentFail(name);
+            int n = 0;
+            var parts = Design.parts;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var e = parts[i];
+                if (e == null) continue;
+                bool hasCore = e.category == "control";
+                if (!hasCore)
+                {
+                    ShipPartDef? def = catalogLookup(e.defName);
+                    hasCore = def != null && PartCatalogTraits.ProvidesControlCore(def);
+                }
+                if (hasCore) n += RocketDesignRules.PartCountOf(e);
+            }
+            return n;
+        }
 
         /// <summary>逐级读数（"0:1机/1罐 · 1:9机/1罐"），用于拒绝原因与窗口提示。</summary>
-        public string StageDiagnosis()
+        public string StageDiagnosis(Func<string, ShipPartDef?>? catalogLookup = null)
         {
             var seen = new List<int>();
             var parts = Design.parts;
@@ -594,7 +714,7 @@ namespace PioneerFramework.GroundAssembly
                 int st = seen[i];
                 if (i > 0) sb.Append(" · ");
                 sb.Append(st).Append(':').Append(EngineCountInStage(st)).Append("机/")
-                  .Append(TankCountInStage(st)).Append('罐');
+                  .Append(TankCountInStage(st, catalogLookup)).Append('罐');
             }
             return sb.ToString();
         }
@@ -632,6 +752,74 @@ namespace PioneerFramework.GroundAssembly
             return true;
         }
 
+        internal List<DesignPartSpec> GetDeletionGroup(DesignPartSpec part)
+        {
+            var parts = design.parts;
+            var indices = FindDeletionGroupIndices(parts, part);
+            var group = new List<DesignPartSpec>(indices.Count);
+            for (int i = 0; i < parts.Count; i++)
+                if (indices.Contains(i)) group.Add(parts[i]);
+            return group;
+        }
+
+        internal bool TryDeleteGroup(DesignPartSpec part, IReadOnlyList<DesignPartSpec> expected)
+        {
+            if (!CanEditDesign) return false;
+            var parts = design.parts;
+            var indices = FindDeletionGroupIndices(parts, part);
+            if (indices.Count == 0 || indices.Count != expected.Count) return false;
+
+            var expectedRows = new HashSet<DesignPartSpec>(expected, ReferenceEqualityComparer.Instance);
+            foreach (int index in indices)
+                if (!expectedRows.Remove(parts[index])) return false;
+
+            var newIndices = new int[parts.Count];
+            int survivingCount = 0;
+            for (int i = 0; i < parts.Count; i++)
+                newIndices[i] = indices.Contains(i) ? -1 : survivingCount++;
+
+            for (int i = 0; i < parts.Count; i++)
+            {
+                if (newIndices[i] < 0) continue;
+                var row = parts[i];
+                if (row != null && row.parentIndex >= 0 && row.parentIndex < newIndices.Length)
+                    row.parentIndex = newIndices[row.parentIndex];
+                parts[newIndices[i]] = row!;
+            }
+            parts.RemoveRange(survivingCount, parts.Count - survivingCount);
+            if (parts.Count == 0 && state == AssemblerState.Designing) state = AssemblerState.Idle;
+            return true;
+        }
+
+        private static HashSet<int> FindDeletionGroupIndices(List<DesignPartSpec> parts, DesignPartSpec part)
+        {
+            var group = new HashSet<int>();
+            if (part == null) return group;
+            int root = parts.FindIndex(row => ReferenceEquals(row, part));
+            if (root < 0) return group;
+
+            // 先按父索引建立子行表，允许子行经移动后出现在父行之前。
+            var childrenByParent = new List<int>?[parts.Count];
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var row = parts[i];
+                if (row == null || row.parentIndex < 0 || row.parentIndex >= parts.Count) continue;
+                (childrenByParent[row.parentIndex] ??= new List<int>()).Add(i);
+            }
+
+            var pending = new Queue<int>();
+            group.Add(root);
+            pending.Enqueue(root);
+            while (pending.TryDequeue(out int current))
+            {
+                var children = childrenByParent[current];
+                if (children == null) continue;
+                foreach (int child in children)
+                    if (group.Add(child)) pending.Enqueue(child);
+            }
+            return group;
+        }
+
         public void ClearDesign()
         {
             if (!CanEditDesign) return;
@@ -644,13 +832,36 @@ namespace PioneerFramework.GroundAssembly
         /// </summary>
         public bool StartNewRocket()
         {
-            if (state == AssemblerState.Building || state == AssemblerState.Launching) return false;
+            if (state == AssemblerState.Building || state == AssemblerState.Launching || HasHeldMaterials) return false;
             ResetToIdle();
+            return true;
+        }
+
+        /// <summary>
+        /// **完工后回去改设计**（2026-11-24，C+ UI 转生产）：`Complete` 原本没有出口 ——
+        /// `CanEditDesign` 不认它、`StartBuild` 拒绝它，唯一能走的 `StartNewRocket` 会把设计一起清空，
+        /// 于是 UI 只能"存快照 → StartNewRocket → 灌回去"，漏一个字段就静默丢设计。
+        /// 这里只把状态拨回 `Designing`，**保留设计本身**（零件 / 级标签 / 载荷 / 机舱 / 尺寸），
+        /// 清掉工时、倒计时与完工时加的油；之后必须重新 `StartBuild`（`Designing` 不是可发射态）。
+        /// 不碰 `parent` / `Map` / 时间基 / 物理步 / 存档字段。
+        /// </summary>
+        public bool ReopenDesign()
+        {
+            if (state != AssemblerState.Complete || HasHeldMaterials) return false;
+            RemoveNativeSite(DestroyMode.Vanish);
+            state = AssemblerState.Designing;
+            workDone = 0f;
+            workRequired = 0f;          // StartBuild 会重算工时，置 0 只表示"还没开工"
+            launchTicksLeft = 0;
+            Design.fuelAmount = 0f;     // FinishBuild 完工时加过油，回设计态必须清掉
+            ResetMaterialOrder();
             return true;
         }
 
         private void ResetToIdle()
         {
+            RemoveNativeSite(DestroyMode.Vanish);
+            ResetMaterialOrder();
             design = new RocketDesignSpec { CabinType = RocketCabinType.None };
             workDone = 0f;
             workRequired = 0f;
@@ -689,15 +900,21 @@ namespace PioneerFramework.GroundAssembly
             return (float)Math.Min(12000.0, Math.Max(60.0, work));
         }
 
-        public bool StartBuild(out string reason)
+        public bool StartBuild(out string reason) => StartBuild(out reason, useBlueprint: true, catalogLookup: null);
+
+        public bool StartBuild(out string reason, Func<string, ShipPartDef?>? catalogLookup = null)
+            => StartBuild(out reason, useBlueprint: true, catalogLookup: catalogLookup);
+
+        private bool StartBuild(out string reason, bool useBlueprint, Func<string, ShipPartDef?>? catalogLookup = null)
         {
             reason = "";
             if (state == AssemblerState.Building) { reason = "已经在建造中。"; return false; }
             if (state == AssemblerState.Complete) { reason = "这枚火箭已经组装完成。"; return false; }
-            if (!Design.IsValid(out string fail)) { reason = fail; return false; }
+            if (!CanEditDesign || HasHeldMaterials) { reason = "PF_AssemblyOrderUnavailable".Translate(); return false; }
+            if (!Design.IsValid(out string fail, catalogLookup)) { reason = fail; return false; }
 
             // 2026-10-28 用户令：纯零件火箭必须带控制核心（KSP 命令舱语义）。
-            if (ControlCount <= 0)
+            if (ControlCountWith(catalogLookup) <= 0)
             {
                 reason = "缺少控制核心：纯零件火箭必须带 1 个 control 件才能点火。";
                 return false;
@@ -713,28 +930,47 @@ namespace PioneerFramework.GroundAssembly
 
             // 2026-10-28 用户实测：活动级没引擎 ⇒ 起飞推力 0（"推力是 0 kN"）。在建之前就拦住并说清。
             int active = ActiveStage;
-            if (!ActiveStageReady)
+            if (!ActiveStageReadyWith(catalogLookup))
             {
-                reason = $"活动级 {active} 不能自己点火（引擎 {EngineCountInStage(active)} / 工质箱 {TankCountInStage(active)}）。"
-                    + $"每级要同时有引擎和工质箱；级号越大越先烧（0 = 上面级）。当前：{StageDiagnosis()}";
+                reason = $"活动级 {active} 不能自己点火（引擎 {EngineCountInStage(active)} / 工质箱 {TankCountInStage(active, catalogLookup)}）。"
+                    + $"每级要同时有引擎和工质箱；级号越大越先烧（0 = 上面级）。当前：{StageDiagnosis(catalogLookup)}";
                 return false;
             }
 
+            if (!TryQuoteAssemblyMaterials(out var quote, out reason, catalogLookup)) return false;
             float need = WorkFor(Design);
             if (need <= 0f) { reason = "没有可建造的内容。"; return false; }
 
+            bool placeBlueprint = useBlueprint && parent?.Spawned == true;
+            if (placeBlueprint && !CanPlaceAssemblyBlueprint(out reason)) return false;
+            AssemblerState previousState = state;
             workRequired = need;
             workDone = 0f;
+            SetMaterialOrder(quote);
             state = AssemblerState.Building;
+            if (placeBlueprint && !TryPlaceAssemblyBlueprint(out reason))
+            {
+                state = previousState;
+                workRequired = 0f;
+                ResetMaterialOrder();
+                return false;
+            }
             return true;
         }
 
         public void CancelBuild()
         {
             if (state != AssemblerState.Building) return;
-            state = AssemblerState.Designing;
-            workDone = 0f;
-            workRequired = 0f;
+            if (UsesNativeConstruction)
+            {
+                RemoveNativeSite(DestroyMode.Cancel);
+                AdvanceOrder();
+                ResetCancelledAssembly();
+                ClearProductRequest();
+                return;
+            }
+            CancelMaterialOrder();
+            ClearProductRequest();
         }
 
         // ── 发射（2026-10-28 第二步）────────────────────────────────
@@ -755,13 +991,15 @@ namespace PioneerFramework.GroundAssembly
         public float LaunchSecondsTotal => Mathf.Max(0f, Props.launchDelayGameSeconds);
 
         /// <summary>开始发射倒计时（只有已完工能开）。</summary>
-        public bool BeginLaunch(out string reason)
+        public bool BeginLaunch(out string reason, Func<string, ShipPartDef?>? catalogLookup = null)
         {
             reason = "";
+            ReconcileNativeSite();
             if (state == AssemblerState.Launching) { reason = "已经在倒计时。"; return false; }
             if (state != AssemblerState.Complete) { reason = "火箭还没组装完成。"; return false; }
+            if (HasHeldMaterials) { reason = "PF_AssemblySettlingMaterials".Translate(); return false; }
             if (parent?.Map == null) { reason = "建筑不在任何地图上。"; return false; }
-            if (ControlCount <= 0)
+            if (ControlCountWith(catalogLookup) <= 0)
             {
                 reason = "缺少控制核心：纯零件火箭必须带 1 个 control 件才能点火。用「下一枚」改设计。";
                 return false;
@@ -780,11 +1018,11 @@ namespace PioneerFramework.GroundAssembly
                 reason = stageGap + "用「下一枚」改设计重建。";
                 return false;
             }
-            if (!ActiveStageReady)
+            if (!ActiveStageReadyWith(catalogLookup))
             {
                 reason = $"活动级 {ActiveStage} 不能自己点火（引擎 {EngineCountInStage(ActiveStage)} / "
-                    + $"工质箱 {TankCountInStage(ActiveStage)}）：发射必被拒。"
-                    + $"当前：{StageDiagnosis()}。用「下一枚」改设计重建。";
+                    + $"工质箱 {TankCountInStage(ActiveStage, catalogLookup)}）：发射必被拒。"
+                    + $"当前：{StageDiagnosis(catalogLookup)}。用「下一枚」改设计重建。";
                 return false;
             }
 
@@ -823,6 +1061,7 @@ namespace PioneerFramework.GroundAssembly
                     MessageTypeDefOf.RejectInput, false);
                 return;
             }
+            RemoveNativeSite(DestroyMode.Vanish);
 
             // 2026-10-28 一次性诊断：把入轨瞬间的推进读数同时打到日志与顶栏，
             // 用来分辨"没网络 / 没油 / 质量超 / 制导没点火"四种摔法（用户实报后加的）。
@@ -848,6 +1087,7 @@ namespace PioneerFramework.GroundAssembly
             }
 
             state = AssemblerState.Idle;                        // 火箭飞走，台子空出来（设计保留）
+            ResetMaterialOrder();
             Messages.Message($"{parent?.LabelShort ?? "组装器"}：已发射。", MessageTypeDefOf.TaskCompletion, false);
         }
 
@@ -855,17 +1095,23 @@ namespace PioneerFramework.GroundAssembly
         /// **一键装填并完工一发 R-7 形态测试火箭**（2026-11-03 替换旧两级示范）。
         ///
         /// 形态（目录件，全在 `ShipParts_Realistic.xml`）：
-        /// · 级 0（芯级）：控制核心 ×1 + 100 t 煤油罐 ×1 + 小机 ×1（引擎在本级末端）；
+        /// · 级 0（芯级）：控制核心 ×1 + 400 t 煤油罐 ×1 + 大推力机 ×1（引擎在本级末端）；
         ///   标**并联点火** ⇒ 与级 1 助推器同时烧（C-full）。
-        /// · 级 1（助推器）：4 台重罐 + 小机，径向对称（自动半径 = 芯级半宽 + 本体半宽 + 级间缝），
+        /// · 级 1（助推器）：4 组 100 t 煤油罐 + 大推力机，沿芯级下段径向对称，喷口齐平。
         ///   各占 `blockId 0–3` ⇒ 一次抛级出 4 个碎片组（科罗廖夫十字）。
+        ///
+        /// **发动机选型（2026-11-26 修）**：保留五台 `Lifter_Heavy`（3,795 kN）。
+        /// 现有目录下总推力 18,975 kN、满罐质量 867.8 t，g=8 时推重比约 2.73。
+        /// 注意**不能**用 `parallelCount` 堆引擎：显式位姿行的并联件共用同一 pose
+        /// （`DesignPartAssembler` "不再叠环偏移"）⇒ 只涨读数、不涨几何。
         ///
         /// 显式位姿行 → 两道堆叠设计门自动豁免；一步到位：装填 → 开工 → 立即完工（含满罐加注）。
         /// </summary>
         public bool QuickAssembleDemoRocket(out string reason)
         {
             reason = "";
-            if (state == AssemblerState.Building || state == AssemblerState.Launching)
+            if (!Prefs.DevMode) { reason = "PF_AssemblyDevOnly".Translate(); return false; }
+            if (HasHeldMaterials || state == AssemblerState.Building || state == AssemblerState.Launching)
             {
                 reason = "建造/发射中不能重来。";
                 return false;
@@ -878,35 +1124,51 @@ namespace PioneerFramework.GroundAssembly
             design = spec;
             state = AssemblerState.Designing;
 
-            if (!StartBuild(out reason)) return false;
+            if (!StartBuild(out reason, useBlueprint: false)) return false;
 
             // "立即组装"：跳过工时直接完工（与 DevMode 的「完工」同一条路，但不要求 DevMode）。
-            workDone = workRequired;
             FinishBuild();
             return true;
         }
 
+        internal bool TryLoadEditableR7(out string reason)
+        {
+            if (!CanEditDesign)
+            {
+                reason = "当前状态无法编辑设计。";
+                return false;
+            }
+
+            var spec = BuildR7TestDesign(name => DefDatabase<ShipPartDef>.GetNamedSilentFail(name), out reason);
+            if (spec == null) return false;
+
+            ResetToIdle();
+            design = spec;
+            state = AssemblerState.Designing;
+            return true;
+        }
+
         /// <summary>
-        /// **纯构造 R-7 测试设计**（2026-11-03）：芯级（控制核心 + 中罐 + 小机，级 0，标并联点火）
-        /// + 4 台助推器（重罐 + 小机，级 1，块 0–3，显式位姿径向对称）。
+        /// **纯构造 R-7 测试设计**：芯级（控制核心 + 重罐 + 大推力机，级 0，标并联点火）
+        /// + 4 台助推器（中罐 + 大推力机，级 1，块 0–3，显式位姿径向对称）。
         /// 不碰 state/建造流程 ⇒ 可在 headless 测试里用注入目录直接验形状与两道设计门。
         /// </summary>
         internal static RocketDesignSpec? BuildR7TestDesign(Func<string, ShipPartDef?> lookup, out string reason)
         {
             reason = "";
             ShipPartDef? control = lookup("PF_ShipPart_ControlCore_Debug");
-            ShipPartDef? engine = lookup("PF_ShipPart_Engine_Lifter_Small");
+            ShipPartDef? engine = lookup("PF_ShipPart_Engine_Lifter_Heavy");
             ShipPartDef? tankBig = lookup("PF_ShipPart_Tank_Kerolox_Heavy");
             ShipPartDef? tankMid = lookup("PF_ShipPart_Tank_Kerolox_Medium");
             if (control == null || engine == null || tankBig == null || tankMid == null)
             {
-                reason = "测试火箭缺少目录件（ControlCore_Debug / Lifter_Small / Kerolox_Heavy / Kerolox_Medium）。";
+                reason = "测试火箭缺少目录件（ControlCore_Debug / Lifter_Heavy / Kerolox_Heavy / Kerolox_Medium）。";
                 return null;
             }
 
             var spec = new RocketDesignSpec { CabinType = RocketCabinType.None };
 
-            // ── 级 0：芯级（控制核心 → 中罐 → 引擎；引擎在级末）──
+            // ── 级 0：芯级（控制核心 → 重罐 → 引擎；引擎在级末）──
             spec.parts.Add(new DesignPartSpec
             {
                 defName = control.defName, category = "control", quantity = 1, parallelCount = 1,
@@ -914,7 +1176,7 @@ namespace PioneerFramework.GroundAssembly
             });
             spec.parts.Add(new DesignPartSpec
             {
-                defName = tankMid.defName, category = "tank", quantity = 1, parallelCount = 1,
+                defName = tankBig.defName, category = "tank", quantity = 1, parallelCount = 1,
                 installPosition = "body", stageId = 0,
             });
             spec.parts.Add(new DesignPartSpec
@@ -928,25 +1190,26 @@ namespace PioneerFramework.GroundAssembly
             float hTankMid = RocketSchematicBuilder.StackHeightOf(tankMid);
             float hEngine = RocketSchematicBuilder.StackHeightOf(engine);
             float hTankBig = RocketSchematicBuilder.StackHeightOf(tankBig);
-            float coreTankZ = -(hControl + hTankMid * 0.5f);
-            float boosterEngineZ = coreTankZ - hTankBig * 0.5f - hEngine * 0.5f;
+            float coreTankBottomZ = -(hControl + hTankBig);
+            float boosterTankZ = coreTankBottomZ + hTankMid * 0.5f;
+            float boosterEngineZ = coreTankBottomZ - hEngine * 0.5f;
 
-            float coreHalf = Mathf.Max(control.boundsX, Mathf.Max(tankMid.boundsX, engine.boundsX)) * 0.5f;
-            float radius = coreHalf + Mathf.Max(tankBig.boundsX, engine.boundsX) * 0.5f
+            float coreHalf = Mathf.Max(control.boundsX, Mathf.Max(tankBig.boundsX, engine.boundsX)) * 0.5f;
+            float radius = coreHalf + Mathf.Max(tankMid.boundsX, engine.boundsX) * 0.5f
                            + RocketDesignRules.StageGapMeters;
 
-            // ── 级 1：4 台助推器（重罐 + 小机，径向对称；每台一个 blockId）──
+            // ── 级 1：4 台助推器（中罐 + 大推力机；每台一个 blockId）──
             const int coreTankRow = 1;
-            const int coreEngineRow = 2;
             for (int b = 0; b < 4; b++)
             {
                 float a = Mathf.PI * 0.5f * b;   // 0°/90°/180°/270°
                 float x = radius * Mathf.Cos(a);
                 float y = radius * Mathf.Sin(a);
 
+                int boosterTankRow = spec.parts.Count;
                 spec.parts.Add(new DesignPartSpec
                 {
-                    defName = tankBig.defName,
+                    defName = tankMid.defName,
                     category = "tank",
                     quantity = 1,
                     parallelCount = 1,
@@ -955,7 +1218,7 @@ namespace PioneerFramework.GroundAssembly
                     blockId = b,
                     useExplicitPose = true,
                     parentIndex = coreTankRow,
-                    localPosition = new DVector3(x, y, coreTankZ),
+                    localPosition = new DVector3(x, y, boosterTankZ),
                 });
                 spec.parts.Add(new DesignPartSpec
                 {
@@ -967,7 +1230,7 @@ namespace PioneerFramework.GroundAssembly
                     stageId = 1,
                     blockId = b,
                     useExplicitPose = true,
-                    parentIndex = coreEngineRow,
+                    parentIndex = boosterTankRow,
                     localPosition = new DVector3(x, y, boosterEngineZ),
                 });
             }
@@ -1008,46 +1271,57 @@ namespace PioneerFramework.GroundAssembly
         }
 
         /// <summary>调试用：跳过工时直接完工（只在 DevMode 的窗口按钮上调）。</summary>
-        public void ForceComplete()        {
-            if (state == AssemblerState.Building)
+        public void ForceComplete()
+        {
+            if (!IsOpenBuildOrder(buildOrderVersion) || !RecheckAssemblyMaterials()) return;
+            if (!UsesNativeConstruction)
             {
-                workDone = workRequired;
                 FinishBuild();
+                return;
             }
+            var workers = parent.Map.mapPawns.FreeColonistsSpawned;
+            if (workers.Count > 0) TryFinishAssembly(workers[0]);
         }
 
         private void FinishBuild()
         {
-            state = AssemblerState.Complete;
+            float fuel = FuelForLaunch(Design);
             workDone = workRequired;
             // 2026-10-28：**完工即加注**（满罐 = Σ 罐容量）。发射直接用这个值；
             // 窗口/检视条显示"加注 X t"，避免"到底加没加油"要靠猜。
-            Design.fuelAmount = FuelForLaunch(Design);
-            Messages.Message($"{parent?.LabelShort ?? "组装器"}：火箭组装完成"
-                + $"（{Design.parts.Count} 行 / {StageCount} 级，加注 {Design.fuelAmount / 1000.0:F1} t）。",
-                MessageTypeDefOf.TaskCompletion, false);
-        }
-
-        private bool HasWorkerNearby()
-        {
-            Map? map = parent?.Map;
-            if (map == null) return false;
-            var pawns = map.mapPawns?.FreeColonistsSpawned;
-            if (pawns == null) return false;
-            float radius = Props.workerRadius;
-            for (int i = 0; i < pawns.Count; i++)
+            Design.fuelAmount = fuel;
+            state = AssemblerState.Complete;
+            AdvanceOrder();
+            ClearSettledMaterials();
+            // T1：独立成品走交付去向（登记唯一 CraftRecord + 可见待装物 + 释放工位）；
+            // 普通整箭/试验单保持既有 Complete 等待发射行为。
+            if (productRequest != null)
             {
-                Pawn p = pawns[i];
-                if (p == null || p.Dead || !p.Spawned) continue;
-                if (p.Position.DistanceTo(parent!.Position) <= radius) return true;
+                TryFinalizeProductBuild();
+                return;
             }
-            return false;
+            if (parent?.Spawned == true)
+            {
+                Messages.Message($"{parent.LabelShort}：火箭组装完成"
+                    + $"（{Design.parts.Count} 行 / {StageCount} 级，加注 {fuel / 1000.0:F1} t）。",
+                    MessageTypeDefOf.TaskCompletion, false);
+            }
         }
 
         public override void CompTick()
         {
             base.CompTick();
             if (parent == null) return;
+            ReconcileNativeSite();
+            // 独立成品已完工但当时没有合法待装位：玩家腾空后按游戏秒级重试摆位，仍走同一完工键。
+            if (state == AssemblerState.Complete && productRequest != null && parent.Spawned && parent.IsHashIntervalTick(60))
+            {
+                TryFinalizeProductBuild();
+                if (state == AssemblerState.Idle) return;
+            }
+            if ((assemblyEffect != null || assemblyProgress != null)
+                && (parent.Map != Find.CurrentMap || Find.TickManager.TicksGame - lastAssemblyWorkTick > 1))
+                ClearAssemblyVisuals();
 
             // 发射倒计时：**每 tick 减 1**（600 tick = 10 游戏秒；暂停即停，与物理倍率无关）
             if (state == AssemblerState.Launching)
@@ -1057,13 +1331,12 @@ namespace PioneerFramework.GroundAssembly
                 return;
             }
 
-            if (state != AssemblerState.Building) return;
-            if (!parent.IsHashIntervalTick(60)) return;
-
-            if (!HasWorkerNearby()) return;   // 没人在旁边 ⇒ 停工（窗口里会提示）
-
-            workDone += Math.Max(0.1f, Props.workPerSecond);
-            if (workDone >= workRequired) FinishBuild();
+            if ((refundPending || (state == AssemblerState.Complete && HasHeldMaterials))
+                && parent.Spawned && parent.IsHashIntervalTick(60))
+            {
+                if (state == AssemblerState.Building && refundPending) TryRefundMaterials();
+                else if (state == AssemblerState.Complete && HasHeldMaterials) ClearSettledMaterials();
+            }
         }
 
         // ── 读数 / 存档 ──────────────────────────────────────────
@@ -1078,8 +1351,11 @@ namespace PioneerFramework.GroundAssembly
             _ => "未知",
         };
 
+        public bool HasCommandHost => parent?.AllComps?.Exists(c => c is IAssemblyCommandHost) == true;
+
         public override string CompInspectStringExtra()
         {
+            if (HasCommandHost) return "";
             var s = RocketSchematicBuilder.Build(Design,
                 stageGapMeters: RocketDesignRules.StageGapMeters);
             string head = $"组装器：{StateText}";
@@ -1090,7 +1366,9 @@ namespace PioneerFramework.GroundAssembly
             else if (state == AssemblerState.Building)
             {
                 head += $"（{Progress01:P0}，{workDone:F0}/{workRequired:F0} 工时";
-                head += HasWorkerNearby() ? "，有工人）" : "，等待工人）";
+                head += $"，{AssemblyStatusText}）";
+                foreach (AssemblyMaterialRow row in MaterialRows())
+                    head += $"\n{row.Label} {row.Delivered:N0}/{row.Required:N0}";
             }
             return head + $"\n总高 {s.totalHeightM:F1} m · 最大直径 {s.maxWidthM:F1} m"
                 + $" · 干重 {s.dryMassKg / 1000.0:F2} t · 推进剂 {s.propellantKg / 1000.0:F2} t"
@@ -1103,14 +1381,14 @@ namespace PioneerFramework.GroundAssembly
             foreach (Gizmo g in base.CompGetGizmosExtra())
                 yield return g;
 
-            if (parent?.Faction != Faction.OfPlayer) yield break;
+            if (HasCommandHost || parent?.Faction != Faction.OfPlayer) yield break;
 
             yield return new Command_Action
             {
                 defaultLabel = "火箭组装器",
                 defaultDesc = "打开组装窗口：左侧预览火箭外形，右侧选件、建造。",
                 icon = TexCommand.DesirePower,
-                action = () => Find.WindowStack.Add(new Window_RocketAssembler(this)),
+                action = () => Find.WindowStack.Add(new Window_RocketAssemblerC(this)),
             };
         }
 
@@ -1119,12 +1397,15 @@ namespace PioneerFramework.GroundAssembly
             base.PostExposeData();
             Scribe_Deep.Look(ref design, "design");
             Scribe_Values.Look(ref state, "assemblerState", AssemblerState.Idle);
-            Scribe_Values.Look(ref workDone, "assemblerWorkDone", 0f);
+            Scribe_Values.Look(ref workDone, "assemblerWorkDone", 0d);
             Scribe_Values.Look(ref workRequired, "assemblerWorkRequired", 0f);
             Scribe_Values.Look(ref currentStage, "assemblerCurrentStage", 0);
             Scribe_Values.Look(ref currentParallel, "assemblerCurrentParallel", 1);
             currentParallel = ParallelLayout.Clamp(currentParallel);
             if (design == null) design = new RocketDesignSpec();
+            ExposeNativeConstruction();
+            ExposeMaterialOrder();
+            ExposeProductBuild();
         }
     }
 }

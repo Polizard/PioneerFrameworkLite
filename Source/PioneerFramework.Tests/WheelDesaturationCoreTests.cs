@@ -1,4 +1,4 @@
-﻿using PioneerFramework;
+using PioneerFramework;
 using Xunit;
 
 namespace PioneerFramework.Tests
@@ -67,6 +67,30 @@ namespace PioneerFramework.Tests
             var tight = WheelDesaturationCore.Step(In(1.0, DVector3.zero, new DVector3(0, 1000, 0), availKg: 0.0001));
             Assert.Equal(0.0001 * PerKg, tight.DumpedMomentum, 6);
             Assert.Equal(0.0001, tight.FuelKg, 9);
+        }
+
+        [Fact]
+        public void UnabsorbedTorque_ZeroWhenWheelHasCapacity()
+        {
+            var r = WheelDesaturationCore.UnabsorbedTorque(new DVector3(0, 1000, 0), DVector3.zero, 5000.0, 2.0);
+            Assert.Equal(0.0, r.magnitude, 9);
+        }
+
+        [Fact]
+        public void UnabsorbedTorque_IsCapacityExcess()
+        {
+            // τ=1000 N·m、dt=2 s、cap=1000 ⇒ 轮最多吸收 500 N·m，余 500 N·m 给船体
+            var r = WheelDesaturationCore.UnabsorbedTorque(new DVector3(0, 1000, 0), DVector3.zero, 1000.0, 2.0);
+            Assert.Equal(500.0, r.magnitude, 9);
+            Assert.Equal(500.0, r.y, 9);
+        }
+
+        [Fact]
+        public void UnabsorbedTorque_NoWheelOrNoDt_ReturnsFullTorque()
+        {
+            var torque = new DVector3(0, 1000, 0);
+            Assert.Equal(1000.0, WheelDesaturationCore.UnabsorbedTorque(torque, DVector3.zero, 0.0, 2.0).y, 9);
+            Assert.Equal(1000.0, WheelDesaturationCore.UnabsorbedTorque(torque, DVector3.zero, 1000.0, 0.0).y, 9);
         }
 
         [Fact]

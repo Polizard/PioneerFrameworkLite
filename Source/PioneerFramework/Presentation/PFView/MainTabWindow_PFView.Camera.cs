@@ -211,7 +211,7 @@ namespace PioneerFramework
         //  焦点动作（只有这些会动相机）
         // ════════════════════════════════════════════════════
 
-        internal void FocusGroup(int groupId)
+        public void FocusGroup(int groupId)
         {
             if (!CanInspectGroup(groupId) || !PhysicsApi.TryGetSpacecraft(groupId, out var g))
             {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_OrbitalExperiment.label>Orbital Science Experiment Pod</DMSNF_OrbitalExperiment.label>
+  <DMSNF_OrbitalExperiment.description>Basic experiment device for a station. It needs continuous power and a researcher working at its interaction spot to finish one ordinary research session; work can start and settle only when the device sits on a deployed station map whose spacecraft is really in orbit. Each completed session registers one on-orbit science experiment (no science payload required, no special record granted).</DMSNF_OrbitalExperiment.description>
+</LanguageData>

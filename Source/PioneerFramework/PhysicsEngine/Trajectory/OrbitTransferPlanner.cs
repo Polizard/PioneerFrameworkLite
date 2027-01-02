@@ -40,8 +40,6 @@ namespace PioneerFramework
         private double transferTimeSeconds;
 
         // 存储计算中间量用于确认
-        private double tanDV1;
-        private double tanDV2, normDV2;
         private int departureTick;
         private int arrivalTick;
         private DVector3 departurePosSystem;  // 世界坐标
@@ -52,7 +50,7 @@ namespace PioneerFramework
         private const float LabelHeight = 22f;
         private const float FieldWidth = 100f;
         private const float WindowWidth = 420f;
-        private const float WindowHeight = 370f;
+        private const float WindowHeight = 440f;
 
         public OrbitTransferPlanner(SpaceEntityGroup self, SpaceGameComp gameComp)
         {
@@ -65,116 +63,110 @@ namespace PioneerFramework
             closeOnClickedOutside = false;
             absorbInputAroundWindow = true;
             draggable = true;
-            resizeable = true;
+            resizeable = false;
         }
 
         public override Vector2 InitialSize => new(WindowWidth, WindowHeight);
 
         public override void DoWindowContents(Rect inRect)
         {
+            if (!WorldGroupAccess.IsCurrent(selfGroup)) { Close(); return; }
             Text.Font = GameFont.Medium;
             Widgets.Label(new Rect(0f, 0f, inRect.width, 30f),
-                $"转移到圆轨 - Group {selfGroup.GroupId}");
+                "PFW_TransferTitle".Translate(selfGroup.GroupId));
             Text.Font = GameFont.Small;
 
             float y = 35f;
 
             // ── 目标轨道参数输入 ──
-            DrawInputRow(ref y, inRect.width, "目标轨道半径 (km):", ref targetRadiusKmText);
+            DrawInputRow(ref y, inRect.width, "PFW_Radius".Translate(), ref targetRadiusKmText);
 
             if (Widgets.ButtonText(new Rect(0f, y, inRect.width, 22f),
-                useNormalVectorInput ? "[法向量 (X, Y, Z)]  点击切换 inc/LAN" : "[倾角 + LAN]  点击切换法向量"))
+                useNormalVectorInput ? "PFW_ToAngles".Translate() : "PFW_ToNormal".Translate()))
             {
                 useNormalVectorInput = !useNormalVectorInput;
+                InvalidateSolution();
             }
             y += 26f;
 
             if (useNormalVectorInput)
             {
-                DrawInputRow(ref y, inRect.width, "轨道法向量 X:", ref normalXText);
-                DrawInputRow(ref y, inRect.width, "轨道法向量 Y:", ref normalYText);
-                DrawInputRow(ref y, inRect.width, "轨道法向量 Z:", ref normalZText);
+                DrawInputRow(ref y, inRect.width, "PFW_NormalX".Translate(), ref normalXText);
+                DrawInputRow(ref y, inRect.width, "PFW_NormalY".Translate(), ref normalYText);
+                DrawInputRow(ref y, inRect.width, "PFW_NormalZ".Translate(), ref normalZText);
             }
             else
             {
-                DrawInputRow(ref y, inRect.width, "倾角 (°):", ref inclinationDegText);
-                DrawInputRow(ref y, inRect.width, "升交点经度 LAN (°):", ref lanDegText);
+                DrawInputRow(ref y, inRect.width, "PFW_Inclination".Translate(), ref inclinationDegText);
+                DrawInputRow(ref y, inRect.width, "PFW_Lan".Translate(), ref lanDegText);
             }
             y += 4f;
 
-            // 解析输入
+            var close = new Rect(inRect.width - 134, inRect.height - ButtonHeight, 134, ButtonHeight);
+            if (Widgets.ButtonText(close, "PFW_Close".Translate())) { Close(); return; }
             parametersValid = ParseInput();
             if (!parametersValid)
             {
-                Widgets.Label(new Rect(0f, y, inRect.width, LabelHeight), "请输入有效的轨道参数");
+                InvalidateSolution();
+                Widgets.Label(new Rect(0f, y, inRect.width, 46), "PFW_InvalidOrbit".Translate());
                 return;
             }
 
-            if (Widgets.ButtonText(new Rect(0f, y, inRect.width, ButtonHeight), "计算转移轨道"))
-            {
+            if (Widgets.ButtonText(new Rect(0f, y, inRect.width, ButtonHeight), "PFW_ComputeTransfer".Translate()))
                 ComputeHohmannTransfer();
-            }
-            y += ButtonHeight + 2f;
-
-            if (!string.IsNullOrEmpty(resultMsg))
+            y += ButtonHeight + 8;
+            if (!solutionValid)
             {
-                Widgets.Label(new Rect(0f, y, inRect.width, LabelHeight), resultMsg);
-                y += LabelHeight;
+                if (!string.IsNullOrEmpty(resultMsg))
+                    Widgets.Label(new Rect(0, y, inRect.width, close.y - y), resultMsg);
+                return;
             }
 
-            if (solutionValid)
-            {
-                Widgets.Label(new Rect(0f, y, inRect.width, LabelHeight),
-                    $"出发 dV: {departureDV:F1} m/s");
-                y += LabelHeight;
-                Widgets.Label(new Rect(0f, y, inRect.width, LabelHeight),
-                    $"到达圆化 dV: {arrivalDV:F1} m/s");
-                y += LabelHeight;
-                Widgets.Label(new Rect(0f, y, inRect.width, LabelHeight),
-                    $"总 dV: {totalDV:F1} m/s | 转移: {transferTimeSeconds:F0}s");
-                y += LabelHeight + 4f;
+            Widgets.Label(new Rect(0, y, inRect.width, 48), "PFW_TransferQuote".Translate(
+                departureDV.ToString("F1"), arrivalDV.ToString("F1"), totalDV.ToString("F1")));
+            y += 48;
+            Widgets.Label(new Rect(0, y, inRect.width, 48), "PFW_TransferDuration".Translate(
+                transferTimeSeconds.ToString("F0"), (hohmann.DeltaI * Mathf.Rad2Deg).ToString("F1")));
+            if (Widgets.ButtonText(new Rect(0, close.y, close.x - 12, ButtonHeight), "PFW_ConfirmTransfer".Translate()))
+                ConfirmTransfer();
+        }
 
-                if (Widgets.ButtonText(new Rect(0f, y, inRect.width, ButtonHeight), "确认转移"))
-                {
-                    ConfirmTransfer();
-                }
-                y += ButtonHeight + 4f;
-            }
-
-            if (Widgets.ButtonText(new Rect(0f, y, inRect.width, ButtonHeight), "关闭"))
-            {
-                Close();
-            }
+        private void InvalidateSolution()
+        {
+            solutionValid = false;
+            resultMsg = "";
         }
 
         private void DrawInputRow(ref float y, float width, string label, ref string text)
         {
             Widgets.Label(new Rect(0f, y, width - FieldWidth - 10f, LabelHeight), label);
-            text = Widgets.TextField(new Rect(width - FieldWidth, y, FieldWidth, 22f), text);
+            var updated = Widgets.TextField(new Rect(width - FieldWidth, y, FieldWidth, 22f), text);
+            if (updated != text) { text = updated; InvalidateSolution(); }
             y += LabelHeight + 2f;
         }
 
         private bool ParseInput()
         {
-            if (!double.TryParse(targetRadiusKmText, out double rKm) || rKm <= 0)
+            if (!PlanEditorView.TryNumber(targetRadiusKmText, out double rKm) || rKm <= 0)
                 return false;
             targetRadiusMeters = rKm * 1000.0;
+            if (!double.IsFinite(targetRadiusMeters)) return false;
 
             if (useNormalVectorInput)
             {
-                if (!double.TryParse(normalXText, out double nx) ||
-                    !double.TryParse(normalYText, out double ny) ||
-                    !double.TryParse(normalZText, out double nz))
+                if (!PlanEditorView.TryNumber(normalXText, out double nx) ||
+                    !PlanEditorView.TryNumber(normalYText, out double ny) ||
+                    !PlanEditorView.TryNumber(normalZText, out double nz))
                     return false;
                 targetNormal = new DVector3(nx, ny, nz);
-                if (targetNormal.sqrMagnitude < 1e-12) return false;
+                if (!double.IsFinite(targetNormal.sqrMagnitude) || targetNormal.sqrMagnitude < 1e-12) return false;
                 targetNormal = targetNormal.normalized;
                 return true;
             }
             else
             {
-                if (!double.TryParse(inclinationDegText, out double incDeg) ||
-                    !double.TryParse(lanDegText, out double lanDeg))
+                if (!PlanEditorView.TryNumber(inclinationDegText, out double incDeg) ||
+                    !PlanEditorView.TryNumber(lanDegText, out double lanDeg))
                     return false;
                 double incRad = incDeg * Mathf.Deg2Rad;
                 double lanRad = lanDeg * Mathf.Deg2Rad;
@@ -246,11 +238,6 @@ namespace PioneerFramework
             var res = OrbitPlanner.PlanHohmann(r1, v1, mu, targetRadiusMeters, targetNormal);
             if (!res.Valid) { resultMsg = res.Reason; return; }
             hohmann = res;
-            double deltaI = res.DeltaI;
-            tanDV1 = res.TanDv1;
-            tanDV2 = res.TanDv2;
-            normDV2 = res.NormDv2;
-
             departureDV = System.Math.Abs(res.TanDv1);
             arrivalDV = res.ArrivalDv;
             totalDV = res.TotalDv;
@@ -263,20 +250,11 @@ namespace PioneerFramework
             arrivalTick = departureTick + UnityEngine.Mathf.RoundToInt((float)transferTimeSeconds);
 
             solutionValid = true;
-
-            if (useNormalVectorInput)
-            {
-                resultMsg = $"霍曼转移: 总dV={totalDV:F1} m/s, 转移={transferTimeSeconds:F0}s";
-            }
-            else
-            {
-                resultMsg = $"霍曼转移: 总dV={totalDV:F1} m/s, 转移={transferTimeSeconds:F0}s, Δi={deltaI * Mathf.Rad2Deg:F1}°";
-            }
         }
 
         private void ConfirmTransfer()
         {
-            if (!solutionValid) return;
+            if (!solutionValid || !WorldGroupAccess.IsCurrent(selfGroup)) { WorldGroupAccess.Reject(); return; }
 
             // 2026-10-27：走唯一入队口 `OrbitAdapter.TryQueuePlan`；**第二发带转移轨道参考系**——
             // 否则到达刹车会在"点火前轨道"上分解（`PlanNode.refOrbit` 存在的理由）。

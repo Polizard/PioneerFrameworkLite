@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <!-- T5 通用对接口/自动交会/双口停靠新增 Keyed（独立文件，不改 NFexp_UI.xml）。 -->
+  <NFexp_UI_TraversableDock>可通行对接</NFexp_UI_TraversableDock>
+  <NFexp_UI_MechanicalDock>机械停靠</NFexp_UI_MechanicalDock>
+  <NFexp_UI_AutoDock>自动交会并停靠</NFexp_UI_AutoDock>
+  <NFexp_UI_AutoApproach>自动交会中</NFexp_UI_AutoApproach>
+  <NFexp_UI_DockingPort>对接口</NFexp_UI_DockingPort>
+  <NFexp_UI_AutoPort>自动选择空闲口</NFexp_UI_AutoPort>
+  <NFexp_UI_AutoPortHint>按口径、能力与接近姿态自动选口</NFexp_UI_AutoPortHint>
+  <NFexp_UI_FreePorts>空闲口</NFexp_UI_FreePorts>
+  <NFexp_UI_NoDockingPort>本船没有可用的真实对接口</NFexp_UI_NoDockingPort>
+  <NFexp_UI_PortOccupied>已被占用（船）</NFexp_UI_PortOccupied>
+  <NFexp_UI_PortReserved>已被预留</NFexp_UI_PortReserved>
+  <NFexp_UI_PortUnavailable>不可用</NFexp_UI_PortUnavailable>
+  <NFexp_UI_UndockRelation>按关系分离</NFexp_UI_UndockRelation>
+  <NFexp_UI_NoActiveGroup>轨道编组不活跃</NFexp_UI_NoActiveGroup>
+  <NFexp_UI_TransferEntry>船站转运</NFexp_UI_TransferEntry>
+  <NFexp_UI_TransferEntryHint>选择已对接关系后逐项或全部转移人员与物品</NFexp_UI_TransferEntryHint>
+</LanguageData>

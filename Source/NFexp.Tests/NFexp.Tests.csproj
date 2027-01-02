@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <CopyGameReferences>true</CopyGameReferences>
+    <RootNamespace>NFexp.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NFexp\NFexp.csproj" />
+    <!-- 与 NFexp 主工程同一份已交付 PFL 程序集（不重建 PFL、不复制到 Mod 目录）。 -->
+    <Reference Include="PioneerFrameworkLite">
+      <HintPath>..\..\1.7\Assemblies\PioneerFrameworkLite.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="..\PioneerFramework\Libs\TestRuntime\*.dll">
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Import Project="..\GameReferences.props" />
+
+  <ItemGroup>
+    <None Include="..\..\NFexp\1.7\Defs\**\*.xml" Link="Defs\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\NFexp\1.7\Patches\**\*.xml" Link="Patches\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\NFexp\1.7\Languages\**\*.xml" Link="Languages\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\1.7\Defs\ShipParts\ShipParts*.xml" Link="PFLDefs\ShipParts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

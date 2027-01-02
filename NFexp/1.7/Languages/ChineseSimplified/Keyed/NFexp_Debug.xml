@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <!-- NFexp 开发者菜单（DebugTabMenu_NFexp）与调试文案。键与 English 成对（DebugToolsTests 校验）。 -->
+  <NFexp_Debug_TabLabel>NFexp 测试</NFexp_Debug_TabLabel>
+  <NFexp_Debug_Cat_00>00 环境与建场</NFexp_Debug_Cat_00>
+  <NFexp_Debug_Cat_10>10 研究与活动</NFexp_Debug_Cat_10>
+  <NFexp_Debug_Cat_20>20 试车</NFexp_Debug_Cat_20>
+  <NFexp_Debug_Cat_30>30 设计与施工</NFexp_Debug_Cat_30>
+  <NFexp_Debug_Cat_40>40 装载与加注</NFexp_Debug_Cat_40>
+  <NFexp_Debug_Cat_50>50 发射控制</NFexp_Debug_Cat_50>
+  <NFexp_Debug_Cat_60>60 飞行与观察</NFexp_Debug_Cat_60>
+  <NFexp_Debug_Cat_70>70 返航、对接和业务</NFexp_Debug_Cat_70>
+  <NFexp_Debug_Cat_80>80 结算与读档</NFexp_Debug_Cat_80>
+  <NFexp_Debug_Cat_90>90 报告与清理</NFexp_Debug_Cat_90>
+  <NFexp_Debug_Cat_DEV>DEV 检查</NFexp_Debug_Cat_DEV>
+  <NFexp_Debug_Act_CheckEnvironment>只读自检（版本/依赖/Def/贴图/API/研究数/事件来源/天体与大气）</NFexp_Debug_Act_CheckEnvironment>
+  <NFexp_Debug_Act_PreviewScene>预览测试场（只读：放置计划/冲突/缺 Def）</NFexp_Debug_Act_PreviewScene>
+  <NFexp_Debug_Act_BuildScene>建立首飞测试场（默认停在下单前）</NFexp_Debug_Act_BuildScene>
+  <NFexp_Debug_Act_BuildBeforeHotFire>建场并停在热试车前</NFexp_Debug_Act_BuildBeforeHotFire>
+  <NFexp_Debug_Act_BuildBeforeSounding>建场并停在探空前</NFexp_Debug_Act_BuildBeforeSounding>
+  <NFexp_Debug_Act_BuildHalfTank>建场并置半罐（500 单位 = 50,000 kg）</NFexp_Debug_Act_BuildHalfTank>
+  <NFexp_Debug_Act_BuildBeforeCountdown>建场并停在倒计时前</NFexp_Debug_Act_BuildBeforeCountdown>
+  <NFexp_Debug_Act_BuildBeforeCircularization>建场并真实起飞到圆化前</NFexp_Debug_Act_BuildBeforeCircularization>
+  <NFexp_Debug_Act_AdvanceBeforeCountdown>推进到倒计时前（检查通过后暂停）</NFexp_Debug_Act_AdvanceBeforeCountdown>
+  <NFexp_Debug_Act_AdvanceBeforeCircularization>推进到圆化前（真实起飞，到断点暂停）</NFexp_Debug_Act_AdvanceBeforeCircularization>
+  <NFexp_Debug_Act_FillMissing>只补缺项（设施/供电/人员/资源/预设）</NFexp_Debug_Act_FillMissing>
+  <NFexp_Debug_Act_ListCreated>列出本场创建物与测试标记</NFexp_Debug_Act_ListCreated>
+  <NFexp_Debug_Act_EnsureTestPersonnel>确保测试人员（启用研究工作/提升研究技能）</NFexp_Debug_Act_EnsureTestPersonnel>
+  <NFexp_Debug_Act_OpenResearchDetail>打开研究详情窗（12 节点逐条门控）</NFexp_Debug_Act_OpenResearchDetail>
+  <NFexp_Debug_Act_ResearchNodesReport>列出 12 节点门控结果与锁定原因（写日志）</NFexp_Debug_Act_ResearchNodesReport>
+  <NFexp_Debug_Act_SetData59>置 59 航天数据（DebugSetData，仅调试调整）</NFexp_Debug_Act_SetData59>
+  <NFexp_Debug_Act_SetData60>置 60 航天数据（DebugSetData，仅调试调整）</NFexp_Debug_Act_SetData60>
+  <NFexp_Debug_Act_Verify60NoA1>验证「60 数据缺 A1 仍阻止 R2」（只读合成判据）</NFexp_Debug_Act_Verify60NoA1>
+  <NFexp_Debug_Act_ActivityReport>显示 9 项次数/衰减前后值/锁定原因/记录来源（正式与模拟分列）</NFexp_Debug_Act_ActivityReport>
+  <NFexp_Debug_Act_CombatPrereq>检查战斗前置（R10/R11/R12 前置与可选依赖报告）</NFexp_Debug_Act_CombatPrereq>
+  <NFexp_Debug_Act_RemoveRecordMenu>单独移除专项记录（子菜单选 A1–A7，DebugRemoveRecord）</NFexp_Debug_Act_RemoveRecordMenu>
+  <NFexp_Debug_Act_AddRecordMenu>单独补专项记录（子菜单选 A1–A7，DebugAddRecord）</NFexp_Debug_Act_AddRecordMenu>
+  <NFexp_Debug_Act_ResetAdjustments>重置调试数据/记录调整（DebugResetAdjustments）</NFexp_Debug_Act_ResetAdjustments>
+  <NFexp_Debug_Act_Simulate1>模拟活动 1 次（子菜单选活动 → 隔离模拟账）</NFexp_Debug_Act_Simulate1>
+  <NFexp_Debug_Act_Simulate2>模拟活动 2 次（子菜单选活动 → 隔离模拟账）</NFexp_Debug_Act_Simulate2>
+  <NFexp_Debug_Act_Simulate10>模拟活动 10 次（子菜单选活动 → 隔离模拟账）</NFexp_Debug_Act_Simulate10>
+  <NFexp_Debug_Act_SimulateAllOnce>模拟 9 项活动各 1 次（隔离账）</NFexp_Debug_Act_SimulateAllOnce>
+  <NFexp_Debug_Act_ClearSimulation>清空隔离模拟账（DebugClearSimulation）</NFexp_Debug_Act_ClearSimulation>
+  <NFexp_Debug_Act_StandPreview>预览试车台（消耗/库存/预计数据/风险/热影响/残骸/阻塞）</NFexp_Debug_Act_StandPreview>
+  <NFexp_Debug_Act_StandAddMissing>补齐试车材料（AddMissingMaterials）</NFexp_Debug_Act_StandAddMissing>
+  <NFexp_Debug_Act_StandRemoveOne>少一份材料（三种各减 1）</NFexp_Debug_Act_StandRemoveOne>
+  <NFexp_Debug_Act_StandCycleMultiplier>切换装药倍率（下一档）</NFexp_Debug_Act_StandCycleMultiplier>
+  <NFexp_Debug_Act_StandCycleProject>切换试车项目（化学/电推）</NFexp_Debug_Act_StandCycleProject>
+  <NFexp_Debug_Act_StandAdvanceToPreIgnition>推进到点火前（备齐材料并暂停游戏）</NFexp_Debug_Act_StandAdvanceToPreIgnition>
+  <NFexp_Debug_Act_StandAdvanceToLastTick>推进到最后一拍（点火后 workDone 到位，下一拍结算）</NFexp_Debug_Act_StandAdvanceToLastTick>
+  <NFexp_Debug_Act_StandForceSuccess>指定下一次结果：成功</NFexp_Debug_Act_StandForceSuccess>
+  <NFexp_Debug_Act_StandForceFire>指定下一次结果：火灾（并记录事故对照基线）</NFexp_Debug_Act_StandForceFire>
+  <NFexp_Debug_Act_StandForceExplosion>指定下一次结果：爆炸（并记录事故对照基线）</NFexp_Debug_Act_StandForceExplosion>
+  <NFexp_Debug_Act_StandForceDetach>指定下一次结果：发动机脱落（并记录事故对照基线）</NFexp_Debug_Act_StandForceDetach>
+  <NFexp_Debug_Act_StandClearForce>清除指定结果（ClearForcedOutcome）</NFexp_Debug_Act_StandClearForce>
+  <NFexp_Debug_Act_StandCancel>取消试车，未用材料等待搬运工卸下</NFexp_Debug_Act_StandCancel>
+  <NFexp_Debug_Act_StandAccidentCheck>查看事故不登记对照（成功次数/数据/记录前后）</NFexp_Debug_Act_StandAccidentCheck>
+  <NFexp_Debug_Act_DesignReport>显示展开五件/几何/材料账/预留/工人与寻路/订单与实物 ID</NFexp_Debug_Act_DesignReport>
+  <NFexp_Debug_Act_LoadCenterPreset>载入双发首飞预设到装配中心</NFexp_Debug_Act_LoadCenterPreset>
+  <NFexp_Debug_Act_LoadPadPreset>载入双发首飞预设到选中/第一座工位或中心</NFexp_Debug_Act_LoadPadPreset>
+  <NFexp_Debug_Act_PlaceTwoOrders>投放同设计两单（两座工位）</NFexp_Debug_Act_PlaceTwoOrders>
+  <NFexp_Debug_Act_SingleEngine>切单发（改工位/中心设计：发动机并联 2→1）</NFexp_Debug_Act_SingleEngine>
+  <NFexp_Debug_Act_NoCore>切无核心（移除控制核心）</NFexp_Debug_Act_NoCore>
+  <NFexp_Debug_Act_WrongInstall>切错装（控制核心位置换成储罐）</NFexp_Debug_Act_WrongInstall>
+  <NFexp_Debug_Act_MissingPart>切缺件（移除推进剂储罐）</NFexp_Debug_Act_MissingPart>
+  <NFexp_Debug_Act_PauseBuild>完工前暂停施工（PauseBuild）</NFexp_Debug_Act_PauseBuild>
+  <NFexp_Debug_Act_ResumeBuild>恢复施工（ResumeBuild）</NFexp_Debug_Act_ResumeBuild>
+  <NFexp_Debug_Act_CancelOrderPad1>取消第一座工位订单（CancelOrder）</NFexp_Debug_Act_CancelOrderPad1>
+  <NFexp_Debug_Act_CancelOrderPad2>取消第二座工位订单（CancelOrder）</NFexp_Debug_Act_CancelOrderPad2>
+  <NFexp_Debug_Act_CheckIndependence>显示双工位独立（订单/设计/实物 ID）</NFexp_Debug_Act_CheckIndependence>
+  <NFexp_Debug_Act_RemoveCenterCheckOrders>拆除装配中心并检查订单仍在（重连不丢单）</NFexp_Debug_Act_RemoveCenterCheckOrders>
+  <NFexp_Debug_Act_OrderReport>显示订单与实物 ID 清单</NFexp_Debug_Act_OrderReport>
+  <NFexp_Debug_Act_FuelingReport>显示载荷归属/逐罐 kg/余量/供应边界/守恒/飞行初值</NFexp_Debug_Act_FuelingReport>
+  <NFexp_Debug_Act_PayloadState>显示载荷实物归属/质量差（空舱/科学/通导/遥感）</NFexp_Debug_Act_PayloadState>
+  <NFexp_Debug_Act_LoadScience>[跳过地勤] 装载：真科学件（TryLoadFromNearby；缺则补发一件再装）</NFexp_Debug_Act_LoadScience>
+  <NFexp_Debug_Act_LoadComms>[跳过地勤] 装载：通导件（TryLoadFromNearby）</NFexp_Debug_Act_LoadComms>
+  <NFexp_Debug_Act_LoadRemote>[跳过地勤] 装载：遥感件（TryLoadFromNearby）</NFexp_Debug_Act_LoadRemote>
+  <NFexp_Debug_Act_UnloadPayload>[跳过地勤] 卸下载荷回地图（空舱）</NFexp_Debug_Act_UnloadPayload>
+  <NFexp_Debug_Act_SetStore0>置供料 0 单位（0 kg）</NFexp_Debug_Act_SetStore0>
+  <NFexp_Debug_Act_SetStore500>置供料 500 单位（50,000 kg）</NFexp_Debug_Act_SetStore500>
+  <NFexp_Debug_Act_SetStore1000>置供料 1000 单位（100,000 kg）</NFexp_Debug_Act_SetStore1000>
+  <NFexp_Debug_Act_TogglePump>停泵/恢复自动加注（order.autoFuel）</NFexp_Debug_Act_TogglePump>
+  <NFexp_Debug_Act_PumpNow>[跳过地勤] 手动加注一次（PumpNow 40,000 kg；打印守恒前后值）</NFexp_Debug_Act_PumpNow>
+  <NFexp_Debug_Act_DrainNow>[跳过地勤] 回输 20,000 kg 到储罐（DrainNow；打印守恒前后值）</NFexp_Debug_Act_DrainNow>
+  <NFexp_Debug_Act_MoveStoreOut>把储罐移出范围（改距离，保留存量）</NFexp_Debug_Act_MoveStoreOut>
+  <NFexp_Debug_Act_MoveStoreBack>把储罐移回范围（恢复供料覆盖）</NFexp_Debug_Act_MoveStoreBack>
+  <NFexp_Debug_Act_ContendLastFuel>两台争用末批燃料（两座工位+一个储罐；守恒/无双花）</NFexp_Debug_Act_ContendLastFuel>
+  <NFexp_Debug_Act_LaunchStatus>显示发射准备状态（阻塞项/操作者/预约/倒计时/已占资源/请求次数）</NFexp_Debug_Act_LaunchStatus>
+  <NFexp_Debug_Act_PrepareAndLaunch>准备并发射（TryBeginCountdown 真实入口）</NFexp_Debug_Act_PrepareAndLaunch>
+  <NFexp_Debug_Act_DisableOperators>模拟无人：关闭全部殖民者研究工作</NFexp_Debug_Act_DisableOperators>
+  <NFexp_Debug_Act_RestoreOperators>恢复值守：恢复研究工作优先级</NFexp_Debug_Act_RestoreOperators>
+  <NFexp_Debug_Act_OperatorLeave>离岗：结束值守作业并停用操作员研究工作</NFexp_Debug_Act_OperatorLeave>
+  <NFexp_Debug_Act_CutPower>断电：关闭供电 flick（工位/控制台/发电机）</NFexp_Debug_Act_CutPower>
+  <NFexp_Debug_Act_RestorePower>恢复供电：恢复 flick 并补发电机燃料</NFexp_Debug_Act_RestorePower>
+  <NFexp_Debug_Act_BlockStation>场地受阻：用墙挡住操作位</NFexp_Debug_Act_BlockStation>
+  <NFexp_Debug_Act_ClearObstacles>清除操作位障碍（仅本场记录）</NFexp_Debug_Act_ClearObstacles>
+  <NFexp_Debug_Act_LastTickCancel>倒计时最后一拍取消（CancelCountdown）</NFexp_Debug_Act_LastTickCancel>
+  <NFexp_Debug_Act_DoubleClickLaunch>快速双击发射（TryBeginCountdown 两次）</NFexp_Debug_Act_DoubleClickLaunch>
+  <NFexp_Debug_Act_ForcedRejectBeforeHandoff>交接前强制拒绝（forcedLaunchRejectReason）</NFexp_Debug_Act_ForcedRejectBeforeHandoff>
+  <NFexp_Debug_Act_FinishCountdownWhenReady>推进倒计时并在操作员到岗后交接（ForceFinishCountdown）</NFexp_Debug_Act_FinishCountdownWhenReady>
+  <NFexp_Debug_Act_FlightObserve>只读查询：任务/发射记录/FlightObserver.Describe/lastMainContext</NFexp_Debug_Act_FlightObserve>
+  <NFexp_Debug_Act_OrbitCriteriaReport>显示轨道判据与奖励条件（高度达标未圆化→0）</NFexp_Debug_Act_OrbitCriteriaReport>
+  <NFexp_Debug_Act_StartViewing>跟随观看（StartViewing，不中止任务）</NFexp_Debug_Act_StartViewing>
+  <NFexp_Debug_Act_ExitViewing>退出观看（ExitViewing，不中止任务）</NFexp_Debug_Act_ExitViewing>
+  <NFexp_Debug_Act_PauseGame>暂停游戏（在飞行中检查状态）</NFexp_Debug_Act_PauseGame>
+  <NFexp_Debug_Act_BreakpointAltitude>阶段断点：高度达目标 90% 时暂停</NFexp_Debug_Act_BreakpointAltitude>
+  <NFexp_Debug_Act_BreakpointTerminal>阶段断点：任务终止/结算时暂停</NFexp_Debug_Act_BreakpointTerminal>
+  <NFexp_Debug_Act_ClearFlightBreakpoint>清除飞行断点</NFexp_Debug_Act_ClearFlightBreakpoint>
+  <NFexp_Debug_Act_InjectFuelExhaustion>注入：爬升中耗尽燃料（一次性 forcedFlightFailure）</NFexp_Debug_Act_InjectFuelExhaustion>
+  <NFexp_Debug_Act_InjectCircularizationFailure>注入：圆化失败（一次性）</NFexp_Debug_Act_InjectCircularizationFailure>
+  <NFexp_Debug_Act_InjectEntityLost>注入：失去实体（一次性）</NFexp_Debug_Act_InjectEntityLost>
+  <NFexp_Debug_Act_SourceDiagnostics>逐项列出 A2/A5/A6/A8/A9 是否合格与来源诊断</NFexp_Debug_Act_SourceDiagnostics>
+  <NFexp_Debug_Act_DockingScan>只读检查 A6：扫描 CraftDockingLedger.Relations + 两船在轨 + 交会距离</NFexp_Debug_Act_DockingScan>
+  <NFexp_Debug_Act_EvidenceReport>显示大气层历史/返回回收/对接双方/交付往返证据与合格性</NFexp_Debug_Act_EvidenceReport>
+  <NFexp_Debug_Act_PrepareReentry>准备真实再入前测试场景（PFL 缺口诊断）</NFexp_Debug_Act_PrepareReentry>
+  <NFexp_Debug_Act_PrepareDocking>准备双器接近前测试场景（PFL 缺口诊断）</NFexp_Debug_Act_PrepareDocking>
+  <NFexp_Debug_Act_InjectRecoveryFailure>注入：回收失败（一次性强制飞行失败）</NFexp_Debug_Act_InjectRecoveryFailure>
+  <NFexp_Debug_Act_InjectInterfaceReject>注入：接口拒绝（A6 失败/被拒，只读预览）</NFexp_Debug_Act_InjectInterfaceReject>
+  <NFexp_Debug_Act_InjectApproachOnly>注入：仅靠近（A6 不结算说明）</NFexp_Debug_Act_InjectApproachOnly>
+  <NFexp_Debug_Act_InjectSupplyNotDelivered>注入：补给未交付（A8；只读预览）</NFexp_Debug_Act_InjectSupplyNotDelivered>
+  <NFexp_Debug_Act_InjectShuttleNotReturned>注入：穿梭未返航（A9；只读预览）</NFexp_Debug_Act_InjectShuttleNotReturned>
+  <NFexp_Debug_Act_PreviewRecent>预览最近事件（program.Preview，不写账）</NFexp_Debug_Act_PreviewRecent>
+  <NFexp_Debug_Act_ReceiptsReport>显示来源键/活动键/命中条件/旧值/增量/新值/拒绝与去重原因</NFexp_Debug_Act_ReceiptsReport>
+  <NFexp_Debug_Act_ReplaySimTwice>重放同一模拟事件两次（ReplayLastSimulation，应去重）</NFexp_Debug_Act_ReplaySimTwice>
+  <NFexp_Debug_Act_PreviewDuplicateFormal>预览重复正式事件（仅预览不提交；应 duplicate）</NFexp_Debug_Act_PreviewDuplicateFormal>
+  <NFexp_Debug_Act_ReplayFormalPreview>重放已结算 L 记录（只预览不提交；应 duplicate）</NFexp_Debug_Act_ReplayFormalPreview>
+  <NFexp_Debug_Act_PreviewA3WithoutA4>模拟已写 A3 未写 A4 的补写说明（隔离纯核）</NFexp_Debug_Act_PreviewA3WithoutA4>
+  <NFexp_Debug_Act_DockRoleSwap>调换双方上报顺序（NormalizeDockOccurrence 去重说明）</NFexp_Debug_Act_DockRoleSwap>
+  <NFexp_Debug_Act_NoAuthorityCheck>无权威来源的事件只能进调试账（只读说明）</NFexp_Debug_Act_NoAuthorityCheck>
+  <NFexp_Debug_Act_SaveLoadBaseline>复核存档前后差异基线（Describe/收据/键计数；导出）</NFexp_Debug_Act_SaveLoadBaseline>
+  <NFexp_Debug_Act_CopyDiagnostics>复制当前对象诊断（日志 + 剪贴板 + 导出 UTF-8）</NFexp_Debug_Act_CopyDiagnostics>
+  <NFexp_Debug_Act_ExportLaunchReport>导出最近发射报告（ID/载荷/燃料/成功失败/结算）</NFexp_Debug_Act_ExportLaunchReport>
+  <NFexp_Debug_Act_CancelInjections>取消单次注入（强制拒绝/飞行失败/试车强制结果/断点）</NFexp_Debug_Act_CancelInjections>
+  <NFexp_Debug_Act_ListOrphanOrders>列出孤立订单与持有者（pad 缺失 / craft 状态）</NFexp_Debug_Act_ListOrphanOrders>
+  <NFexp_Debug_Act_PreviewCleanup>预览清理本测试场（可移除/保留/已不在场）</NFexp_Debug_Act_PreviewCleanup>
+  <NFexp_Debug_Act_ExecuteCleanup>执行清理本测试场（仅清单内可安全撤销项）</NFexp_Debug_Act_ExecuteCleanup>
+  <NFexp_Debug_Act_ListUncleared>另列未清项（保留/已不在场及原因）</NFexp_Debug_Act_ListUncleared>
+  <NFexp_Debug_Act_ExportTrace>导出 FlightTrace 最近记录（UTF-8）</NFexp_Debug_Act_ExportTrace>
+  <NFexp_Debug_Act_InspectSelected>打开选中对象的统一诊断窗（跟踪选中对象）</NFexp_Debug_Act_InspectSelected>
+  <NFexp_Debug_Act_InspectFacilityMenu>选择本图 NF 设施/在建箭/成品打开诊断窗</NFexp_Debug_Act_InspectFacilityMenu>
+  <NFexp_Debug_Act_OpenTraceWindow>打开最近追踪链窗口（FlightTrace）</NFexp_Debug_Act_OpenTraceWindow>
+  <NFexp_Debug_Act_HarmonyStatus>Harmony/补丁/调试隔离状态（DevMode/testMarker/注入）</NFexp_Debug_Act_HarmonyStatus>
+</LanguageData>

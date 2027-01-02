@@ -7,6 +7,13 @@ using PioneerFramework.GroundAssembly;
 
 namespace PioneerFramework.Launch
 {
+    /// <summary>组装火箭可单独声明离台演出，无需给建筑添加原版发射命令。</summary>
+    public sealed class RocketDepartureExtension : DefModExtension
+    {
+        public ThingDef? skyfallerLeaving;
+        public ThingDef? activeTransporterDef;
+    }
+
     /// <summary>
     /// 地面发射服务。这是 PFL 的天地往返入口：
     /// 地面发射台/火箭框架 -> 生成 SpaceEntity + 群组 + 口袋地图 -> 入轨。
@@ -97,6 +104,9 @@ namespace PioneerFramework.Launch
         /// false = 正式发射：执行完整发射条件校验。
         /// </param>
         public static SpaceEntity? LaunchFromGround(Map groundMap, IntVec3 center, RocketDesignSpec? spec, bool debug = false)
+            => LaunchFromGround(groundMap, center, spec, debug, null);
+
+        public static SpaceEntity? LaunchFromGround(Map groundMap, IntVec3 center, RocketDesignSpec? spec, bool debug, GroundLaunchLoad? actualLoad)
         {
             if (groundMap == null || spec == null)
                 return null;
@@ -121,6 +131,10 @@ namespace PioneerFramework.Launch
                 Messages.Message($"发射站点无法解析：{siteReason}", MessageTypeDefOf.RejectInput, false);
                 return null;
             }
+            // B9（2026-12-21）：固定翼小飞机不走垂直爬升/入轨链（TWR 门/入轨目标/自动对准对飞机不适用）。
+            if (IsWingedAircraftSpec(spec))
+                return LaunchAircraftFromGround(groundMap, spec, debug, site);
+
             LaunchGuidanceParams launchParams = LaunchGuidanceParams.ForBody(site.TargetInputs, out LaunchTargetResult target);
             if (!target.Feasible)
             {
@@ -191,10 +205,17 @@ namespace PioneerFramework.Launch
             // 不造舱盒（`includeCabin:false`）、不挂地图；零件沿 Y 从 0 起堆，
             // 几何/质量/组件全部来自目录件。
             // ⚠ `includeUnknownDefs: false`：只有真 `ShipPartDef` 才进船（既有 DMS/ThingDef 设计保持旧行为）。
-            entity.SetParts(DesignPartAssembler.BuildParts(spec, spec.mapWidth, spec.mapHeight,
+            var flightParts = DesignPartAssembler.BuildParts(spec, spec.mapWidth, spec.mapHeight,
                 out _, includeUnknownDefs: false, includeCabin: false,
                 // 级间空隙（2026-10-30 用户方案）：抛级瞬间两组不接触 ⇒ 无贴面求解尖峰、无磕碰
-                stageGapMeters: GroundAssembly.RocketDesignRules.StageGapMeters));
+                stageGapMeters: GroundAssembly.RocketDesignRules.StageGapMeters);
+            if (actualLoad != null && !actualLoad.TryApply(flightParts, out string loadError))
+            {
+                CleanupFailedLaunch(spaceGame, groupId, null, false);
+                Log.Warning("[PFL] " + loadError);
+                return null;
+            }
+            entity.SetParts(flightParts);
 
             // 2026-10-30（C2）：**把组原点重定到质心**。
             // 机头原点会让所有"船在哪"的消费者（高度/气动/落地判据/交会距离/相机/轨道读数）带一个
@@ -272,14 +293,176 @@ namespace PioneerFramework.Launch
             }
 
             DestroyGroundRocket(groundMap, center, rocketDef);
-            TrySpawnLeavingSkyfaller(groundMap, center, rocketDef);
-            TryTriggerLaunchFx(groundMap, center);
+            PlayDepartureEffects(groundMap, center, rocketDef);
             TryTriggerBoosterRecovery(groundMap, center, spec.rocketDefName);
 
             Log.Message($"[PioneerFramework] Launch initiated: entity={entityId}, group={groupId}, map={entity.MapId}, rocket={spec.rocketDefName}, body={site.BodyId}, TWR={thrustN / Math.Max(weightN, 1e-3):0.00}");
             Messages.Message("火箭已起飞，爬升段制导已开始。", MessageTypeDefOf.TaskCompletion, false);
             return entity;
         }
+        // ── B9：固定翼飞机启动（无 Map、空中出生；与 B6b 实机飞行入口同口径） ──
+
+        private const double AircraftLaunchAltitudeMeters = 5000.0;
+        private const double AircraftLaunchAirspeedMps = 50.0;
+
+        /// <summary>目录里是否有带 Wing 翼面的 aeroRef（生产小飞机检测；测试可注入 catalogLookup）。</summary>
+        internal static bool IsWingedAircraftSpec(RocketDesignSpec? spec, Func<string, ShipPartDef?>? catalogLookup = null)
+        {
+            if (spec?.parts == null) return false;
+            catalogLookup ??= name => string.IsNullOrEmpty(name)
+                ? null : DefDatabase<ShipPartDef>.GetNamedSilentFail(name);
+            for (int i = 0; i < spec.parts.Count; i++)
+            {
+                var entry = spec.parts[i];
+                if (entry == null) continue;
+                var def = catalogLookup(entry.defName);
+                var aero = def?.aeroRef?.Resolve();
+                if (aero?.surfaces == null) continue;
+                for (int s = 0; s < aero.surfaces.Count; s++)
+                {
+                    var surface = aero.surfaces[s];
+                    if (surface != null && surface.kind == AeroSurfaceKind.Wing) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// **固定翼飞机发射核心（无 Map；可无界面调用）**：群/实体/零件/质心重定/推进合成/发射条件；
+        /// 不做垂直 TWR 门、不注册 `RocketLaunchController`；`exemptPlanetCollision=false`。
+        /// </summary>
+        internal static SpaceEntity? LaunchWingedAircraftCore(RocketDesignSpec? spec, int factionId, int bodyId,
+            DVector3 posWorld, DVector3 velWorld, DQuaternion rotation, bool debug,
+            out SpaceEntityGroup? group, out string? failure, Func<string, ShipPartDef?>? catalogLookup = null,
+            Func<string, PropellantDef?>? propellantLookup = null)
+        {
+            group = null;
+            failure = null;
+            if (spec == null) { failure = "缺少飞机设计规格"; return null; }
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null) { failure = "SpaceGameComp 缺失"; return null; }
+
+            int groupId = spaceGame.AllocGroupId();
+            int entityId = spaceGame.AllocEntityId();
+            var grp = new SpaceEntityGroup(groupId, factionId)
+            {
+                IsActive = true,
+                IsMovable = true,
+                IsCollidable = true,
+                CelestialBodyId = bodyId,
+            };
+            grp.CurrentOrbit = new OrbitState
+            {
+                positionSystem = (SystemVec3)posWorld,
+                velocitySystem = (SystemVec3)velWorld,
+                rotation = rotation,
+            };
+            spaceGame.RegisterGroup(grp, GroupBirthKind.Instantiated);
+
+            var entity = new SpaceEntity(entityId, factionId)
+            {
+                GroupId = groupId,
+                HasMap = false,
+                IsMovable = true,
+                IsAffectedByGravity = true,
+                CanInteract = false,
+                IsSelectable = true,
+            };
+            entity.SetPositionVelocity(DVector3.zero, DVector3.zero);
+            entity.SetRotation((UnityEngine.Quaternion)rotation);
+            entity.SetParts(DesignPartAssembler.BuildParts(spec, spec.mapWidth, spec.mapHeight, out _,
+                defLookup: catalogLookup,
+                includeUnknownDefs: false, includeCabin: false,
+                stageGapMeters: GroundAssembly.RocketDesignRules.StageGapMeters));
+
+            // 明确失败：装配件没有翼面就不是固定翼飞机（不冒充飞机起飞）。
+            // 同时像 B6g 一样先置 useFlightControl：第一个物理步的 ApplySteering 在 PrepareGroupAeroTables
+            // 之前跑，不预置会让起飞后的第一帧手动输入/配平/油门失效（下一物理步才建表置位）。
+            bool hasWing = false;
+            bool hasControl = false;
+            var parts = entity.Parts;
+            for (int pi = 0; pi < parts.Count; pi++)
+            {
+                var aero = parts[pi]?.aeroDef;
+                if (aero?.surfaces == null) continue;
+                for (int s = 0; s < aero.surfaces.Count; s++)
+                {
+                    var surface = aero.surfaces[s];
+                    if (surface == null) continue;
+                    if (surface.kind == AeroSurfaceKind.Wing) hasWing = true;
+                    if (surface.kind == AeroSurfaceKind.ControlSurface) hasControl = true;
+                }
+            }
+            if (!hasWing)
+            {
+                failure = "设计不是固定翼飞机（装配件没有翼面）";
+                spaceGame.DestroyGroup(groupId);
+                return null;
+            }
+            grp.useFlightControl = hasControl;
+
+            // 质心重定（与火箭发射同口径，C2）。
+            var wholeMass = new SeparationMass();
+            var unusedMass = new SeparationMass();
+            StageSeparation.Accumulate(entity, -1, ref wholeMass, ref unusedMass);
+            if (wholeMass.mass > 0.0)
+            {
+                DVector3 c = wholeMass.Center;
+                DVector3 rc = DVector3.Rotate(c, rotation);
+                grp.CurrentOrbit.positionSystem = (SystemVec3)(posWorld + rc);
+                grp.CurrentOrbit.velocitySystem = (SystemVec3)(velWorld + DVector3.Cross(grp.angularVelocity, rc));
+                entity.RecenterParts(c);
+            }
+
+            spec.CabinType = RocketCabinType.None;
+            spec.fuelAmount = SumTankFuelKg(entity);
+            PartPropulsionBuilder.BuildForMapless(entity, propellantLookup);
+            List<string> errors = RocketLaunchConditions.Validate(spec, null, debug);
+            if (errors.Count > 0)
+            {
+                failure = string.Join("；", errors);
+                spaceGame.DestroyGroup(groupId);
+                return null;
+            }
+
+            spaceGame.RegisterEntity(entity);
+            grp.AddEntity(entityId);
+            group = grp;
+            return entity;
+        }
+
+        private static SpaceEntity? LaunchAircraftFromGround(Map groundMap, RocketDesignSpec spec, bool debug, LaunchSite site)
+        {
+            double tick = TimeScaleManager.GetPhysicsTickSafe();
+            var (posBody, birthVelBody) = GetSurfaceState.GroundStateAtLaunch(groundMap, AircraftLaunchAltitudeMeters, site.BodyId);
+            DVector3 up = posBody.normalized;
+            DVector3 east = SurfaceFrame.SurfaceVelocity(posBody, site.Omega).normalized;
+            if (!(east.sqrMagnitude > 0.5) || !(up.sqrMagnitude > 0.5))
+            {
+                Messages.Message("飞机出生姿态/东向速度退化，无法升空。", MessageTypeDefOf.RejectInput, false);
+                return null;
+            }
+            DQuaternion rotation = (DQuaternion)UnityEngine.Quaternion.LookRotation(
+                (UnityEngine.Vector3)east, (UnityEngine.Vector3)up);
+            DVector3 velBody = birthVelBody + east * AircraftLaunchAirspeedMps;
+            var (pos, vel) = site.ToWorld(posBody, velBody, tick);
+
+            int factionId = Faction.OfPlayer?.loadID ?? 0;
+            SpaceEntity? entity = LaunchWingedAircraftCore(spec, factionId, site.BodyId, pos, vel, rotation, debug,
+                out SpaceEntityGroup? group, out string? failure);
+            if (entity == null)
+            {
+                Messages.Message("飞机起飞被拒：" + (failure ?? "未知原因"), MessageTypeDefOf.RejectInput, false);
+                Log.Warning("[Launch] 固定翼飞机起飞被拒：" + (failure ?? "未知原因"));
+                return null;
+            }
+            Log.Message($"[PioneerFramework] Aircraft launched: entity={entity.EntityId}, group={group?.GroupId}, "
+                + $"body={site.BodyId}, alt={AircraftLaunchAltitudeMeters:F0}m, airspeed={AircraftLaunchAirspeedMps:F0}m/s");
+            Messages.Message("单part小飞机已升空（5 km、东向 50 m/s）：在 PFView 选中后用前进键/手动旋转/SAS 驾驶。",
+                MessageTypeDefOf.TaskCompletion, false);
+            return entity;
+        }
+
         /// <summary>**燃料 = 罐件初装量之和**（kg）。零件是权威；没有罐 ⇒ 0（发射条件会拒）。</summary>
         private static float SumTankFuelKg(SpaceEntity entity)
         {
@@ -302,47 +485,43 @@ namespace PioneerFramework.Launch
                 SpaceMapGenerator.DestroyPocketMap(map);
         }
 
-        /// <summary>发射瞬间生成 DMS 风格的离港 Skyfaller，让火箭贴图沿轨迹飞离而不是直接消失。</summary>
+        /// <summary>供逐步更新发动机指令的制导器读取。步长随 PFL 的气动精度和时间倍率变化。</summary>
+        public static double GuidanceStepSeconds =>
+            Current.Game?.GetComponent<TimeScaleManager>()?.PhysicsStepSeconds ?? SpaceGameComp.UPDATE_INTERVAL_TICKS;
+
+        /// <summary>供已完成物理交接的发射流程调用一次。演出失败不能回滚发射或阻断工位释放。</summary>
+        public static void PlayDepartureEffects(Map map, IntVec3 center, ThingDef rocketDef)
+        {
+            if (map == null || !center.InBounds(map) || rocketDef == null) return;
+            try { TrySpawnLeavingSkyfaller(map, center, rocketDef); }
+            catch (Exception ex) { Log.Warning($"[PFL] {rocketDef.defName} 离台动画失败：{ex}"); }
+            try { TryTriggerLaunchFx(map, center); }
+            catch (Exception ex) { Log.Warning($"[PFL] {rocketDef.defName} 发射台尾焰失败：{ex}"); }
+        }
+
         private static void TrySpawnLeavingSkyfaller(Map map, IntVec3 center, ThingDef rocketDef)
         {
-            if (map == null || rocketDef?.comps == null)
-                return;
-
-            CompProperties_Launchable? launchable = null;
-            for (int i = 0; i < rocketDef.comps.Count; i++)
-            {
-                if (rocketDef.comps[i] is CompProperties_Launchable la)
-                {
-                    launchable = la;
-                    break;
-                }
-            }
-
-            ThingDef? skyfallerDef = launchable?.skyfallerLeaving;
+            RocketDepartureExtension? departure = rocketDef.GetModExtension<RocketDepartureExtension>();
+            CompProperties_Launchable? launchable = rocketDef.comps?.OfType<CompProperties_Launchable>().FirstOrDefault();
+            ThingDef? skyfallerDef = departure?.skyfallerLeaving ?? launchable?.skyfallerLeaving;
+            ThingDef? activeDef = departure?.activeTransporterDef ?? launchable?.activeTransporterDef;
             if (skyfallerDef == null)
             {
                 Log.Warning($"[PioneerFramework] No skyfallerLeaving for {rocketDef.defName}; launch animation skipped.");
                 return;
             }
-
-            Skyfaller skyfaller = launchable?.activeTransporterDef != null
-                ? SkyfallerMaker.MakeSkyfaller(skyfallerDef, launchable.activeTransporterDef)
-                : SkyfallerMaker.MakeSkyfaller(skyfallerDef);
-
-            // PFL 的离港动画只是视觉演出，不创建真实运输舱世界物体；
-            // 若不关掉 createWorldObject，FlyShipLeaving 会在离图时因 groupID=-1 报错。
-            if (skyfaller is RimWorld.FlyShipLeaving flyLeaving)
+            if (activeDef == null && typeof(FlyShipLeaving).IsAssignableFrom(skyfallerDef.thingClass))
             {
-                if (launchable?.activeTransporterDef == null)
-                {
-                    Log.Warning($"[PioneerFramework] {skyfallerDef.defName} is FlyShipLeaving but has no activeTransporterDef; skipping launch animation.");
-                    skyfaller.Destroy(DestroyMode.Vanish);
-                    return;
-                }
-
-                flyLeaving.createWorldObject = false;
+                Log.Warning($"[PioneerFramework] {skyfallerDef.defName} requires activeTransporterDef; skipping launch animation.");
+                return;
             }
 
+            Skyfaller skyfaller = activeDef != null
+                ? SkyfallerMaker.MakeSkyfaller(skyfallerDef, activeDef)
+                : SkyfallerMaker.MakeSkyfaller(skyfallerDef);
+            // 载具已在物理系统中。离图时禁止再次生成运输舱世界物体。
+            if (skyfaller is FlyShipLeaving flyLeaving)
+                flyLeaving.createWorldObject = false;
             GenSpawn.Spawn(skyfaller, center, map);
         }
 
@@ -353,7 +532,10 @@ namespace PioneerFramework.Launch
 
             Building? launchpad = map.thingGrid.ThingsListAt(center)
                 .OfType<Building>()
-                .FirstOrDefault(b => LaunchPadUtility.IsAssemblyPad(b.def));
+                // 2026-12-27 移植：新火箭组装器（CompRocketAssembler）发射时也要触发尾焰/冲击 FX；
+                // 保留旧发射台判定以兼容当前分支仍存在的旧链。
+                .FirstOrDefault(b => b.TryGetComp<CompRocketAssembler>() != null
+                    || LaunchPadUtility.IsAssemblyPad(b.def));
             if (launchpad == null)
                 return;
 

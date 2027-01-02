@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!--
+    NFexp 归一化活动（A1–A9，交接稿 §3.2）。
+    · eventId = 归一化事件名；missionKind = 任务种类；testKind = 试车子类（仅试车）。
+    · baseData = 首次成功基础数据；grantsRecord = 首次成功是否生成专项记录；
+    · opensResearch = 开放该活动的研究 defName（任务开始与成功时各核对一次）；
+    · requiresSciencePayload = 只认 DMSNF_ScienceExperimentPayload 实物（A2–A5）。
+    重复收益 = baseData × 0.65^(n−1)，试车再乘装药倍率；数据为全局累计值。
+  -->
+
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_ChemicalEngineTest</defName>
+    <label>化学发动机全系统热试车</label>
+    <description>化学发动机全系统热试车跑完。首次 +60 数据并生成专项记录；事故、火灾、爆炸或发动机脱落不计。</description>
+    <eventId>EngineTestComplete</eventId>
+    <missionKind>EngineTest</missionKind>
+    <testKind>Chemical</testKind>
+    <baseData>60</baseData>
+    <grantsRecord>true</grantsRecord>
+    <opensResearch>DMSNF_ASP_RocketPropulsion</opensResearch>
+    <facilityDefName>DMSNF_EngineTestStand</facilityDefName>
+    <guidanceKey>NFexp_UI_EngineGuide</guidanceKey>
+    <order>1</order>
+  </AerospaceActivityDef>
+
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_SoundingRocketLaunch</defName>
+    <label>探空火箭飞行试验</label>
+    <description>探空任务携科学实验载荷飞出大气层并完成弹道返回与回收。首次 +150 数据并生成专项记录；点火不算。</description>
+    <eventId>LaunchSuccess</eventId>
+    <missionKind>Sounding</missionKind>
+    <requiresSciencePayload>true</requiresSciencePayload>
+    <baseData>150</baseData>
+    <grantsRecord>true</grantsRecord>
+    <opensResearch>DMSNF_ASP_SuborbitalSounding</opensResearch>
+    <facilityDefName>DMSNF_SimpleLaunchPad</facilityDefName>
+    <guidanceKey>NFexp_UI_SoundingGuide</guidanceKey>
+    <order>2</order>
+  </AerospaceActivityDef>
+
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_OrbitalInsertionDeployment</defName>
+    <label>轨道注入与部署</label>
+    <description>携带科学实验载荷入轨。首次完成可获得 100 点航天数据和专项记录。</description>
+    <eventId>OrbitInsertion</eventId>
+    <missionKind>Orbital</missionKind>
+    <requiresSciencePayload>true</requiresSciencePayload>
+    <baseData>100</baseData>
+    <grantsRecord>true</grantsRecord>
+    <opensResearch>DMSNF_ASP_OrbitalLaunch</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
+    <guidanceKey>NFexp_UI_OrbitGuide</guidanceKey>
+    <order>3</order>
+  </AerospaceActivityDef>
+
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_OrbitalPayloadCalibration</defName>
+    <label>在轨定标</label>
+    <description>同一入轨事件、同一科学实验载荷的在轨定标；可与轨道注入同时登记。首次 +100 数据并生成专项记录。</description>
+    <eventId>OrbitInsertion</eventId>
+    <missionKind>Orbital</missionKind>
+    <requiresSciencePayload>true</requiresSciencePayload>
+    <baseData>100</baseData>
+    <grantsRecord>true</grantsRecord>
+    <opensResearch>DMSNF_ASP_OrbitalLaunch</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
+    <guidanceKey>NFexp_UI_OrbitGuide</guidanceKey>
+    <order>4</order>
+  </AerospaceActivityDef>
+
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_ReentryThermalProtectionTest</defName>
+    <label>再入热防护试验</label>
+    <description>携带科学实验载荷完成再入试验并回收。首次完成可获得 180 点航天数据和专项记录。探空飞行不计入这项试验。</description>
+    <eventId>ReentrySuccess</eventId>
+    <missionKind>Reentry</missionKind>
+    <requiresSciencePayload>true</requiresSciencePayload>
+    <baseData>180</baseData>
+    <grantsRecord>true</grantsRecord>
+    <opensResearch>DMSNF_ASP_OrbitalLaunch</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
+    <guidanceKey>NFexp_UI_ReentryGuide</guidanceKey>
+    <order>5</order>
+  </AerospaceActivityDef>
+
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_RendezvousDocking</defName>
+    <label>空间交会与对接</label>
+    <description>两艘不同的在轨航天器交会、保持、完成对接，双方共算一次。首次 +120 数据并生成专项记录。</description>
+    <eventId>RendezvousDockingComplete</eventId>
+    <missionKind>Docking</missionKind>
+    <baseData>120</baseData>
+    <grantsRecord>true</grantsRecord>
+    <opensResearch>DMSNF_ASP_SatellitePlatform</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
+    <guidanceKey>NFexp_UI_DockGuide</guidanceKey>
+    <order>6</order>
+  </AerospaceActivityDef>
+
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_ElectricPropulsionTest</defName>
+    <label>电推进系统地面试车</label>
+    <description>电推进系统地面试车跑完（复用试车台）。首次 +180 数据并生成专项记录；事故不计。</description>
+    <eventId>EngineTestComplete</eventId>
+    <missionKind>EngineTest</missionKind>
+    <testKind>Electric</testKind>
+    <baseData>180</baseData>
+    <grantsRecord>true</grantsRecord>
+    <opensResearch>DMSNF_ASP_OrbitalCommsNavigation</opensResearch>
+    <facilityDefName>DMSNF_EngineTestStand</facilityDefName>
+    <guidanceKey>NFexp_UI_EngineGuide</guidanceKey>
+    <order>7</order>
+  </AerospaceActivityDef>
+
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_RoutineSpaceOperation</defName>
+    <label>航天业务化运行</label>
+    <description>实际业务成功（如补给交付），同次交付只算一次。首次 +20 数据，不生成专项记录。</description>
+    <eventId>RoutineSpaceOperation</eventId>
+    <missionKind>Routine</missionKind>
+    <baseData>20</baseData>
+    <grantsRecord>false</grantsRecord>
+    <opensResearch>DMSNF_ASP_OrbitalLaunch</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
+    <order>8</order>
+  </AerospaceActivityDef>
+
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_ShuttleFlight</defName>
+    <label>穿梭机飞行</label>
+    <description>实际穿梭任务完成地表与轨道往返；单程和探空均不算。首次 +30 数据，不生成专项记录。</description>
+    <eventId>ShuttleFlight</eventId>
+    <missionKind>Shuttle</missionKind>
+    <baseData>30</baseData>
+    <grantsRecord>false</grantsRecord>
+    <opensResearch>DMSNF_ASP_SuborbitalSounding</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
+    <order>9</order>
+  </AerospaceActivityDef>
+
+  <!-- T9 轨道科研 A：站上基础实验设备完成一次普通工作；不要求科学实验载荷、不生成专项记录；
+       以稳定工作实例 ID 提交，重放由 ActivityLedgerCore 去重，下一次真实工作再次结算（baseData × 0.65^(n−1)）。 -->
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_OrbitalExperiment</defName>
+    <label>在轨科学实验</label>
+    <description>在已部署站体上通电的轨道实验设备完成一次普通研究工作。首次 +40 数据，不生成专项记录；在地面、断电或设备所属航天器不在轨时不计入。</description>
+    <eventId>OrbitalExperiment</eventId>
+    <missionKind>OrbitalExperiment</missionKind>
+    <baseData>40</baseData>
+    <grantsRecord>false</grantsRecord>
+    <opensResearch>DMSNF_ASP_OrbitalLogisticsHabitation</opensResearch>
+    <facilityDefName>DMSNF_OrbitalExperiment</facilityDefName>
+    <order>10</order>
+  </AerospaceActivityDef>
+</Defs>

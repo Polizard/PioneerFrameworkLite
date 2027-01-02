@@ -152,6 +152,18 @@ namespace PioneerFramework
                 var query = runtime.Query(description.Id).Value;
                 var properties = runtime.Creation.GetProperties(description.Id);
                 var atmosphere = runtime.GetCapabilities<ICelestialAtmosphereCapability>(description.Id).SingleOrDefault()?.GetProfile() ?? default;
+                if (hostGame != null && atmosphere.IsActive && !atmosphere.HasThermodynamics)
+                {
+                    var definition = DefDatabase<CelestialBodyDef>.GetNamedSilentFail(description.DefinitionId);
+                    var upgrade = definition?.GetModExtension<LegacyAtmosphereExtension>();
+                    if (upgrade != null && properties.OfType<AtmosphereResolvedProperties>().FirstOrDefault() is { Version: 1 } saved
+                        && upgrade.TryBuildFlightProfile(saved, definition!.comps, description.RadiusMeters,
+                            description.GravitationalParameter ?? 0, out var replacement))
+                    {
+                        atmosphere = replacement;
+                        Log.Message($"[PFL] {description.DefinitionId} 旧版大气已按当前定义加载飞行参数。");
+                    }
+                }
                 var visuals = runtime.GetCapabilities<ICelestialVisualCapability>(description.Id).Select(capability => capability.GetVisualDescription()).ToArray();
                 var visualAtmosphere = visuals.SingleOrDefault(visual => visual.Kind == CelestialVisualKind.Atmosphere);
                 var projected = CelestialRenderProjection.Create(description, visuals,

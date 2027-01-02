@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!--
+    NFexp 研究节点的数据/记录门槛（交接稿 §3.1）。
+    · requiredData = 全局累计航天数据门槛（不扣除）；requiredRecord = 必需专项记录（活动 defName，空 = 不要求）。
+    · 原版前置/隐藏前置与研究台仍写在 ResearchProjectDefs/Aerospace.xml。
+    · 缺 A2/A5/A6/A7 分别阻塞 10/2/1/1 个研究（A8/A9 不阻塞可达性）。
+  -->
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_RocketPropulsion</defName>
+    <label>发射工位与发射复合系统 · 门槛</label>
+    <research>DMSNF_ASP_RocketPropulsion</research>
+    <requiredData>0</requiredData>
+    <requiredRecord></requiredRecord>
+    <order>1</order>
+  </AerospaceNodeDef>
+
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_SuborbitalSounding</defName>
+    <label>亚轨道飞行系统 · 门槛</label>
+    <research>DMSNF_ASP_SuborbitalSounding</research>
+    <requiredData>60</requiredData>
+    <requiredRecord>DMSNF_Activity_ChemicalEngineTest</requiredRecord>
+    <order>2</order>
+  </AerospaceNodeDef>
+
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_OrbitalLaunch</defName>
+    <label>轨道运载 · 门槛</label>
+    <research>DMSNF_ASP_OrbitalLaunch</research>
+    <requiredData>150</requiredData>
+    <requiredRecord>DMSNF_Activity_SoundingRocketLaunch</requiredRecord>
+    <order>3</order>
+  </AerospaceNodeDef>
+
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_ReentryThermalProtection</defName>
+    <label>再入气动控制系统与热防护系统 · 门槛</label>
+    <research>DMSNF_ASP_ReentryThermalProtection</research>
+    <requiredData>180</requiredData>
+    <requiredRecord>DMSNF_Activity_ReentryThermalProtectionTest</requiredRecord>
+    <order>4</order>
+  </AerospaceNodeDef>
+
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_SatellitePlatform</defName>
+    <label>通用卫星平台 · 门槛</label>
+    <research>DMSNF_ASP_SatellitePlatform</research>
+    <requiredData>100</requiredData>
+    <requiredRecord>DMSNF_Activity_OrbitalInsertionDeployment</requiredRecord>
+    <order>5</order>
+  </AerospaceNodeDef>
+
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_OrbitalCommsNavigation</defName>
+    <label>通导一体化星座 · 门槛</label>
+    <research>DMSNF_ASP_OrbitalCommsNavigation</research>
+    <requiredData>80</requiredData>
+    <requiredRecord>DMSNF_Activity_OrbitalInsertionDeployment</requiredRecord>
+    <order>6</order>
+  </AerospaceNodeDef>
+
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_OrbitalSensingScience</defName>
+    <label>遥感卫星星座 · 门槛</label>
+    <research>DMSNF_ASP_OrbitalSensingScience</research>
+    <requiredData>100</requiredData>
+    <requiredRecord>DMSNF_Activity_OrbitalPayloadCalibration</requiredRecord>
+    <order>7</order>
+  </AerospaceNodeDef>
+
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_OrbitalLogisticsHabitation</defName>
+    <label>近地轨道人居基础设施 · 门槛</label>
+    <research>DMSNF_ASP_OrbitalLogisticsHabitation</research>
+    <requiredData>120</requiredData>
+    <requiredRecord>DMSNF_Activity_RendezvousDocking</requiredRecord>
+    <order>8</order>
+  </AerospaceNodeDef>
+
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_ElectricPropulsion</defName>
+    <label>离子电推进系统 · 门槛</label>
+    <research>DMSNF_ASP_ElectricPropulsion</research>
+    <requiredData>180</requiredData>
+    <requiredRecord>DMSNF_Activity_ElectricPropulsionTest</requiredRecord>
+    <order>9</order>
+  </AerospaceNodeDef>
+
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_KineticWeapons</defName>
+    <label>动能射弹武器技术 · 门槛</label>
+    <research>DMSNF_ASP_KineticWeapons</research>
+    <requiredData>100</requiredData>
+    <requiredRecord></requiredRecord>
+    <order>10</order>
+  </AerospaceNodeDef>
+
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_OrbitalMissile</defName>
+    <label>导弹武器技术 · 门槛</label>
+    <research>DMSNF_ASP_OrbitalMissile</research>
+    <requiredData>100</requiredData>
+    <requiredRecord></requiredRecord>
+    <order>11</order>
+  </AerospaceNodeDef>
+
+  <AerospaceNodeDef Class="NFexp.Content.AerospaceNodeDef">
+    <defName>DMSNF_Node_DirectedEnergy</defName>
+    <label>定向能武器技术 · 门槛</label>
+    <research>DMSNF_ASP_DirectedEnergy</research>
+    <requiredData>100</requiredData>
+    <requiredRecord></requiredRecord>
+    <order>12</order>
+  </AerospaceNodeDef>
+</Defs>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <!-- T5 universal docking port / auto rendezvous / two-port docking Keyed (separate file; NFexp_UI.xml untouched). -->
+  <NFexp_UI_TraversableDock>Traversable docking</NFexp_UI_TraversableDock>
+  <NFexp_UI_MechanicalDock>Mechanical docking</NFexp_UI_MechanicalDock>
+  <NFexp_UI_AutoDock>Auto rendezvous and dock</NFexp_UI_AutoDock>
+  <NFexp_UI_AutoApproach>Auto rendezvous</NFexp_UI_AutoApproach>
+  <NFexp_UI_DockingPort>Docking port</NFexp_UI_DockingPort>
+  <NFexp_UI_AutoPort>Auto-select a free port</NFexp_UI_AutoPort>
+  <NFexp_UI_AutoPortHint>Pick a port by size, capability and approach attitude</NFexp_UI_AutoPortHint>
+  <NFexp_UI_FreePorts>Free ports</NFexp_UI_FreePorts>
+  <NFexp_UI_NoDockingPort>This craft has no usable physical docking port</NFexp_UI_NoDockingPort>
+  <NFexp_UI_PortOccupied>Occupied by craft</NFexp_UI_PortOccupied>
+  <NFexp_UI_PortReserved>Reserved</NFexp_UI_PortReserved>
+  <NFexp_UI_PortUnavailable>Unavailable</NFexp_UI_PortUnavailable>
+  <NFexp_UI_UndockRelation>Undock this relation</NFexp_UI_UndockRelation>
+  <NFexp_UI_NoActiveGroup>Orbital group inactive</NFexp_UI_NoActiveGroup>
+  <NFexp_UI_TransferEntry>Ship–station transfer</NFexp_UI_TransferEntry>
+  <NFexp_UI_TransferEntryHint>Choose a docked relation to transfer crew and items one by one or all at once</NFexp_UI_TransferEntryHint>
+</LanguageData>

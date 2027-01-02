@@ -19,7 +19,7 @@ namespace PioneerFramework
     {
         private readonly MainTabWindow_PFView win;
         private Vector2 scroll;
-        private const float ContentHeight = 1292f;
+        private const float ContentHeight = 1342f;
 
         public override Vector2 InitialSize => new Vector2(620f, 760f);
 
@@ -128,10 +128,10 @@ namespace PioneerFramework
             GUI.color = Color.white;
             y += 20f;
 
-            v = win.DebugMapRelief;
+            v = win.DebugMapVoxel;
             before = v;
-            Widgets.CheckboxLabeled(new Rect(0f, y, w, Row), "地图浮雕（有 Map 的编队）", ref v);
-            if (v != before) win.DebugMapRelief = v;
+            Widgets.CheckboxLabeled(new Rect(0f, y, w, Row), "体素模型（有 Map 的编队）", ref v);
+            if (v != before) win.DebugMapVoxel = v;
             y += Row;
 
             // 2026-10-19 舰船蒙皮：只加表面层（板缝/倒角/阵营色），不改形体；关 = 旧纯色盒体/三色浮雕。
@@ -159,6 +159,19 @@ namespace PioneerFramework
             Widgets.CheckboxLabeled(new Rect(0f, y, w, Row), "定居点层（含夜灯）", ref v);
             if (v != before) win.DebugSettlements = v;
             y += Row + 6f;
+
+            // 2026-11-25 批 0：据点 Group 的 capture-replay 实验（源图静态 submesh → PFView renderCamera）。
+            v = win.DebugMapCapture;
+            before = v;
+            Widgets.CheckboxLabeled(new Rect(0f, y, w, Row), "据点图捕获（批 0：capture-replay 实验）", ref v);
+            if (v != before) win.DebugMapCapture = v;
+            y += Row + 2f;
+
+            Text.Font = GameFont.Tiny;
+            GUI.color = new Color(0.62f, 0.68f, 0.78f);
+            Widgets.Label(new Rect(4f, y, w - 4f, 18f), "批 0：" + win.MapCaptureStats());
+            GUI.color = Color.white;
+            y += 20f;
 
             if (Widgets.ButtonText(new Rect(0f, y, w, Row), "部署交火测试对（我方 + 敌对）"))
                 win.DebugDeployCombatPair();

@@ -1,3 +1,4 @@
+<!-- [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：8eed918 -->
 # 已弃置（归档区）
 
 > **本目录下的任何文件都不参与编译、不参与测试。** 这是**有意设计**，不是疏忽。
@@ -35,6 +36,7 @@
 
 | 移入日期 | 文件（原路径） | 为什么退役 | 取回代价 |
 |---|---|---|---|
+| 2026-12-22 | 整批见 [RingWorld-20261222/README.md](RingWorld-20261222/README.md)（旧星环 27 个 `.cs` + 5 个运行时测试 + 3 个 Def + 6 个语言 XML） | **W5 切入口 + 旧星环归档**（计划_巨构去层迁移 §七/§十）：旧专属层/旧 backend/旧生成器/旧 AI 桥退出产品；去层星环改由 RMS `rms.tilegen.ring` + W4 实例呈现；通用装配对账引擎迁到 `World/Megastructures/Runtime/TileReconcileManager.cs`，`SurfaceNativeBridge.Install` 入口迁到 `SurfaceNativeBootstrap` | 整体搬回并恢复 `RingTileGenerator` 旧环部分/内建注册/Def/语言/调试入口（仅作对照或整版回退） |
 | 2026-10-15 | `Source/PioneerFramework/GroundAssembly/Patches/BlueprintMakeSolidThingPatch.cs` | **反射清理 A-15**：蓝图→框架的规格传递 ⇒ 改**蓝图子类** `PF_Blueprint_Rocket`（4 个火箭 def 的 `<building><blueprintClass>` 已指过去；判据与旧补丁同） | 搬回 `GroundAssembly/Patches/` 即可；⚠ 搬回 = 与子类**双重传递**（幂等，无功能害处） |
 | 2026-10-15 | `Source/PioneerFramework/GroundAssembly/Patches/FrameCompleteConstructionPatch.cs` | **反射清理 A-15**：框架完工 → 通知发射台 ⇒ 改**火箭自己的 comp** `CompRocketCompletionNotify`（`PostSpawnSetup`；守卫三连与旧补丁同窗口），4 个火箭 def 已挂 | 搬回即可；⚠ 搬回 = 与 comp **双重通知**（`NotifyRocketCompleted` 幂等，但应二选一） |
 | 2026-10-15 | `Source/PioneerFramework/GroundAssembly/Patches/CompLaunchableGizmoPatch.cs` | **反射清理 A-5**：压制我方火箭的原版发射 Gizmo ⇒ 改**自有 comp 子类**（`Launch/CompLaunchable_PF.cs`：`CompProperties_Launchable_PF`/`CompLaunchable_PF`），4 个火箭 def 的 `Class=` 已换；判据 `IsManagedRocket`（= 带 `CompRocketPocketMap`）未变 | 搬回 `GroundAssembly/Patches/` 即可；⚠ 搬回 = 与自有 comp **双重压制**（幂等，无功能害处） |

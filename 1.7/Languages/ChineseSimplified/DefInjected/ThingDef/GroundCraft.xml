@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+
+  <PF_GroundCraft_Foundry.label>地表制造车间</PF_GroundCraft_Foundry.label>
+  <PF_GroundCraft_Foundry.description>按已保存的飞船 / 运载器 / 载荷设计制造 kit；完工后自动生成可见转运物送出。整箭直接设计仍使用火箭组装器。</PF_GroundCraft_Foundry.description>
+  <PF_GroundCraft_FinalAssembly.label>地表总装工位</PF_GroundCraft_FinalAssembly.label>
+  <PF_GroundCraft_FinalAssembly.description>接收分别制造的飞船/载荷 kit 与运载器 kit；双方到齐后总装成整箭，再自动生成可见转运物送往发射台。</PF_GroundCraft_FinalAssembly.description>
+  <PF_GroundCraft_LaunchPad.label>地表发射台</PF_GroundCraft_LaunchPad.label>
+  <PF_GroundCraft_LaunchPad.description>接收总装完成的整箭；由玩家在设施窗口触发发射（沿用既有 LaunchService）。入轨/载荷状态另行验证，不由点火日志推断。</PF_GroundCraft_LaunchPad.description>
+  <PF_GroundCraft_Shipyard.label>地表船坞制造厂</PF_GroundCraft_Shipyard.label>
+  <PF_GroundCraft_Shipyard.description>带船坞能力的地表制造设施：可建造独立 Map 载人飞船与带内部 Map 的船/站；无图核心舱、无图载人艇、载荷也可在此制造。普通制造车间没有船坞能力。</PF_GroundCraft_Shipyard.description>
+  <PF_GroundTransportUnit.label>地表转运单元</PF_GroundTransportUnit.label>
+  <PF_GroundTransportUnit.description>地表装配的可见转运物：承载 kit/整箭在制造车间、总装工位与发射台之间移动；由设施按订单自动执行，无需玩家逐趟搬运。</PF_GroundTransportUnit.description>
+
+</LanguageData>

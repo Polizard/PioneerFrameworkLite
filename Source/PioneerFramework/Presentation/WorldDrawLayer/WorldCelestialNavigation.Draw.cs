@@ -1,3 +1,4 @@
+// [RMS-ADD 2026-12-23] 原因：本文件是 PFL 上游文件，其中含我方改动；文件不能整体取出，按口径打记号；上游基线 bbb8816；提交：6bea6f7
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -138,8 +139,14 @@ internal sealed partial class WorldCelestialNavigation
         bool gas = profile?.Appearance?.Style == CelestialSurfaceStyle.GasBands;
         var shader = gas ? Shader.Find("PF_PlanetBands") : Shader.Find("PFLit");
         var material = new Material(shader ?? ShaderDatabase.WorldOverlayCutout) { color = member.Color };
-        material.mainTexture = (profile?.TexturePath is { } path ? ContentFinder<Texture2D>.Get(path, false) : null)
-            ?? BaseContent.WhiteTex;
+        Texture2D? texture = profile?.TexturePath is { } path ? ContentFinder<Texture2D>.Get(path, false) : null;
+        // 未加载/无数据区的退化填充：只有当没有显式贴图时用 Ocean；有 TexturePath 的保持原配置。
+        if (texture == null && profile?.TexturePath == null)
+        {
+            texture = DefDatabase<BiomeDef>.GetNamedSilentFail("Ocean")?.DrawMaterial?.mainTexture as Texture2D;
+            if (texture != null) material.color = Color.white;
+        }
+        material.mainTexture = texture ?? BaseContent.WhiteTex;
         material.SetVector("_SunColor", Vector4.one);
         if (gas)
         {
@@ -243,23 +250,19 @@ internal sealed partial class WorldCelestialNavigation
 
     internal void DrawGui()
     {
-        if (Widgets.ButtonText(new Rect(12, 112, 126, 28),
-                (system ? "PF_WorldCelestial_Back" : "PF_WorldCelestial_System").Translate()))
-        {
-            if (system) ShowEntryLocal();
-            else ShowSystem();
-        }
-        if (Widgets.ButtonText(new Rect(146, 112, 126, 28), "PF_WorldCelestial_FullSystem".Translate()))
-            ShowSystem();
-        WorldCelestialHost.DrawPlanetViewLock(new Rect(280, 112, 180, 28));
+        WorldCelestialHost.DrawToolbar(this);
         if (!ReferenceEquals(WorldCelestialHost.Navigation, this)) return;
-        Widgets.Label(new Rect(12, 145, 260, 26), "PF_WorldCelestial_Zoom".Translate(Zoom.ToString("0.0000")));
+        Widgets.Label(new Rect(16, 126, 320, 26), "PF_WorldCelestial_Zoom".Translate(Zoom.ToString("0.0000")));
+        HandleCameraKeys(Event.current);
 
         if (Event.current.type == EventType.Repaint)
         {
             var anchor = Text.Anchor;
             Text.Anchor = TextAnchor.MiddleCenter;
             drawnLabels.Clear();
+            drawnLabels.Add(new Rect(0, 0, 536, 157));
+            if (VisibleInfo is { } info) drawnLabels.Add(info);
+            if (ShowsEntrySubsystem && SpaceGroupVisualManager.GetSelectedGroupId() >= 0) drawnLabels.Add(SpaceGroupVisualManager.GroupLayout.Panel);
             foreach (var body in RenderedBodies().OrderByDescending(body => body.Id == selection)
                 .ThenByDescending(DisplayRadius))
             {
@@ -287,14 +290,30 @@ internal sealed partial class WorldCelestialNavigation
             DrawInfo(selected);
     }
 
+    private Vector2 infoScroll;
+    private float infoHeight;
+    private CelestialInstanceId? infoId;
+
+    internal Rect? VisibleInfo => selection.HasValue
+        ? SpaceGroupVisualManager.Layout.FitBody(infoId == selection ? infoHeight : 0) : null;
+
     private void DrawInfo(WorldCelestialBody body)
     {
-        float width = Mathf.Min(310, UI.screenWidth - 36);
-        var rect = new Rect(UI.screenWidth - width - 14, 155, width, Mathf.Min(397, UI.screenHeight - 200));
+        if (infoId != body.Id) { infoId = body.Id; infoScroll = default; infoHeight = 0; }
+        Rect rect = SpaceGroupVisualManager.Layout.FitBody(infoHeight);
         if (Event.current.type == EventType.Repaint) Widgets.DrawWindowBackground(rect);
+        Rect close = new(rect.xMax - 40, rect.y + 7, 30, 26);
+        if (Widgets.ButtonText(close, "×")) { selection = null; ResetRegion(); }
+        TooltipHandler.TipRegion(close, "PFW_Close".Translate());
+        Rect inner = rect.ContractedBy(12);
+        Widgets.Label(new Rect(inner.x, inner.y, inner.width - 38, 26), body.Member.Label.Truncate(inner.width - 38));
+        inner.yMin += 31;
+        var content = new Rect(0, 0, inner.width - 18, Mathf.Max(inner.height, infoHeight));
+        Widgets.BeginScrollView(inner, ref infoScroll, content);
         var list = new Listing_Standard();
-        list.Begin(rect.ContractedBy(12));
-        list.Label(body.Member.Label + " · " + body.Member.Description.Category);
+        list.Begin(content);
+        string kind = body.Member.Description.Category;
+        list.Label(kind is "Star" or "Planet" or "Moon" ? ("PFW_" + kind).Translate().ToString() : kind);
         list.Label("PF_WorldCelestial_Radius".Translate((body.Radius / 1000).ToString("N1")));
         if (body.Member.Description.GravitationalParameter is { } mu)
             list.Label("PF_WorldCelestial_Mass".Translate((mu / 6.67430e-11).ToString("0.###E+0")));
@@ -337,7 +356,10 @@ internal sealed partial class WorldCelestialNavigation
         {
             OpenNativeSurface(body, layer);
         }
+        infoHeight = list.CurHeight + 8;
         list.End();
+        Widgets.EndScrollView();
+        infoScroll.y = Mathf.Clamp(infoScroll.y, 0, Mathf.Max(0, infoHeight - inner.height));
         if (rect.Contains(Event.current.mousePosition) && Event.current.type is
             EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag or EventType.ScrollWheel)
             Event.current.Use();

@@ -1114,8 +1114,33 @@ namespace PioneerFramework
             float newThrust = Mathf.Max(0f, virtualVe * oldFlow - ve * take);
             virtualVe = newFlow > 1e-6f ? newThrust / newFlow : 0f;
             virtualMassFlow = newFlow;
-            UnregisterEngine(def, ve, take, ThrustAxis.Back, isRcs: true);
+            UnregisterEngine(def, ve, take, ThrustAxis.Back, isRcs: false);
             return true;
+        }
+
+        /// <summary>
+        /// P3b-2a：撤掉虚拟推进（验收/回滚用）。只撤 `SetVirtualRocketPropulsion` 注册的那一份，
+        /// 不碰地图原有引擎/储罐；撤不掉就保持原样并让调用方看到读数。
+        /// </summary>
+        public void RemoveVirtualPropulsion()
+        {
+            if (!hasVirtualPropulsion) return;
+            PropellantDef def = DefDatabase<PropellantDef>.GetNamedSilentFail(virtualPropellantDefName);
+            if (def != null)
+            {
+                UnregisterEngine(def, virtualVe, virtualMassFlow, ThrustAxis.Back, isRcs: false);
+                double current = GetPropellantMass(def);
+                AddPropellantMass(def, -System.Math.Min(current, (double)virtualFuelMass));
+                RemoveVirtualTankCapacity(virtualFuelCapacity);
+            }
+            hasVirtualPropulsion = false;
+            virtualPropulsionRegistered = false;
+            virtualPropellantDefName = "";
+            virtualVe = 0f;
+            virtualMassFlow = 0f;
+            virtualFuelMass = 0f;
+            virtualFuelCapacity = 0f;
+            rocketSpec = null!;
         }
 
         /// <summary>把保存的虚拟推进参数重新注册到本 MapComponent（新建/读档共用）。</summary>
@@ -1128,7 +1153,7 @@ namespace PioneerFramework
             if (def == null || virtualMassFlow <= 0f)
                 return;
 
-            RegisterEngine(def, virtualVe, virtualMassFlow);
+            RegisterEngine(def, virtualVe, virtualMassFlow, ThrustAxis.Back, isRcs: false);
             AddPropellantCapacity(virtualFuelCapacity);
             AddPropellantMass(def, virtualFuelMass);
             virtualPropulsionRegistered = true;

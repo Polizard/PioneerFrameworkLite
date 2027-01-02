@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using RimWorld;
 using RimWorld.Planet;   // PlanetTile（降落探针：tile 自带 layer ⇒ 跨层错配从类型上就挡得住）
 using UnityEngine;
@@ -6,6 +7,7 @@ using Verse;
 using PioneerFramework.Combat;
 using PioneerFramework.Components;
 using PioneerFramework.GroundAssembly;   // M1：RocketDesignSpec/DesignPartAssembler（多part 地图站样本）
+using PioneerFramework.Landing;   // G-03 起飞上升段监视/验收
 using PioneerFramework.Launch;   // GetSurfaceState.RotationOmega（自转角速度唯一出处）
 
 namespace PioneerFramework
@@ -224,11 +226,122 @@ namespace PioneerFramework
         }
 
         /// <summary>
+        /// B2b2（2026-12-20）：生成单 part 无 Map 翼面飞机（地球大气 5 km；aeroRef → 自动 T2；手动键飞行控制）。
+        /// 仅调试；离开场（不自动清场）。aeroDef/XML 未加载时明确失败。
+        /// </summary>
+        public static SpaceEntityGroup? SpawnAircraftDebug(bool freeFlight = false,
+            double latRad = 0.0, double lonRad = 0.0)
+        {
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null)
+            {
+                Log.Warning("[B2b2飞机] 不在太空场景（缺 SpaceGameComp）");
+                return null;
+            }
+            var shipDef = DefDatabase<ShipPartDef>.GetNamedSilentFail("PF_ShipPart_Aircraft_Debug");
+            if (shipDef?.aeroRef == null || shipDef.aeroRef.Resolve() == null)
+            {
+                Log.Error("[B2b2飞机] 气动 XML 未加载：PF_ShipPart_Aircraft_Debug / aeroRef / " +
+                    "PF_AeroPart_Aircraft_Debug / PF_Airfoil_Debug 至少一处缺失；不生成飞机。");
+                return null;
+            }
+            var celestialMgr = Current.Game.GetComponent<CelestialBodyManager>();
+            var earth = celestialMgr?.GetBodyById(EARTH_BODY_ID);
+            if (celestialMgr == null || earth == null)
+            {
+                Log.Warning("[B2b2飞机] 缺 CelestialBodyManager/地球，无法取大气高度");
+                return null;
+            }
+            double omega = GetSurfaceState.RotationOmega(celestialMgr, EARTH_BODY_ID);
+            double tick = TimeScaleManager.GetPhysicsTickSafe();
+            var (pos, velSurf) = SurfaceFrame.SurfaceState(earth.radius + 5000.0, latRad, lonRad, omega, tick);
+            DVector3 up = pos.normalized;
+            DVector3 east = SurfaceFrame.SurfaceVelocity(pos, omega).normalized;
+            if (!(east.sqrMagnitude > 0.5) || !(up.sqrMagnitude > 0.5))
+            {
+                Log.Warning("[B2b2飞机] 地表姿态/东向速度退化，取消生成");
+                return null;
+            }
+            DQuaternion rotation = (DQuaternion)Quaternion.LookRotation((Vector3)east, (Vector3)up);
+            DVector3 velocity = velSurf + east * 50.0;
+
+            var group = CreateShipNoMap(spaceGame, Faction.OfPlayer?.loadID ?? 0, pos,
+                new DVector3(2, 2, 6), Quaternion.identity, "调试翼面飞机", velocity, 1200f);
+            if (group == null)
+            {
+                Log.Error("[B2b2飞机] CreateShipNoMap 失败");
+                return null;
+            }
+            group.CurrentOrbit.rotation = rotation;
+            // B6b：默认还是 B3d 测试组（引力掩码 + 保持，供验收）；freeFlight=true 才是完整飞行载具
+            // （真实重力、真实碰撞、无 B3d 保持、手动键/SAS/前向油门）。
+            group.exemptPlanetCollision = !freeFlight;
+            // B3c（2026-12-21）：测试机固定在 5 km 做气动/操纵面验证；不让它掉进地球
+            // （日志已证：掉到地心后 rho 被钳到海平面、|vAir|≈12.8 km/s、Mach 37.7，T2 必红）。
+            // B6b：完整飞行模式不设这个掩码。
+            if (!freeFlight && !group.SetGravityMask(new List<int> { EARTH_BODY_ID }))
+                Log.Warning("[B2b2飞机] 引力掩码设置失败（组已闩锁？）——测试机可能继续坠落");
+            SpaceEntity? entity = null;
+            foreach (int eid in group.GetEntityIds())
+            {
+                entity = spaceGame.GetEntityById(eid);
+                if (entity != null) break;
+            }
+            if (entity == null || entity.Parts.Count == 0)
+            {
+                Log.Error($"[B2b2飞机] G{group.GroupId} 无实体/part；跳过");
+                return null;
+            }
+            var part = entity.Parts[0];
+            part.defName = "PF_ShipPart_Aircraft_Debug";
+            part.boundsSizeShip = new DVector3(2, 2, 6);
+            part.NotifyGeometryChanged();
+            // B3a：调试机推进/燃料（数据在 ShipPartDef；这里挂组件并由既有聚合器合成网络）。
+            if (shipDef.exhaustVelocity > 0f && shipDef.massFlowRate > 0f)
+                part.AddComponent(new EngineComponentData
+                {
+                    exhaustVelocity = shipDef.exhaustVelocity,
+                    massFlowRate = shipDef.massFlowRate,
+                    // 引擎约定：thrustAxis 是喷口/排气方向，推力相反 ⇒ Back（-Z 排气）才是前向推力。
+                    thrustAxis = ThrustAxis.Back,
+                    propellantDefName = shipDef.propellantDefName,
+                });
+            if (shipDef.tankCapacityKg > 0f)
+            {
+                double initial = shipDef.tankInitialKg > 0f ? shipDef.tankInitialKg : shipDef.tankCapacityKg;
+                part.AddComponent(new PropellantTankComponentData
+                {
+                    propellantDefName = shipDef.propellantDefName,
+                    capacityKg = shipDef.tankCapacityKg,
+                    massKg = initial,
+                });
+            }
+            PartPropulsionBuilder.BuildForMapless(entity);
+            entity.InvalidateStats();
+            // B6g：HUD 首帧就读 useFlightControl；表仍由下一物理步 PrepareGroupAeroTables 正常建。
+            group.useFlightControl = true;
+            Log.Message($"[B2b2飞机] 已生成 G{group.GroupId} E{entity.EntityId}：地球 5 km、东向 50 m/s；" +
+                $"aeroRef={shipDef.aeroRef.defName}；hasPropulsion={entity.HasPropulsionData}；" +
+                (freeFlight
+                    ? "真实飞行模式（重力开、无保持、手动键/SAS/前向油门）。"
+                    : "下一物理步建 T2/操纵面表；手动键进入飞行控制。"));
+            Messages.Message(freeFlight
+                ? "单part小飞机已生成（真实飞行模式，重力开启）。在 PFView 选中它：手动键 = 飞行控制；按住前进 = 引擎；SAS 可切换。"
+                : "调试翼面飞机已生成（地球 5 km）。手动键 = 飞行控制通道；看日志 [B2b2飞机]。",
+                MessageTypeDefOf.TaskCompletion, false);
+            return group;
+        }
+
+        /// <summary>B6b：完整飞行模式的单 part 小飞机（真实重力、真实碰撞、无 B3d 保持）。</summary>
+        public static SpaceEntityGroup? SpawnAircraftFlightDemo() => SpawnAircraftDebug(freeFlight: true);
+
+        /// <summary>
         /// 创建无 Map 的纯物理航天器（linkedMapId=-1，单 part），用于船-船碰撞测试。
         /// 支持指定尺寸 / 姿态（验证旋转感知碰撞盒 GetAabbSystem）/ 初始速度。
         /// </summary>
         internal static SpaceEntityGroup CreateShipNoMap(SpaceGameComp spaceGame, int factionId, DVector3 pos,
-            DVector3 size, Quaternion rotation, string name, DVector3? velocity = null, float dryMass = 0f)
+            DVector3 size, Quaternion rotation, string name, DVector3? velocity = null, float dryMass = 0f,
+            bool quiet = false)
         {
             int groupId = spaceGame.AllocGroupId();
             int entityId = spaceGame.AllocEntityId();
@@ -278,7 +391,8 @@ namespace PioneerFramework
             spaceGame.RegisterEntity(entity);
             group.AddEntity(entityId);
 
-            Log.Message($"[碰撞测试] 创建无Map航天器 \"{name}\" Entity {entityId} Group {groupId} size=({size.x:F0}x{size.y:F0}x{size.z:F0}) 旋转=({rotation.eulerAngles.x:F0},{rotation.eulerAngles.y:F0},{rotation.eulerAngles.z:F0}) pos=({pos.x / 1000.0:F0},{pos.y / 1000.0:F0},{pos.z / 1000.0:F0})km vel=({group.CurrentOrbit.velocitySystem.x:F0},{group.CurrentOrbit.velocitySystem.y:F0},{group.CurrentOrbit.velocitySystem.z:F0})m/s");
+            if (!quiet)
+                Log.Message($"[碰撞测试] 创建无Map航天器 \"{name}\" Entity {entityId} Group {groupId} size=({size.x:F0}x{size.y:F0}x{size.z:F0}) 旋转=({rotation.eulerAngles.x:F0},{rotation.eulerAngles.y:F0},{rotation.eulerAngles.z:F0}) pos=({pos.x / 1000.0:F0},{pos.y / 1000.0:F0},{pos.z / 1000.0:F0})km vel=({group.CurrentOrbit.velocitySystem.x:F0},{group.CurrentOrbit.velocitySystem.y:F0},{group.CurrentOrbit.velocitySystem.z:F0})m/s");
             return group;
         }
 
@@ -288,6 +402,10 @@ namespace PioneerFramework
 
         /// <summary>低速对撞（10 m/s）：看最小穿透轴 / 质量反比 / e=0.2 / 角冲量。</summary>
         public static void SpawnLowSpeedCollisionDemo() => SpawnCollisionDemo(4f);
+
+        /// <summary>低速对撞并返回两船组 id（场景验收用；-1 = 没铺成）。</summary>
+        public static void SpawnLowSpeedCollisionDemo(out int aGroupId, out int bGroupId)
+            => SpawnCollisionDemo(4f, out aGroupId, out bGroupId);
 
         /// <summary>高速对撞（80 m/s）：仍走爆炸分支。</summary>
         public static void SpawnHighSpeedCollisionDemo() => SpawnCollisionDemo(80f);
@@ -325,8 +443,11 @@ namespace PioneerFramework
                 MessageTypeDefOf.TaskCompletion, false);
         }
 
-        private static void SpawnCollisionDemo(float relSpeed)
+        private static void SpawnCollisionDemo(float relSpeed) => SpawnCollisionDemo(relSpeed, out _, out _);
+
+        private static void SpawnCollisionDemo(float relSpeed, out int aGroupId, out int bGroupId)
         {
+            aGroupId = bGroupId = -1;
             var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
             if (spaceGame == null) return;
             ForceNormalTime();
@@ -348,6 +469,9 @@ namespace PioneerFramework
             var b = CreateShipNoMap(spaceGame, (Faction.OfPlayer?.loadID ?? 0) + 1,
                 basePos + new DVector3(separation, 0, 0), new DVector3(6, 6, 6), Quaternion.identity,
                 "对撞B", new DVector3(-relSpeed, 0, 0), dryMass: massB);
+
+            aGroupId = a.GroupId;
+            bGroupId = b.GroupId;
 
             CombatManager.DebugDetailedCollision = true;
             collisionDemoLogOffTick = Find.TickManager.TicksGame + 1800; // 30s（1×）后自动关，防永久刷屏
@@ -843,7 +967,15 @@ namespace PioneerFramework
             // 纬度改用 **RimWorld 自己的 `LongLatOf`**（`Asin(c.y / layer.Radius)`）挑赤道附近的 tile ——
             // 那是游戏自己的纬度定义，与"网格是否以原点为心"无关（后者是另一条判据在查的事）。
             double rE = earth.radius + 500_000.0;
-            int eTile = PickEquatorialTile(GetSurfaceState.GetLayerForBody(mgr, EARTH_BODY_ID));
+            var eLayer = GetSurfaceState.GetLayerForBody(mgr, EARTH_BODY_ID);
+            int eTile = PickEquatorialTile(eLayer);
+            if (eTile < 0)
+            {
+                Log.Error("[降落探针] 地球没有可落的赤道格（无地表层 / 无 landable tile）");
+                return false;
+            }
+            // 地球探针要放在**当前 tick 自转后**的 tile 正上方：TryQuoteLanding 采样的是当前地表，
+            // 用固连方向会差出 705 km（2026-12-09 实测）。
             DVector3 eUp = GetSurfaceState.TileToEci(eTile, mgr, EARTH_BODY_ID, physicsTick).normalized;
             DVector3 eEast = SurfaceFrame.SurfaceVelocity(eUp * earth.radius,
                 GetSurfaceState.RotationOmega(mgr, EARTH_BODY_ID)).normalized;
@@ -853,17 +985,37 @@ namespace PioneerFramework
             if (eShip != null) eShip.CelestialBodyId = EARTH_BODY_ID;
 
             // ── 绕月圆轨：月球某赤道 tile 正上方 1800 km，速度 = 月球绕地平动 + 月球相对圆轨速度（东向）──
-            double omegaM = GetSurfaceState.RotationOmega(mgr, MOON_BODY_ID);
-            DVector3 moonPos = mgr.GetBodyPositionParent(MOON_BODY_ID, physicsTick);   // 月球的父系（= 系统系）偏移
-            DVector3 moonVel = mgr.GetBodyVelocityParent(MOON_BODY_ID, physicsTick);
+            // ⚠ 参考系必须同系：TryQuoteLanding 用 BodyFrameOffset/GetBodyOffsetSystem（系统系）；
+            //   原来这里拿 GetBodyPositionParent（月球相对地球）当系统系，星下点会差整个地月距离 ⇒ 报价 4606 km。
+            bool runtimeFrame = mgr.TryGetCelestialRuntime(out _);
+            var moonOffset = runtimeFrame ? mgr.BodyFrameOffset(MOON_BODY_ID, physicsTick) : default;
+            DVector3 moonPos = runtimeFrame ? moonOffset.Position : mgr.GetBodyPositionParent(MOON_BODY_ID, physicsTick);
+            DVector3 moonVel = runtimeFrame ? moonOffset.Velocity : mgr.GetBodyVelocityParent(MOON_BODY_ID, physicsTick);
             double rM = moon.radius + 1_800_000.0;
-            int mTile = PickEquatorialTile(GetSurfaceState.GetLayerForBody(mgr, MOON_BODY_ID));
-            DVector3 mUp = GetSurfaceState.TileToEci(mTile, mgr, MOON_BODY_ID, physicsTick).normalized;
-            DVector3 mEast = SurfaceFrame.SurfaceVelocity(mUp * moon.radius, omegaM).normalized;
-            mShip = CreateShipNoMap(sg, Faction.OfPlayer.loadID, moonPos + mUp * rM,
+            var mLayer = GetSurfaceState.GetLayerForBody(mgr, MOON_BODY_ID);
+            int mTile = PickEquatorialTile(mLayer);
+            if (mTile < 0)
+            {
+                Log.Error("[降落探针] 月球没有可落的赤道格（无地表层 / 无 landable tile）");
+                return false;
+            }
+            // 用报价同一个 `FixedSurfaceState`（当前 tick 的地表状态）摆船；手工方向会差 40 km/半圈。
+            DVector3 mTileFixed = GetSurfaceState.TileToFixedPosition(mLayer, mTile, moon.radius);
+            var mSurface = GetSurfaceState.FixedSurfaceState(mgr, MOON_BODY_ID, mTileFixed, physicsTick);
+            DVector3 mEast = mSurface.vel.normalized;
+            mShip = CreateShipNoMap(sg, Faction.OfPlayer.loadID, moonPos + mSurface.pos,
                 new DVector3(6f, 6f, 12f), Quaternion.identity, "降落探针·绕月",
                 moonVel + mEast * System.Math.Sqrt(moon.gravitationalParameter / rM));
-            if (mShip != null) mShip.CelestialBodyId = MOON_BODY_ID;
+            if (mShip != null)
+            {
+                mShip.CelestialBodyId = MOON_BODY_ID;
+                var sgOff = sg.GetBodyOffsetSystem(MOON_BODY_ID, physicsTick).v;
+                var shipPos = mShip.CurrentOrbit.positionSystem.v;
+                Log.Message($"[降落探针] moonPos=({moonPos.x:F0},{moonPos.y:F0},{moonPos.z:F0}) " +
+                    $"surface=({mSurface.pos.x:F0},{mSurface.pos.y:F0},{mSurface.pos.z:F0}) " +
+                    $"sgOff=({sgOff.x:F0},{sgOff.y:F0},{sgOff.z:F0}) " +
+                    $"ship=({shipPos.x:F0},{shipPos.y:F0},{shipPos.z:F0}) tile={mTile}");
+            }
 
             LastEarthProbeTile = eTile;
             LastMoonProbeTile = mTile;
@@ -877,20 +1029,30 @@ namespace PioneerFramework
         }
 
         /// <summary>
-        /// 挑一个**赤道附近**的 tile（判据要"船正对哪个 tile"这个事实由构造给出）。纬度用 RimWorld 自己的
-        /// `LongLatOf`（`Asin(c.y / layer.Radius)`）×57.3 转度 ⇒ 与"网格以原点为心"那个假设无关。
-        /// 无 layer 或挑不出来 ⇒ 返回 0（调用方按 tile 0 处理；赤道性只是为了让 Δv 落在登记区间，不是正确性前提）。
+        /// 挑一个**赤道附近、且能落**的 tile（判据要"船正对哪个 tile"这个事实由构造给出）。
+        /// 2026-12-09：执行探针原来只按纬度挑，tile 3 正好是海/被占格 ⇒
+        /// `LandingDestinationService.Check` 以"此地块…不支持和平降落"拒绝，执行三件事假红。
+        /// 现在优先挑 `PrimaryBiome` 非 Impassable、`hilliness` 非 Impassable、且无 WorldObject 的赤道格；
+        /// **挑不到返回 -1**，调用方必须失败/UNCHECKED，不许退回 tile 0 或坏格（2026-12-09 禁止兜底）。
         /// </summary>
         internal static int PickEquatorialTile(PlanetLayer? layer)
         {
-            if (layer == null || layer.TilesCount <= 0) return 0;
+            if (layer == null || layer.TilesCount <= 0) return -1;
             int n = layer.TilesCount;
             for (int i = 0; i < n; i++)
             {
                 float lat = layer.LongLatOf(i).y;   // 度
-                if (lat > -5f && lat < 5f) return i;
+                if (lat <= -5f || lat >= 5f) continue;
+                var pt = new PlanetTile(i, layer);
+                Tile tile = pt.Tile;
+                if (tile == null) continue;
+                if (tile.PrimaryBiome == null || tile.PrimaryBiome.impassable ||
+                    tile.hilliness == Hilliness.Impassable) continue;
+                if (Find.World != null && Find.WorldObjects != null &&
+                    Find.WorldObjects.ObjectsAt(pt).Any()) continue;
+                return i;
             }
-            return 0;
+            return -1;
         }
 
         /// <summary>最近一次 <see cref="TrySpawnLandingProbeShips"/> 两颗探针**正对着的 tile**（判据/探针共用）。</summary>
@@ -1643,7 +1805,8 @@ namespace PioneerFramework
                 partId = 2,
                 defName = "PF_ShipPart_Cube",
                 positionShip = new DVector3(60, 0, 0),
-                boundsSizeShip = new DVector3(40, 50, 40),
+                boundsSizeShip = MapPartEnvelope.Size(40, 40),
+                boundsCenterShip = MapPartEnvelope.CenterOffset,
                 hp = 100f,
                 isIndestructible = true,
             };
@@ -1780,7 +1943,7 @@ namespace PioneerFramework
         /// <summary>
         /// 紧凑 256 件（8×8×4，2m 立方件，间距 2.2m）——专门触发 256×256 part 级 CCD。
         /// `oy/oz` 给第二艘一个 phase，使两船的 part 网格在 Y/Z 各错开 2.2m（互不重叠），
-        /// 从而在组级扫掠相交时走满采样循环，而不是在组停点就 `PartsOverlap=true`。
+        /// 从而在组级扫掠相交时走满采样循环，而不是在组停点就体素接触。
         /// </summary>
         private static void ReplaceWithCompact256(SpaceEntity entity, double oy = 0.0, double oz = 0.0)
         {
@@ -1849,6 +2012,489 @@ namespace PioneerFramework
                 MessageTypeDefOf.TaskCompletion, false);
         }
 
+        private static int ccdDemoA = -1, ccdDemoB = -1;
+
+        // 一键 CCD（2026-11-28 用户令：只要一键式测试）：两发连测——第1发功能、第2发稳态。
+        private static int ccdOneClickStage;          // 0=空闲 1=等两拍 2=等细化
+        private static int ccdOneClickShot;           // 1=功能 2=稳态
+        private static int ccdOneClickWaitedSteps;
+        private static int ccdOneClickStepsAfterIgnite;
+        private static int ccdOneClickBaseline;
+        private static double ccdOneClickFirstMicros;
+        private static double ccdOneClickSecondMicros;
+        /// <summary>2026-11-29：功能验收开详细日志；性能验收关详细日志（组级 CCD 计时不被堆栈日志污染）。</summary>
+        private static bool ccdOneClickDetailedLogs = true;
+
+        // 原地旋转跨 20km 格：A 初始长轴 Y（x 只占 40），转 90° 后长轴 X（x 占 560），位置不变。
+        private static int rotCellStage;
+        private static int rotCellA = -1, rotCellB = -1;
+        private static int rotCellWait;
+
+        // 贴靠静置抖动（2026-11-29，交接件 §4）：两艘 40×560×40 单件船贴靠/轻挤压，静止跑 20 步，
+        // 量 max|Δpos|、最大穿透、法线/间距是否翻转。判据：max|Δpos|<0.05m 且穿透不增长 = PASS；
+        // 间距正负交替或单步 >0.1m = FAIL（抖动实锤）。
+        private const int RestContactSteps = 20;
+        private const int RestContactWarmupSteps = 2;
+        private static int restStage;
+        private static int restA = -1, restB = -1, restWait, restStep;
+        private static double restOverlap, restPrevA, restPrevB, restPrevRel;
+        private static double restMaxDA, restMaxDB, restMaxPenIn, restMaxPenOut, restMaxRel;
+        private static double restMinGap = double.MaxValue, restMaxGap = double.MinValue;
+        private static int restNormalFlips, restLastNormal, restGapFlips, restLastGapSign;
+
+        /// <summary>
+        /// **CCD 体素细化·布置（静止）**（2026-11-28 P3 验证）：
+        /// 两艘 40×10×10 单件船、间距 55 m、**先静止**；一键模式下一物理步自动点火，手动模式点「点火」。
+        /// 为什么等一拍：出生后的第一个物理步是半步（实测 ~0.97 s，约 48 m），一步到位会在 50 m 间距时
+        /// 先走窄相碰撞、根本进不了 CCD。静止等一拍后再给速度，下一整步 99 m 才是纯隧穿：
+        /// 起点 55 &gt; 膨胀盒 40、步末 −44 &lt; −40 ⇒ 当前盒不重叠、扫掠盒相交。
+        /// </summary>
+        public static void SpawnSimpleCcdDemoRest()
+        {
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null) return;
+            ForceNormalTime();
+            CleanupStressDemos();
+            ccdDemoA = ccdDemoB = -1;
+
+            DVector3 basePos = new(1.0e9, -2.0e8, 0);
+            var a = CreateShipNoMap(spaceGame, Faction.OfPlayer?.loadID ?? 0,
+                basePos + new DVector3(-27.5, 0, 0), new DVector3(40, 10, 10),
+                Quaternion.identity, "CCD单件A", null, dryMass: 1000f);
+            var b = CreateShipNoMap(spaceGame, (Faction.OfPlayer?.loadID ?? 0) + 1,
+                basePos + new DVector3(27.5, 0, 0), new DVector3(40, 10, 10),
+                Quaternion.identity, "CCD单件B", null, dryMass: 1000f);
+            if (a == null || b == null) return;
+            ccdDemoA = a.GroupId;
+            ccdDemoB = b.GroupId;
+            TrackStressDemo(a.GroupId);
+            TrackStressDemo(b.GroupId);
+            CombatManager.DebugDetailedCollision = false;
+            Log.Message($"[CCD单件·布置] A=G{a.GroupId} B=G{b.GroupId}｜40×10×10 单件/艘｜静止、间距 55m｜" +
+                $"一键模式约 2 个物理步后自动点火；手动模式点「CCD 体素细化·点火」。");
+            Messages.Message("CCD 单件已静止布置（间距 55m）：一键模式会自动点火。",
+                MessageTypeDefOf.TaskCompletion, false);
+        }
+
+        /// <summary>给上一对静止 CCD 单件船手动点火：下一整步 99 m 纯隧穿（起点 55、步末 -44）。</summary>
+        public static void IgniteSimpleCcdDemo()
+        {
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null) return;
+            if (ccdDemoA < 0 || ccdDemoB < 0)
+            {
+                Messages.Message("先点「CCD 体素细化·布置」。", MessageTypeDefOf.RejectInput, false);
+                return;
+            }
+            var a = spaceGame.GetGroupById(ccdDemoA);
+            var b = spaceGame.GetGroupById(ccdDemoB);
+            if (a == null || b == null)
+            {
+                Messages.Message("CCD 单件船已不在（被清场/销毁），重新布置。", MessageTypeDefOf.RejectInput, false);
+                return;
+            }
+            IgniteCcdPair(a, b, "手动", true);
+        }
+
+        /// <summary>
+        /// **CCD 一键两发**：第1发功能（是否进细化），第2发稳态（同会话第二次细化的耗时）。
+        /// 每发都自动等 2 个物理步再点火；用户只点一次。
+        /// </summary>
+        public static void RunSimpleCcdDemoOneClick()
+        {
+            if (ccdOneClickStage != 0)
+            {
+                Messages.Message("CCD 一键已在跑（等 PASS/FAIL）。", MessageTypeDefOf.RejectInput, false);
+                return;
+            }
+            ccdOneClickDetailedLogs = true;
+            ccdOneClickShot = 1;
+            StartCcdOneClickShot();
+            Messages.Message("CCD 一键两发已启动：第1发功能、第2发稳态；自动连跑，约 1 s 内出结论。",
+                MessageTypeDefOf.TaskCompletion, false);
+        }
+
+        /// <summary>CCD 性能一键：同两发、同 49.5m/s，但点火时**不开** DebugDetailedCollision；
+        /// 读 [碰撞链成本] 的 CCD= 才是组级 CCD 的干净口径。</summary>
+        public static void RunSimpleCcdPerfOneClick()
+        {
+            if (ccdOneClickStage != 0)
+            {
+                Messages.Message("CCD 一键已在跑（等结论）。", MessageTypeDefOf.RejectInput, false);
+                return;
+            }
+            ccdOneClickDetailedLogs = false;
+            ccdOneClickShot = 1;
+            StartCcdOneClickShot();
+            Messages.Message("CCD 性能一键已启动：详细日志关闭，两发跑完后看 [碰撞链成本] 的 CCD=。",
+                MessageTypeDefOf.TaskCompletion, false);
+        }
+
+        private static void StartCcdOneClickShot()
+        {
+            SpawnSimpleCcdDemoRest();
+            if (ccdDemoA < 0 || ccdDemoB < 0)
+            {
+                ccdOneClickStage = 0;
+                return;
+            }
+            ccdOneClickStage = 1;
+            ccdOneClickWaitedSteps = 0;
+            ccdOneClickStepsAfterIgnite = 0;
+            ccdOneClickBaseline = CombatManager.CcdRefineEvents;
+            Log.Message($"[CCD单件·一键] 第{ccdOneClickShot}发已布置 G{ccdDemoA}/G{ccdDemoB}：等 2 个物理步后自动点火。");
+        }
+
+        /// <summary>物理步钩子（`SpaceGameComp.Time` 调用；空闲时第一行返回）。</summary>
+        public static void TickSimpleCcdDemoOneClick()
+        {
+            // 2026-12-11：物理动刀一键验收挂在这条既有每步钩子上（不新增后端调用点；空闲第一行返回）。
+            PhysicsChangeAcceptanceRunner.Tick();
+            // P0-1 力矩闭环一键验收（2026-12-20）：同一每步钩子；空闲第一行返回。
+            AttitudeTorqueAcceptanceRunner.Tick();
+            AircraftAcceptanceRunner.Tick();
+            // 气动总验收（2026-12-27）：Debug-only；空闲第一行返回。
+            AeroFinalAcceptanceRunner.Tick();
+            // G4 配置矩阵探针（2026-12-23）：Debug-only 遥测，空闲第一行返回。
+            AircraftFreeFlightProbeRunner.Tick();
+            // G-03：起飞上升段监视与一键验收（空闲第一行返回；不新增后端调用点）。
+            TakeoffAscentMonitor.Tick();
+            TakeoffAscentAcceptanceRunner.Tick();
+            if (ccdOneClickStage == 0) return;
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (ccdOneClickStage == 1)
+            {
+                // 用 Tick 次数=物理步数，不用时间单位；等满 2 步避免出生半步。
+                ccdOneClickWaitedSteps++;
+                if (ccdOneClickWaitedSteps < 2) return;
+                var a = spaceGame?.GetGroupById(ccdDemoA);
+                var b = spaceGame?.GetGroupById(ccdDemoB);
+                if (a == null || b == null)
+                {
+                    Log.Warning($"[CCD单件·一键] 第{ccdOneClickShot}发船已不在（G{ccdDemoA}/G{ccdDemoB}），中止。");
+                    ccdOneClickStage = 0;
+                    return;
+                }
+                IgniteCcdPair(a, b, "一键", ccdOneClickDetailedLogs);
+                ccdOneClickBaseline = CombatManager.CcdRefineEvents;
+                ccdOneClickStepsAfterIgnite = 0;
+                ccdOneClickStage = 2;
+                return;
+            }
+            if (ccdOneClickStage == 2)
+            {
+                ccdOneClickStepsAfterIgnite++;
+                if (CombatManager.CcdRefineEvents > ccdOneClickBaseline)
+                {
+                    double us = CombatManager.CcdRefineLastMicros;
+                    if (ccdOneClickShot == 1)
+                    {
+                        ccdOneClickFirstMicros = us;
+                        Log.Message($"[CCD单件·一键] 第1发 PASS：细化 {us:F1}µs（含 JIT）；自动发第2发（稳态）。");
+                        ccdOneClickShot = 2;
+                        StartCcdOneClickShot();
+                    }
+                    else
+                    {
+                        ccdOneClickSecondMicros = us;
+                        Log.Message($"[CCD单件·一键结论] PASS：两发都进细化｜第1发 {ccdOneClickFirstMicros:F1}µs（含 JIT）｜" +
+                            $"第2发 {ccdOneClickSecondMicros:F1}µs（稳态）｜事件 {ccdOneClickBaseline}→{CombatManager.CcdRefineEvents}。");
+                        Messages.Message($"CCD 一键：两发 PASS（第2发稳态 {ccdOneClickSecondMicros:F1}µs）",
+                            MessageTypeDefOf.TaskCompletion, false);
+                        ccdOneClickStage = 0;
+                    }
+                }
+                else if (ccdOneClickStepsAfterIgnite >= 4)
+                {
+                    Log.Warning($"[CCD单件·一键结论] FAIL：第{ccdOneClickShot}发点火后 4 个物理步无细化事件；看 [CCD探针]/[碰撞链成本]。");
+                    Messages.Message($"CCD 一键：第{ccdOneClickShot}发 FAIL（看日志）", MessageTypeDefOf.NegativeEvent, false);
+                    ccdOneClickStage = 0;
+                }
+            }
+        }
+
+        // ── 原地旋转跨 20km 格：一键检查 CombatGrid 是否在位置不变时更新格登记 ──
+        public static void RunRotationCellPairingOneClick()
+        {
+            if (rotCellStage != 0)
+            {
+                Messages.Message("旋转格更新一键已在跑。", MessageTypeDefOf.RejectInput, false);
+                return;
+            }
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null) return;
+            ForceNormalTime();
+            CleanupStressDemos();
+            rotCellA = rotCellB = -1;
+            rotCellWait = 0;
+
+            // 远离地球：x=1e9 本身是 20km 整数倍，A/B 落在相邻格两侧；不要放在地表附近被环保/坠毁清掉。
+            DVector3 basePos = new(1.0e9 + 19900, -2.0e8, 0);
+            var a = CreateShipNoMap(spaceGame, Faction.OfPlayer?.loadID ?? 0, basePos,
+                new DVector3(40, 560, 40), Quaternion.identity, "旋转格A", DVector3.zero, dryMass: 1000f);
+            var b = CreateShipNoMap(spaceGame, (Faction.OfPlayer?.loadID ?? 0) + 1,
+                basePos + new DVector3(150, 0, 0), new DVector3(40, 560, 40), Quaternion.identity,
+                "旋转格B", DVector3.zero, dryMass: 1000f);
+            if (a == null || b == null) return;
+
+            rotCellA = a.GroupId;
+            rotCellB = b.GroupId;
+            rotCellStage = 1;
+            TrackStressDemo(a.GroupId);
+            TrackStressDemo(b.GroupId);
+            CombatManager.DebugDetailedCollision = false;
+            Log.Message($"[旋转格更新·一键] A=G{a.GroupId}@x=1e9+19900 初始长轴Y（x 占 40）；B=G{b.GroupId}@x=1e9+20050（x 占 40）；20km 格边界=1e9+20000。等 2 步把 A 原地转 90°（x 占 560），再等 3 步检查 A/B 配对枚举。");
+            Messages.Message("旋转格更新一键：A 原地转 90° 跨 20km 格，检查配对枚举。",
+                MessageTypeDefOf.TaskCompletion, false);
+        }
+
+        public static void TickRotationCellDemo()
+        {
+            if (rotCellStage == 0) return;
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null) { rotCellStage = 0; return; }
+
+            if (rotCellStage == 1)
+            {
+                rotCellWait++;
+                if (rotCellWait < 2) return;
+                var a = spaceGame.GetGroupById(rotCellA);
+                if (a == null)
+                {
+                    Log.Warning($"[旋转格更新·一键] A=G{rotCellA} 已不在，中止。");
+                    rotCellStage = 0;
+                    return;
+                }
+                a.CurrentOrbit.rotation = DQuaternion.AngleAxis(System.Math.PI * 0.5, new DVector3(0, 0, 1));
+                a.OrbitDirty = true;
+                rotCellStage = 2;
+                rotCellWait = 0;
+                Log.Message($"[旋转格更新·一键] A=G{rotCellA} 已原地转 90°（位置不变）；等 3 步看配对。");
+                return;
+            }
+
+            if (rotCellStage == 2)
+            {
+                rotCellWait++;
+                if (rotCellWait < 3) return;
+                var combatGrid = Current.Game?.GetComponent<CombatGrid>();
+                bool found = false;
+                if (combatGrid != null)
+                {
+                    foreach (var (x, y) in combatGrid.EnumerateShipPairs())
+                    {
+                        if ((x.GroupId == rotCellA && y.GroupId == rotCellB)
+                            || (x.GroupId == rotCellB && y.GroupId == rotCellA))
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                Log.Message($"[旋转格更新·一键] {(found ? "PASS" : "FAIL")}：A/B 配对枚举{(found ? "已出现" : "未出现")}（A=G{rotCellA} B=G{rotCellB}）。");
+                Messages.Message($"旋转格更新一键：{(found ? "PASS" : "FAIL")}",
+                    found ? MessageTypeDefOf.TaskCompletion : MessageTypeDefOf.NegativeEvent, false);
+                rotCellStage = 0;
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════════════════════
+        //  贴靠静置抖动·一键（2026-11-29，交接件《碰撞与持久接触》§4）
+        //  两艘 40×560×40 单件船（长轴 Y），零相对速度、关引力，A 静止、B 贴上去并轻微挤压；
+        //  等 2 步出生相位，静止跑 20 步，逐步量 A/B 位移、穿透、法线符号。
+        //  判据：max|Δpos| < 0.05 m 且穿透不增长 ⇒ PASS；
+        //        间距正负交替 / 单步 > 0.1 m / 法线翻转 ⇒ FAIL（抖动实锤）。
+        // ═══════════════════════════════════════════════════════════════════════════
+        /// <summary>按钮入口：轻挤压 2 m（交接件 §4 的"接触/轻微挤压"）。</summary>
+        public static void RunRestingContactOneClick() => RunRestingContactOneClick(2.0);
+
+        /// <summary>布置「贴靠静置」场景并启动一键采样。<paramref name="overlapMeters"/> = 0 贴面、&gt;0 挤压深度。</summary>
+        public static void RunRestingContactOneClick(double overlapMeters)
+        {
+            if (restStage != 0)
+            {
+                Messages.Message("贴靠静置一键已在跑（等结论）。", MessageTypeDefOf.RejectInput, false);
+                return;
+            }
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null) return;
+            ForceNormalTime();
+            CleanupStressDemos();
+            restA = restB = -1;
+            restWait = restStep = 0;
+            restOverlap = overlapMeters;
+
+            // 交接件 §4 的基准坐标（20km 格边界 = 1e9+20000；远离地球内部，避免被"贴地清除"）。
+            // ⚠ §4 原值 x=1e9+19900 / 1e9+20050 两船相距 150m、而船宽只有 40m ⇒ 其实不接触；
+            //   这里按"贴靠 + 挤压 overlap"重摆 B，保证确实有接触流形。
+            DVector3 basePos = new(1.0e9 + 19900, -2.0e8, 0);
+            var size = new DVector3(40, 560, 40);
+            var a = CreateShipNoMap(spaceGame, Faction.OfPlayer?.loadID ?? 0, basePos, size,
+                Quaternion.identity, "贴靠静置A", DVector3.zero, dryMass: 1000f);
+            var b = CreateShipNoMap(spaceGame, (Faction.OfPlayer?.loadID ?? 0) + 1,
+                basePos + new DVector3(40.0 - overlapMeters, 0, 0), size,
+                Quaternion.identity, "贴靠静置B", DVector3.zero, dryMass: 1000f);
+            if (a == null || b == null) { restStage = 0; return; }
+
+            // §4：零相对速度 + 关引力（隔离求解器本身；引力/轨道给的每步相对速度是对照项）。
+            foreach (int eid in a.GetEntityIds())
+            {
+                var e = spaceGame.GetEntityById(eid);
+                if (e != null) e.IsAffectedByGravity = false;
+            }
+            foreach (int eid in b.GetEntityIds())
+            {
+                var e = spaceGame.GetEntityById(eid);
+                if (e != null) e.IsAffectedByGravity = false;
+            }
+
+            restA = a.GroupId;
+            restB = b.GroupId;
+            restStage = 1;
+            TrackStressDemo(a.GroupId);
+            TrackStressDemo(b.GroupId);
+            CombatManager.DebugDetailedCollision = false;
+            Log.Message($"[贴靠静置·一键] 已布置 A=G{a.GroupId} B=G{b.GroupId}：40×560×40 单件、零相对速度、关引力、" +
+                        $"挤压 {overlapMeters:F1}m；等 {RestContactWarmupSteps} 步后静止采样 {RestContactSteps} 步。");
+            Messages.Message($"贴靠静置一键：挤压 {overlapMeters:F1}m，采样 {RestContactSteps} 步。",
+                MessageTypeDefOf.TaskCompletion, false);
+        }
+
+        /// <summary>物理步钩子（`SpaceGameComp.Time` 调用；空闲时第一行返回）。</summary>
+        public static void TickRestingContactDemo()
+        {
+            if (restStage == 0) return;
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null) { restStage = 0; return; }
+            var a = spaceGame.GetGroupById(restA);
+            var b = spaceGame.GetGroupById(restB);
+            if (a == null || b == null)
+            {
+                Log.Warning($"[贴靠静置·一键] 船已不在（G{restA}/G{restB}），中止。");
+                restStage = 0;
+                return;
+            }
+
+            // 本钩子在 `CombatManager.OnPhysicsStepCompleted` 之后 ⇒ 此刻读到的是本步响应后的位置。
+            double pa = GroupX(a), pb = GroupX(b);
+
+            if (restStage == 1)
+            {
+                restWait++;
+                if (restWait < RestContactWarmupSteps) return;
+                // 2026-11-29 修（日志实证）：船出生后被 `CheckGroupSoi` 换系到太阳帧并带上 34.9km/s，
+                // 20 步要飞 ~1.4e6 m（跨 70 格）——那测的是格刷新，不是接触。
+                // 采样起点把两船速度清零，让这一窗口真正"静置"（相对速度本来就 0，清零不改接触条件）。
+                a.CurrentOrbit.velocitySystem = (SystemVec3)DVector3.zero;
+                b.CurrentOrbit.velocitySystem = (SystemVec3)DVector3.zero;
+                a.OrbitDirty = true;
+                b.OrbitDirty = true;
+                restStep = 0;
+                restMaxDA = restMaxDB = restMaxPenIn = restMaxPenOut = 0.0;
+                restMaxRel = 0.0;
+                restMinGap = double.MaxValue;
+                restMaxGap = double.MinValue;
+                restNormalFlips = restGapFlips = restLastNormal = restLastGapSign = 0;
+                restPrevA = pa;
+                restPrevB = pb;
+                restPrevRel = pb - pa;
+                restStage = 2;
+                Log.Message($"[贴靠静置·一键] 出生相位已过，开始采样（两船速度已清零，排除换系带走）：" +
+                            $"A.x={pa:F6} B.x={pb:F6} 间距={pb - pa - 40.0:F3}m。");
+                return;
+            }
+
+            restStep++;
+            double rel = pb - pa;
+            double dRel = rel - restPrevRel;
+            // 判据用**相对位移**：绝对位移含"整对船被帧带走"的共同项，那不是抖动
+            // （2026-11-29 日志实证：两船各 −185.1057 m 完全同幅，间距恒 40.000000 m，却被判 FAIL）。
+            double da = pa - restPrevA, db = pb - restPrevB;
+            double gap = pb - pa - 40.0;
+            CollectRestContactManifold(pa, pb, out int contactCount, out double penOut, out int normalSign);
+            if (System.Math.Abs(dRel) > restMaxRel) restMaxRel = System.Math.Abs(dRel);
+            if (System.Math.Abs(da) > restMaxDA) restMaxDA = System.Math.Abs(da);
+            if (System.Math.Abs(db) > restMaxDB) restMaxDB = System.Math.Abs(db);
+            if (penOut > restMaxPenOut) restMaxPenOut = penOut;
+            if (restStep == 1) restMaxPenIn = penOut;
+            if (gap < restMinGap) restMinGap = gap;
+            if (gap > restMaxGap) restMaxGap = gap;
+            int gs = System.Math.Sign(System.Math.Round(gap, 6));
+            if (gs != 0)
+            {
+                if (restLastGapSign != 0 && gs != restLastGapSign) restGapFlips++;
+                restLastGapSign = gs;
+            }
+            if (normalSign != 0)
+            {
+                if (restLastNormal != 0 && normalSign != restLastNormal) restNormalFlips++;
+                restLastNormal = normalSign;
+            }
+            restPrevA = pa;
+            restPrevB = pb;
+            restPrevRel = rel;
+
+            if (restStep < RestContactSteps) return;
+
+            double maxRel = restMaxRel;
+            double maxAbs = System.Math.Max(restMaxDA, restMaxDB);
+            bool penetrationGrew = restMaxPenOut > restMaxPenIn + 1e-3;
+            bool jitter = maxRel > 0.1 || restGapFlips > 0 || restNormalFlips > 0 || penetrationGrew;
+            bool pass = maxRel < 0.05 && !penetrationGrew && restGapFlips == 0 && restNormalFlips == 0;
+            string verdict = jitter ? "FAIL" : pass ? "PASS" : "WARN";
+            Log.Message($"[贴靠静置·一键结论] {verdict}：挤压={restOverlap:F1}m 步数={restStep}｜" +
+                        $"max|Δ相对|={maxRel:F4}m（判据：<0.05 PASS / >0.1 FAIL）｜" +
+                        $"max|Δ绝对| A={restMaxDA:F4}m B={restMaxDB:F4}m（含整对船被帧带走的共同项，不作判据）｜" +
+                        $"首步残余穿透={restMaxPenIn:F4}m 全程最大残余={restMaxPenOut:F4}m" + (penetrationGrew ? "（在增长）" : "") + "｜" +
+                        $"间距区间=[{restMinGap:F4},{restMaxGap:F4}]m 间距翻向={restGapFlips} 法线翻向={restNormalFlips}｜" +
+                        $"末态 A.x={restPrevA:F4} B.x={restPrevB:F4} 接触数={contactCount}");
+            Messages.Message($"贴靠静置一键：{verdict}（max|Δ相对|={maxRel:F4}m 残余穿透={restMaxPenOut:F4}m 翻向={restGapFlips}/{restNormalFlips}）",
+                pass ? MessageTypeDefOf.TaskCompletion : MessageTypeDefOf.NegativeEvent, false);
+            restStage = 0;
+        }
+
+        private static double GroupX(SpaceEntityGroup group) => group.CurrentOrbit.positionSystem.v.x;
+
+        /// <summary>
+        /// 演示用只读流形探针：两艘**单件、零旋转**船（本场景固定 40×560×40），
+        /// 直接调生产窄相 `CollectLocalExactForTest` 取最深穿透与法线符号（A→B）。不改引擎状态。
+        /// </summary>
+        private static void CollectRestContactManifold(double ax, double bx, out int count, out double deepest, out int normalSign)
+        {
+            count = 0;
+            deepest = 0.0;
+            normalSign = 0;
+            var half = new DVector3(20, 280, 20);
+            var projected = new DVector3(20, 280, 20);
+            var parts = new List<CombatManager.PartLocal>
+            {
+                new(DVector3.zero, half, projected, DQuaternion.identity, false, InertiaTensor.Shape.Box, 0),
+            };
+            var other = new List<CombatManager.PartLocal> { parts[0] };
+            var contacts = new List<CollisionContactPoint>();
+            CombatManager.CollectLocalExactForTest(parts, other, DQuaternion.identity,
+                new DVector3(bx - ax, 0, 0), DVector3.zero, DQuaternion.identity, contacts);
+            count = contacts.Count;
+            if (count == 0) return;
+            int best = 0;
+            for (int i = 1; i < count; i++)
+                if (contacts[i].Penetration > contacts[best].Penetration) best = i;
+            deepest = contacts[best].Penetration;
+            normalSign = System.Math.Sign(System.Math.Round(contacts[best].Normal.x, 3));
+        }
+
+                private static void IgniteCcdPair(SpaceEntityGroup a, SpaceEntityGroup b, string tag, bool detailedLogs)
+        {
+            const double speed = 24.75;   // 相对 49.5 m/s，低于 50 m/s 爆炸阈值
+            a.CurrentOrbit.velocitySystem = (SystemVec3)new DVector3(speed, 0, 0);
+            b.CurrentOrbit.velocitySystem = (SystemVec3)new DVector3(-speed, 0, 0);
+            a.OrbitDirty = true;
+            b.OrbitDirty = true;
+            CombatManager.DebugDetailedCollision = detailedLogs;
+            if (detailedLogs) collisionDemoLogOffTick = Find.TickManager.TicksGame + 1800;
+            Log.Message($"[CCD单件·{tag}点火] G{a.GroupId}/G{b.GroupId} 相对 49.5m/s｜下一整步 99m：起点 55>膨胀盒 40、步末 -44<-40 ⇒ 纯隧穿；" +
+                $"看 [CCD part]/[TOI诊断]/[碰撞子段·首次] CCD细化（vRel<50 ⇒ 撞击不炸）。");
+        }
         /// <summary>256 件船飞行：无 Map、圆轨、自动顺行点火 15 m/s（看物理/渲染/推进全链）。</summary>
         public static void Spawn256PartFlightDemo()
         {
@@ -1929,8 +2575,12 @@ namespace PioneerFramework
         }
 
         /// <summary>256 件对撞：两艘 256 件船、间距 60m、相对 6 m/s（约 3s；低速近距避免 tunneling 捕获）。</summary>
-        public static void Spawn256PartCollisionDemo()
-        {
+        public static void Spawn256PartCollisionDemo() => Spawn256PartCollisionDemo(out _, out _);
+
+        /// <summary>同上并返回两船组 id（-1 = 没铺成）；一键 A/B 要用 id 做趟间复位。</summary>
+        public static void Spawn256PartCollisionDemo(out int aGroupId, out int bGroupId)
+        {            aGroupId = -1;
+            bGroupId = -1;
             var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
             if (spaceGame == null) return;
             ForceNormalTime();
@@ -1950,6 +2600,8 @@ namespace PioneerFramework
             eb.SetParts(Build256Parts());
             TrackStressDemo(a.GroupId);
             TrackStressDemo(b.GroupId);
+            aGroupId = a.GroupId;
+            bGroupId = b.GroupId;
 
             CombatManager.DebugDetailedCollision = true;
             collisionDemoLogOffTick = Find.TickManager.TicksGame + 1800;
@@ -1958,6 +2610,65 @@ namespace PioneerFramework
                 $"看 part 窄相/冲量/一次撞击，不再用紧凑件回避几何。");
             Messages.Message("256 件对撞已布置（1×，约 3 秒；6 m/s 低速撞击）；看日志 [ShipCollision]。",
                 MessageTypeDefOf.TaskCompletion, false);
+        }
+
+        /// <summary>
+        /// 性能台架专用：在**指定位置**铺一对 256 件对撞船（B 在 +X 60 m、-6 m/s），返回组 id。        /// 与交互版的两点区别：**不开** `DebugDetailedCollision`（逐对日志会污染计时）、可多对共存
+        /// （调用方用 z 偏移分开）。铺完登记进压力演示表，可用「256/多part 演示·清场」删。
+        /// </summary>
+        public static void Spawn256PartCollisionDemoAt(DVector3 basePos, string suffix,
+            out int aGroupId, out int bGroupId)
+        {
+            aGroupId = -1;
+            bGroupId = -1;
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null) return;
+            ForceNormalTime();
+
+            var a = CreateShipNoMap(spaceGame, Faction.OfPlayer?.loadID ?? 0, basePos,
+                new DVector3(40, 560, 40), Quaternion.identity, "256对撞A" + suffix, DVector3.zero, dryMass: 0f);
+            var b = CreateShipNoMap(spaceGame, (Faction.OfPlayer?.loadID ?? 0) + 1,
+                basePos + new DVector3(60, 0, 0), new DVector3(40, 560, 40), Quaternion.identity,
+                "256对撞B" + suffix, new DVector3(-6, 0, 0), dryMass: 0f);
+            if (a == null || b == null) return;
+
+            var ea = spaceGame.GetEntityById(FirstEntityId(a));
+            var eb = spaceGame.GetEntityById(FirstEntityId(b));
+            if (ea == null || eb == null) return;
+            ea.SetParts(Build256Parts());
+            eb.SetParts(Build256Parts());
+            TrackStressDemo(a.GroupId);
+            TrackStressDemo(b.GroupId);
+            aGroupId = a.GroupId;
+            bGroupId = b.GroupId;
+        }
+
+        /// <summary>
+        /// 高速翻转台架用：在指定位置铺一对**大字**对开船（默认 120×20×20），各 `closingSpeed/2` 沿 ±x 对开。
+        /// 为什么要大字：物理步 dt=2 s，50 m/s 相对一步走 100 m；船太小会直接进 CCD 分支（不是爆炸分支）。
+        /// 初始净空 20 m ⇒ 第一步就深重叠，走的就是 `vRel ≥ CollisionExplosionSpeedThreshold` 那条。
+        /// </summary>
+        public static void SpawnHeadOnPairAt(DVector3 basePos, double closingSpeed, DVector3 size,
+            out int aGroupId, out int bGroupId)
+        {
+            aGroupId = -1;
+            bGroupId = -1;
+            var spaceGame = Current.Game?.GetComponent<SpaceGameComp>();
+            if (spaceGame == null) return;
+            ForceNormalTime();
+
+            double gap = size.x + 20.0;
+            double half = closingSpeed * 0.5;
+            var a = CreateShipNoMap(spaceGame, Faction.OfPlayer?.loadID ?? 0, basePos,
+                size, Quaternion.identity, "高速翻转A", new DVector3(half, 0, 0), dryMass: 0f);
+            var b = CreateShipNoMap(spaceGame, (Faction.OfPlayer?.loadID ?? 0) + 1,
+                basePos + new DVector3(gap, 0, 0), size, Quaternion.identity, "高速翻转B",
+                new DVector3(-half, 0, 0), dryMass: 0f);
+            if (a == null || b == null) return;
+            TrackStressDemo(a.GroupId);
+            TrackStressDemo(b.GroupId);
+            aGroupId = a.GroupId;
+            bGroupId = b.GroupId;
         }
 
         /// <summary>

@@ -40,6 +40,16 @@ namespace PioneerFramework
         }
     }
 
+    /// <summary>2026-12-24 Phase2.5：T2 气动表几何来源种类（统一维护键的一部分）。
+    /// 单 part 无 Map 旋转盒 / 多 part 或多 part Map 包络盒 / 单独 Mappart 体素暴露面。</summary>
+    internal enum AeroTableSourceKind : byte
+    {
+        None = 0,
+        SinglePartBox = 1,
+        EnvelopeBox = 2,
+        VoxelFaces = 3,
+    }
+
     public partial class SpaceEntityGroup : ISpatialEntity, IExposable
     {
         public string LandingTaskId = string.Empty;
@@ -593,6 +603,149 @@ namespace PioneerFramework
         /// 供群级推进源缓存判陈旧（见 SpaceGameComp.GetGroupPropulsionSource）。</summary>
         internal int entitySetVersion;
 
+        /// <summary>
+        /// P0-4 **群级几何版本**（2026-12-20）：气动缓存（批 B）每群每步只比这个 int（O(1)）。
+        /// 由几何事件递增：件集/件位置/bounds/旋转/摧毁、实体相对位姿、实体集增删；
+        /// HP/condition/燃料/质心/控制偏转、组自身位置/速度/姿态**不**递增。不写存档、读档后缓存为空。
+        /// </summary>
+        public int GeometryVersion { get; private set; }
+
+        /// <summary>几何事件（来自实体/件/实体集变化）；只做 ++，不扫描、不分配。</summary>
+        internal void NotifyGeometryChanged() => GeometryVersion++;
+
+        /// <summary>P0-3：大气采样缓存（瞬态、不序列化）。键 = (seconds, 天体, 位置, 速度)；
+        /// 同键的所有消费者共享一份 ρ/p/T/a/vAir；子步时刻/位置变化会重采；无介质/出顶也缓存缺席。</summary>
+        [Unsaved] internal double aeroSampleSeconds;
+        [Unsaved] internal int aeroSampleBodyId = -1;
+        [Unsaved] internal DVector3 aeroSamplePosition;
+        [Unsaved] internal DVector3 aeroSampleVelocity;
+        [Unsaved] internal bool aeroSampleKeyValid;
+        [Unsaved] internal AtmosphereSample aeroSample;
+        [Unsaved] internal DVector3 aeroSampleAirVelocity;
+
+        /// <summary>P0-1：本步控制目标（世界系 ω，rad/s）+ 是否有效。由手动/SAS/对准写，并行物理末尾
+        /// 的 `AttitudeTorqueClosure` 闸门用后清零（一步一请求）。不序列化。</summary>
+        [Unsaved] internal DVector3 controlTargetOmega;
+        [Unsaved] internal bool controlTargetValid;
+        /// <summary>B7a：本步实际执行器可用控制角冲量（本体系；轮容量 + RCS 力矩×dt + 操纵面力矩×dt）。</summary>
+        [Unsaved] internal DVector3 actualActuatorImpulseCapacityBody;
+        /// <summary>B7b：本步操纵面三通道控制效能列（Nm / 归一化偏转，本体系）；仅目标+操纵面时有效。</summary>
+        [Unsaved] internal DVector3 controlTorqueColumnPitch;
+        [Unsaved] internal DVector3 controlTorqueColumnRoll;
+        [Unsaved] internal DVector3 controlTorqueColumnYaw;
+        [Unsaved] internal bool controlTorqueColumnsValid;
+        /// <summary>B7c：本步轮/RCS 实际控制角冲量容量与待主线程落账（本体系）。</summary>
+        [Unsaved] internal DVector3 wheelImpulseCapacityBody;
+        /// <summary>合成容量/旧注入路径（无真实 RCS 单元时）；真实 RCS 用标量球容量，见 rcsIsotropicImpulseCapacity。</summary>
+        [Unsaved] internal DVector3 rcsImpulseCapacityBody;
+        [Unsaved] internal DVector3 pendingWheelImpulseBody;
+        [Unsaved] internal DVector3 pendingRcsImpulseBody;
+        [Unsaved] internal double rcsArmMeters;
+        /// <summary>B8（2026-12-21）：逐轮快照（主线程 Prepare 写，并行饱和分配读；组独占）。</summary>
+        [Unsaved] internal int wheelUnitCount;
+        [Unsaved] internal int[]? wheelUnitEntityIds;
+        [Unsaved] internal double[]? wheelUnitCapacities;
+        [Unsaved] internal DVector3[]? wheelUnitMoments;
+        [Unsaved] internal DVector3[]? wheelUnitAllocated;
+        /// <summary>2026-12-24 用户裁定：RCS 为各向同性角动量部件（忽略喷口方向）：发动机快照
+        /// （力臂大小 / 单步最大力冲量 / 排气速度 / 工质组）+ 每工质组（实体）可用/已耗工质。</summary>
+        [Unsaved] internal int rcsUnitCount;
+        [Unsaved] internal int[]? rcsUnitFuelGroup;
+        [Unsaved] internal double[]? rcsUnitArmMeters;
+        [Unsaved] internal double[]? rcsUnitMaxForceImpulse;
+        [Unsaved] internal double[]? rcsUnitExhaustVelocity;
+        [Unsaved] internal double[]? rcsUnitUsedForceImpulse;
+        /// <summary>本步 RCS 标量角冲量容量（N·m·s，各向同性球半径；工质/引擎上限取小）。</summary>
+        [Unsaved] internal double rcsIsotropicImpulseCapacity;
+        [Unsaved] internal int rcsFuelGroupCount;
+        [Unsaved] internal int[]? rcsFuelEntityIds;
+        [Unsaved] internal double[]? rcsFuelAvailableKg;
+        [Unsaved] internal double[]? rcsFuelUsedKg;
+        /// <summary>B6e：无 Map 飞行配平（归一化 pitch/roll/yaw 控制偏移）；SAS 关闭时与手动输入叠加。</summary>
+        [Unsaved] internal DVector3 flightTrimCommand;
+
+        /// <summary>P0-1：本步外部力矩（船体系，N·m；当前=轮吸收后的引擎偏心残余）。主线程轮步写，
+        /// 并行物理只读。不序列化。</summary>
+        [Unsaved] internal DVector3 externalTorqueBody;
+
+        /// <summary>B1：T2 表闭包选择（瞬态）。B1 由测试/调试置位；B2 按 aeroDef 置位。
+        /// 置位 ⇒ 单 part 无 Map 的 GroupAeroTable；表失效/几何不合法 ⇒ 失败，不退回 T1。</summary>
+        [Unsaved] internal bool useAeroTable;
+        [Unsaved] internal GroupAeroTable? aeroTable;
+        [Unsaved] internal int aeroTableGeometryVersion = -1;
+        /// <summary>B2a：aeroDef 自动选择最近检查的 GeometryVersion（每群每步 O(1) 比较；不逐 part 扫描）。</summary>
+        [Unsaved] internal int aeroDefCheckVersion = -1;
+        /// <summary>2026-12-24 Phase2.5：统一气动表维护键（来源种类 + 来源 Id/版本）。
+        /// 体素来源：Id = linkedMapId、Version = MappartVoxel.Version；其余来源 Id/Version = -1。
+        /// 与 `aeroTableGeometryVersion` 一起由 `IsAeroTableCurrent` 统一判断（O(1) 失效）。</summary>
+        [Unsaved] internal AeroTableSourceKind aeroTableSourceKind = AeroTableSourceKind.None;
+        [Unsaved] internal int aeroTableSourceId = -1;
+        [Unsaved] internal int aeroTableSourceVersion = -1;
+        /// <summary>2026-12-24 Phase2：Map 组走显式包络盒（无体素块/旋转件/多 part）已记录一次日志。</summary>
+        [Unsaved] internal bool aeroMapEnvelopeLogged;
+
+        /// <summary>B2b1：飞行控制通道（瞬态）。命令/实际偏转按 (pitch, roll, yaw) 归一化 [-1,1]；
+        /// 仅含操纵面的 T2 组使用。手动飞行分支写命令并清 P0-1 目标；SAS/自动/燃烧写目标时清命令。</summary>
+        [Unsaved] internal bool useFlightControl;
+        [Unsaved] internal DVector3 flightControlCommand;
+        [Unsaved] internal DVector3 flightControlActual;
+        /// <summary>B6b-2：flightControlCommand 是否来自 P0-1 饱和分配的自动写入（false=飞行员/配平命令）。
+        /// 无 Map 姿态保持分支据此保留分配命令、只清陈旧手动命令。</summary>
+        [Unsaved] internal bool flightControlCommandFromAllocation;
+        /// <summary>2026-12-25（惰性气动）：本步主线程采样结果——
+        /// `aeroInMediumThisStep` = 处于大气介质内（含缺热力学；T1/T2 共用并行门 + T2 表按需建/维护）；
+        /// `aeroContextValidThisStep` = 有介质且热力学有效（T2 精度限制/时间尺度用）。</summary>
+        [Unsaved] internal bool aeroInMediumThisStep;
+        [Unsaved] internal bool aeroContextValidThisStep;
+        /// <summary>2026-12-24（子步移除）：本步该组是否是 T2 大气气动组（主线程 Prepare 写）。</summary>
+        [Unsaved] internal bool aeroPrecisionContextThisStep;
+        /// <summary>该气动组需要 1/60× 时间尺度精度（非 P0-1 真实能力内 fast-path / 手动 / 首步未评估）。</summary>
+        [Unsaved] internal bool aeroPrecisionNeeded;
+        /// <summary>该组至少完成过一次气动精度判定（新组默认 false ⇒ 首步先降档保护）。</summary>
+        [Unsaved] internal bool aeroPrecisionEvaluated;
+
+        /// <summary>2026-12-24 ECC E_model：本步 T2 气动模型失败类别（主线程 Prepare 复位；并行物理写本组）。</summary>
+        [Unsaved] internal AeroModelFailure aeroModelFailure;
+        [Unsaved] internal double aeroModelFailMassKg;
+        [Unsaved] internal double aeroModelFailSoundSpeed;
+        [Unsaved] internal double aeroModelFailAirSpeed;
+        [Unsaved] internal double aeroModelFailRho;
+        /// <summary>主线程：该组是否已处于"模型无效已报告"状态（进入转换日志；恢复正常时由并行成功路径清）。</summary>
+        [Unsaved] internal bool aeroModelInvalidReported;
+        /// <summary>本步物理姿态闭环开始前是否有 P0-1/SAS 目标（主线程 Prepare 复位；并行姿态闭环写本组）。</summary>
+        [Unsaved] internal bool aeroGoalHeldThisStep;
+        /// <summary>本步 P0-1 姿态闭环 ECC 样本（并行写本组；主线程按 PerfProbe.Enabled 入账）。</summary>
+        [Unsaved] internal bool attitudeEccEvaluated;
+        [Unsaved] internal EccOutcome attitudeEccOutcome;
+        [Unsaved] internal EccReason attitudeEccReason;
+        [Unsaved] internal double attitudeEccDemand;
+        [Unsaved] internal double attitudeEccDelivered;
+        [Unsaved] internal double attitudeEccResidual;
+
+        /// <summary>P0-1：设置本步控制目标（世界系）；由 `AlignShipAxis`/`SteeringStepMath` 调用。
+        /// B2b1：设置精确姿态目标时清除飞行控制命令（SAS/自动/燃烧优先）。</summary>
+        internal void SetControlTargetOmega(DVector3 omega)
+        {
+            controlTargetOmega = omega;
+            controlTargetValid = true;
+            flightControlCommand = DVector3.zero;
+            flightControlCommandFromAllocation = false;
+        }
+
+        /// <summary>B2b1：手动飞行控制命令（Pitch/Roll/Yaw 归一化）；清 P0-1 目标，由气动操纵面产生力矩。</summary>
+        internal void SetFlightControlCommand(DVector3 command)
+        {
+            controlTargetValid = false;
+            flightControlCommand = new DVector3(
+                System.Math.Clamp(command.x, -1.0, 1.0),
+                System.Math.Clamp(command.y, -1.0, 1.0),
+                System.Math.Clamp(command.z, -1.0, 1.0));
+            flightControlCommandFromAllocation = false;
+            // 手动直接控面 ⇒ 无 P0-1 目标，必须由时间尺度精度限制保证细步长。
+            aeroPrecisionNeeded = true;
+            aeroPrecisionEvaluated = true;
+        }
+
         // ── 群级推进源聚合器缓存（无 Map 多推进实体组，不序列化）──
         // 指纹 = entitySetVersion ⊕ 各推进实体 PropulsionVersion，两者之外无输入，
         // 故指纹匹配即可复用实例（聚合器 Networks 懒构建一次，此后只读）。
@@ -665,6 +818,11 @@ namespace PioneerFramework
         public double torchStartTick;
         /// <summary>捕获燃烧失败后是否已补烧过一次（最多一次，防自激）。</summary>
         public bool interplanetaryCaptureRetried;
+
+        /// <summary>行星际导航结束结果（2026-11-20）：0=进行中/未结束，1=完成，2=完成但有警告，3=被取消。</summary>
+        public int interplanetaryEndOutcome;
+        /// <summary>行星际导航结束理由（一行，给 UI 显示"上一次导航为什么停了"）。</summary>
+        public string interplanetaryEndReason = string.Empty;
         /// <summary>
         /// 豁免行星碰撞检查（火箭爬升段出生在大气层内 R+10km &lt; 安全半径 R+100km、
         /// 初速 ~524 m/s &gt; 安全着陆阈值 10 m/s，会被 CheckPlanetCollision 首步误毁）。
@@ -679,6 +837,21 @@ namespace PioneerFramework
         public bool landed;
         /// <summary>落点的**固连坐标**（自转系，米）；解析档每步用它算出 ECI 位置。</summary>
         public double landedFixedX, landedFixedY, landedFixedZ;
+
+        // ── 通用飞行历史与接地结果（2026-12-28；供 A2 探空 / A5 再入 / 子模组结果判据消费）────────
+        // 由 SpaceGameComp 每物理步在 `UpdateFlightHistory` 更新；随存档持久化。
+        /// <summary>本编队自创建以来达到的最高高度（m，相对当前中心天体表面；负值按 0 处理）。</summary>
+        public double flightMaxAltitudeMeters;
+        /// <summary>是否曾达到当前中心天体物理大气顶（atmosphereThickness &gt; 0 且高度 ≥ 它）。</summary>
+        public bool flightHasExitedAtmosphere;
+        /// <summary>最近一次接地结果（None = 尚无/未接地；SafelyLanded/Crashed 见 GroupLanding.cs）。</summary>
+        public GroupLandingOutcome lastLandingOutcome = GroupLandingOutcome.None;
+        /// <summary>最近一次接地的地表相对速度（m/s）；未接地 = -1。</summary>
+        public double lastLandingGroundSpeedMps = -1.0;
+        /// <summary>最近一次接地的物理 tick；未接地 = -1。</summary>
+        public double lastLandingPhysicsTick = -1.0;
+        /// <summary>最近一次接地的天体 ID；未接地 = -1。</summary>
+        public int lastLandingBodyId = -1;
 
         // ── 地表锚点（星座组网：为地表据点合成的不动 group，见《星座组网系统设计-20260828.md》§5 D11）──
         /// <summary>
@@ -1234,12 +1407,12 @@ namespace PioneerFramework
 
         public void AddEntity(int entityId)
         {
-            if (entityIds.Add(entityId)) entitySetVersion++;
+            if (entityIds.Add(entityId)) { entitySetVersion++; NotifyGeometryChanged(); }
         }
 
         public void RemoveEntity(int entityId)
         {
-            if (entityIds.Remove(entityId)) entitySetVersion++;
+            if (entityIds.Remove(entityId)) { entitySetVersion++; NotifyGeometryChanged(); }
         }
         public bool ContainsEntity(int entityId) => entityIds.Contains(entityId);
         /// <summary>
@@ -1415,6 +1588,22 @@ namespace PioneerFramework
         }
 
         /// <summary>
+        /// 删除**导航状态机自己排的**队列节点（`PlanOwner.Navigation`），玩家手动节点不动。
+        /// 返回删除条数。2026-11-20：供行星际导航取消使用（"只删自己那条"）。
+        /// </summary>
+        public int RemoveNavigationManeuvers()
+        {
+            int removed = 0;
+            for (int i = plannedManeuvers.Count - 1; i >= 0; i--)
+            {
+                if (plannedManeuvers[i].owner != PlanOwner.Navigation) continue;
+                plannedManeuvers.RemoveAt(i);
+                removed++;
+            }
+            return removed;
+        }
+
+        /// <summary>
         /// 获取队列中第一个启用的机动（不判断是否到期；点火时机由执行循环按"燃烧居中"计算）。
         /// </summary>
         public PlannedManeuver? PeekNextManeuver()
@@ -1461,6 +1650,7 @@ namespace PioneerFramework
             {
                 var m = plannedManeuvers[i];
                 if (m.owner == PlanOwner.Manual) continue;      // 玩家的，不动
+                if (m.owner == PlanOwner.Navigation) continue;  // 导航状态机的，不动（2026-11-20：它不归阶梯管）
                 if (m.ladderEpoch >= ladderPlanEpoch) continue; // 本代或更新 ⇒ 保留
                 plannedManeuvers.RemoveAt(i);
                 removed++;
@@ -1787,9 +1977,7 @@ namespace PioneerFramework
                     break;
             }
 
-            if (plan.clearCircularOrbit && IsCircularOrbit)
-                ExitCircularOrbit();
-
+            // ECC-3：clearCircularOrbit 旧标志保留为存档/API 投影；真正退出由 StartBurn 的 RequirePhysics 统一完成。
             StartBurn(plan.dv);
             if (!HasActiveBurn) return false;
 
@@ -1825,6 +2013,8 @@ namespace PioneerFramework
             }
             powerThermal.BurnIgnitionBlockedByPower = false;
             powerThermal.BurnEndedByPower = false;
+            // ECC-3：点火是物理权威写入 ⇒ 先把当前解析档同刻物化，禁止旧圆轨/搬运/解析悬浮投影复活。
+            RequirePhysics("start burn");
             BurnCommandVersion++;
             HasActiveBurn = true;
             burnTargetReached = false;
@@ -2044,9 +2234,10 @@ namespace PioneerFramework
                         return false;   // 缺量 ⇒ 保守不判达成（不冒充）
                     double aSelf = OrbitMath.SemiMajorAxis(rSelf, vSelf, gm);
                     double aTgt = OrbitMath.SemiMajorAxis(target.positionBody, target.velocityBody, gm);
-                    return goal.IsMet(System.Math.Abs(aSelf - aTgt), relVel, phaseErrDeg);
+                    return goal.ResolveCoverage(System.Math.Abs(aSelf - aTgt), relVel, phaseErrDeg).Outcome
+                        == EccOutcome.Full;
                 default:
-                    return goal.IsMet(dist, relVel);
+                    return goal.ResolveCoverage(dist, relVel).Outcome == EccOutcome.Full;
             }
         }
         /// <summary>**终端 CW 的交班窗口**（占轨道半径的比例）。**默认保持原值 0.05** —— 它是**收敛性**参数
@@ -2269,6 +2460,14 @@ namespace PioneerFramework
         /// <param name="centralBodyId">环绕的中心天体 ID</param>
         public void EnterCircularOrbit(int realTick, double physicsTick, int centralBodyId)
         {
+            // ECC-3：解析圆轨与其他解析/工作模式必须有唯一权威。搬运/悬浮未退出时拒绝入轨，
+            // 否则 ComputeGroupPhysics 的分支会静默吞掉其中一个模式。
+            if (transferActive || hoverActive)
+            {
+                GroupPhysicsWarning($"SpaceEntityGroup {GroupId}: Cannot enter circular orbit while {(transferActive ? "analytic transfer" : "hover")} is active.");
+                return;
+            }
+
             DVector3 pos = CurrentOrbit.positionSystem.v;
             DVector3 vel = CurrentOrbit.velocitySystem.v;
 
@@ -2385,11 +2584,16 @@ namespace PioneerFramework
         /// 使用记录的轨道平面法线和径向参考方向，支持倾斜轨道。
         /// </summary>
         public void ExitCircularOrbit()
+            => ExitCircularOrbit(TimeScaleManager.GetPhysicsTickSafe(), preserveOrbitKeeping: false);
+
+        /// <summary>
+        /// **ECC-3 统一圆轨退出**：在调用方给的 `physicsTick` 上物化位置/速度并清投影字段。
+        /// `preserveOrbitKeeping=true` 供“离开圆轨去点火/引导/规划”调用（原来它们手工保存再恢复
+        /// whitelist，那是两份权威）；默认 false 保持原行为（退出圆轨同时退出轨道保持）。
+        /// </summary>
+        public void ExitCircularOrbit(double physicsTick, bool preserveOrbitKeeping = false)
         {
             if (!IsCircularOrbit) return;
-
-            var timeScaleManager = Current.Game?.GetComponent<TimeScaleManager>();
-            double physicsTick = timeScaleManager != null ? timeScaleManager.GetPhysicsTick() : (double)Find.TickManager.TicksGame;
 
             DVector3 pos = GetCircularPositionAtTick(physicsTick);
             // 系统系 → 天体局部系：**唯一换算** `FrameConvert`（只要方向 ⇒ 取 `.v` 再归一化）
@@ -2431,7 +2635,12 @@ namespace PioneerFramework
             }
 
             CurrentOrbit.positionSystem = (SystemVec3)pos;
+            ClearCircularOrbitProjection(preserveOrbitKeeping);
+        }
 
+        /// <summary>只清圆轨投影字段（不物化）：供 RequirePhysics 清除低优先级幽灵标志。</summary>
+        private void ClearCircularOrbitProjection(bool preserveOrbitKeeping)
+        {
             IsCircularOrbit = false;
             circularCentralBodyId = -1;
             circularRadius = 0.0;
@@ -2441,9 +2650,139 @@ namespace PioneerFramework
             circularOrbitNormal = DVector3.up;
             circularRadialRef = DVector3.right;
             InvalidateOrbitCache();
+            if (!preserveOrbitKeeping) ExitOrbitKeeping();
+        }
 
-            // 退出轨道保持
-            ExitOrbitKeeping();
+        /// <summary>
+        /// **ECC-3 解析搬运退出**：在 `physicsTick` 上按大圆路径物化位置/速度，再清投影标志。
+        /// 不再把“停在中途”留成上一刻的状态。
+        /// </summary>
+        public bool ExitAnalyticTransfer(double physicsTick)
+        {
+            if (!transferActive) return false;
+            double u = AnalyticTransferCore.Progress(physicsTick - transferStartTick, transferDuration);
+            CurrentOrbit.positionSystem = (SystemVec3)AnalyticTransferCore.PositionAt(transferFromPos, transferToPos, u);
+            CurrentOrbit.velocitySystem = (SystemVec3)AnalyticTransferCore.VelocityAt(
+                transferFromPos, transferToPos, u, transferDuration);
+            transferActive = false;
+            OrbitDirty = true;
+            InvalidateOrbitCache();
+            return true;
+        }
+
+        /// <summary>
+        /// **ECC-3 落地解析退出**：同刻按固连坐标物化位置/速度，清 landed 投影与落地碰撞豁免。
+        /// 真实起飞若需要爬升豁免，应由起飞/发射控制器显式重新设置，而不是继承 landed 的旧豁免。
+        /// </summary>
+        public bool ExitLanded(double physicsTick)
+        {
+            if (!landed) return false;
+            var mgr = Current.Game?.GetComponent<CelestialBodyManager>();
+            if (mgr == null)
+                throw new InvalidOperationException("ExitLanded requires CelestialBodyManager");
+            double omega = Launch.GetSurfaceState.RotationOmega(mgr, CelestialBodyId);
+            var fixedPos = new DVector3(landedFixedX, landedFixedY, landedFixedZ);
+            DVector3 pos = SurfaceFrame.FixedToEci(fixedPos, omega, physicsTick);
+            DVector3 vel = SurfaceFrame.SurfaceVelocity(pos, omega);
+            CurrentOrbit.positionSystem = (SystemVec3)pos;
+            CurrentOrbit.velocitySystem = (SystemVec3)vel;
+            landed = false;
+            landedFixedX = landedFixedY = landedFixedZ = 0.0;
+            exemptPlanetCollision = false;
+            OrbitDirty = true;
+            InvalidateOrbitCache();
+            return true;
+        }
+
+        /// <summary>**ECC-3 解析悬浮退出**：同刻物化到定点，降级为物理档（保留 hoverActive 工作模式）。</summary>
+        public bool ExitAnalyticHover(CelestialBodyManager? mgr, double physicsTick)
+        {
+            if (!(hoverActive && hoverAnalytic)) return false;
+            if (mgr == null)
+                throw new InvalidOperationException("ExitAnalyticHover requires CelestialBodyManager");
+            var body = mgr.GetBodyById(CelestialBodyId);
+            if (body == null)
+                throw new InvalidOperationException($"ExitAnalyticHover: body {CelestialBodyId} not found");
+            var (pos, vel) = Launch.GetSurfaceState.HoverState(mgr, CelestialBodyId, body.radius,
+                hoverLatRad, hoverLonRad0, hoverAltitudeMeters, physicsTick);
+            CurrentOrbit.positionSystem = (SystemVec3)pos;
+            CurrentOrbit.velocitySystem = (SystemVec3)vel;
+            hoverAnalytic = false;   // 物理权威，但保留悬浮工作模式（物理档）
+            OrbitDirty = true;
+            InvalidateOrbitCache();
+            return true;
+        }
+
+        /// <summary>
+        /// **ECC-3 唯一“交还物理”入口**：任何物理写入者（冲量、碰撞、分离、燃烧、搬运/悬浮入口）
+        /// 在改位置/速度前调用。它按 `PhysicsAuthorityCore` 的权威优先级只物化当前拥有者，
+        /// 其余旧解析投影一律清除（不能事后复活覆盖物理状态）；悬停只从解析档降级到物理档。
+        /// </summary>
+        public bool RequirePhysics(double physicsTick, string reason, bool preserveOrbitKeeping = false)
+        {
+            PhysicsAuthority owner = PhysicsAuthorityCore.Resolve(
+                landed, transferActive, hoverActive, hoverAnalytic, IsCircularOrbit);
+            bool changed = false;
+            switch (owner)
+            {
+                case PhysicsAuthority.Landed:
+                    changed |= ExitLanded(physicsTick);
+                    break;
+                case PhysicsAuthority.AnalyticTransfer:
+                    changed |= ExitAnalyticTransfer(physicsTick);
+                    break;
+                case PhysicsAuthority.AnalyticHover:
+                    // 只有真正需要悬浮物化时才查管理器；普通物理写入的零解析档路径不碰组件表。
+                    changed |= ExitAnalyticHover(Current.Game?.GetComponent<CelestialBodyManager>(), physicsTick);
+                    break;
+                case PhysicsAuthority.CircularOrbit:
+                    if (IsCircularOrbit)
+                    {
+                        ExitCircularOrbit(physicsTick, preserveOrbitKeeping);
+                        changed = true;
+                    }
+                    break;
+            }
+
+            // 只清“非权威”的解析投影；权威模式已经在上面物化。绝不能反过来用旧投影覆盖。
+            if (owner != PhysicsAuthority.CircularOrbit && IsCircularOrbit)
+            {
+                ClearCircularOrbitProjection(preserveOrbitKeeping);
+                changed = true;
+            }
+            if (owner != PhysicsAuthority.AnalyticTransfer && transferActive)
+            {
+                transferActive = false;
+                changed = true;
+            }
+            if (owner != PhysicsAuthority.AnalyticHover && hoverAnalytic)
+            {
+                hoverAnalytic = false;   // hoverActive 若为 true ⇒ 降级到物理档
+                changed = true;
+            }
+            if (changed)
+            {
+                OrbitDirty = true;
+                GroupPhysicsMessage($"[RequirePhysics] Group {GroupId} → 物理权威（{reason}，t={physicsTick:F2}，owner={owner}）");
+            }
+            return changed;
+        }
+
+        /// <summary>当前物理步时间的便捷重载（用于事件入口/UI，不用于物理步内已知区间 tick 的调用）。</summary>
+        public bool RequirePhysics(string reason, bool preserveOrbitKeeping = false)
+        {
+            PhysicsAuthority owner = PhysicsAuthorityCore.Resolve(
+                landed, transferActive, hoverActive, hoverAnalytic, IsCircularOrbit);
+            if (owner == PhysicsAuthority.Physics)
+            {
+                // 无解析档要物化：不需要向 TimeScaleManager 要 tick（单测/无局上下文也可安全调用）。
+                if (!hoverAnalytic) return false;
+                hoverAnalytic = false;   // 孤立投影，清掉即可
+                OrbitDirty = true;
+                GroupPhysicsMessage($"[RequirePhysics] Group {GroupId} → 物理权威（{reason}，清孤立 hoverAnalytic）");
+                return true;
+            }
+            return RequirePhysics(TimeScaleManager.GetPhysicsTickSafe(), reason, preserveOrbitKeeping);
         }
 
         /// <summary>
@@ -2588,6 +2927,9 @@ namespace PioneerFramework
                 torchPlan.RelativeSpeed = relSpeed;
             }
             Scribe_Values.Look(ref interplanetaryCaptureRetried, "iplRetried", false);
+            // 导航结束结果（2026-11-20，授权件 `后端变更授权-20261120-导航取消`）：0 = 没有结果 ⇒ 旧档无需迁移
+            Scribe_Values.Look(ref interplanetaryEndOutcome, "iplEndOutcome", 0);
+            Scribe_Values.Look(ref interplanetaryEndReason, "iplEndReason", string.Empty);
             Scribe_Values.Look(ref physicsBirthTick, "physicsBirthTick", -1.0);
             Scribe_Values.Look(ref physicsBirthSourceId, "physicsBirthSourceId", -1);
             DVector3.Scribe("physicsBirthOffsetShip", ref physicsBirthOffsetShip);
@@ -2625,6 +2967,14 @@ namespace PioneerFramework
             Scribe_Values.Look(ref landedFixedX, "landedFixedX", 0.0);
             Scribe_Values.Look(ref landedFixedY, "landedFixedY", 0.0);
             Scribe_Values.Look(ref landedFixedZ, "landedFixedZ", 0.0);
+
+            // 2026-12-28：通用飞行历史/接地结果（旧存档无节点 → 0/false/None/-1，行为不变）。
+            Scribe_Values.Look(ref flightMaxAltitudeMeters, "flightMaxAltitudeMeters", 0.0);
+            Scribe_Values.Look(ref flightHasExitedAtmosphere, "flightHasExitedAtmosphere", false);
+            Scribe_Values.Look(ref lastLandingOutcome, "lastLandingOutcome", GroupLandingOutcome.None);
+            Scribe_Values.Look(ref lastLandingGroundSpeedMps, "lastLandingGroundSpeedMps", -1.0);
+            Scribe_Values.Look(ref lastLandingPhysicsTick, "lastLandingPhysicsTick", -1.0);
+            Scribe_Values.Look(ref lastLandingBodyId, "lastLandingBodyId", -1);
             // 地表锚点（星座成员载体）：旧存档无此节点 → 默认非锚点
             Scribe_Values.Look(ref IsSurfaceAnchor, "isSurfaceAnchor", false);
             Scribe_Values.Look(ref anchorWorldObjectId, "anchorWorldObjectId", -1);

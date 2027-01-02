@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <KeyBindingCategoryDef>
+    <defName>PFW_World</defName>
+    <label>先驱框架 · 世界地图</label>
+    <description>只在世界地图选中编队时生效。与其他操作冲突时优先保留原有操作。</description>
+    <checkForConflicts>
+      <li>GameMapCamera</li>
+      <li>Game</li>
+      <li>MainTabs</li>
+      <li>SelectionMisc</li>
+      <li>SelectionSpecial</li>
+      <li>Architect</li>
+      <li>Development</li>
+      <li>Modifiers</li>
+    </checkForConflicts>
+  </KeyBindingCategoryDef>
+  <KeyBindingDef>
+    <defName>PFW_Follow</defName>
+    <label>切换编队跟随</label>
+    <category>PFW_World</category>
+    <defaultKeyCodeA>Alpha5</defaultKeyCodeA>
+  </KeyBindingDef>
+  <KeyBindingDef>
+    <defName>PFW_Plan</defName>
+    <label>打开机动规划</label>
+    <category>PFW_World</category>
+    <defaultKeyCodeA>Alpha6</defaultKeyCodeA>
+  </KeyBindingDef>
+  <KeyBindingDef>
+    <defName>PFW_Queue</defName>
+    <label>打开机动队列</label>
+    <category>PFW_World</category>
+    <defaultKeyCodeA>Alpha7</defaultKeyCodeA>
+  </KeyBindingDef>
+  <KeyBindingDef>
+    <defName>PFW_Rendezvous</defName>
+    <label>打开交会选目标</label>
+    <category>PFW_World</category>
+    <defaultKeyCodeA>Alpha8</defaultKeyCodeA>
+  </KeyBindingDef>
+</Defs>

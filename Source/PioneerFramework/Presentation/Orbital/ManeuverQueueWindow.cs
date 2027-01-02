@@ -22,8 +22,7 @@ namespace PioneerFramework
         private Vector2 scrollPos;
 
         private const float EntryHeight = 104f;
-        private const float ButtonHeight = 34f;
-        private const float SectionGap = 12f;
+    private const float SectionGap = 12f;
         private const float WindowWidth = 640f;
         private const float WindowHeight = 540f;   // 竖长条，避免接近正方形
 
@@ -37,8 +36,6 @@ namespace PioneerFramework
         private static readonly Color TextDim = new(0.60f, 0.66f, 0.72f, 1f);
         private static readonly Color BarBg = new(0.02f, 0.03f, 0.05f, 0.85f);
         private static readonly Color RowBorder = new(0.25f, 0.3f, 0.35f, 0.55f);
-        /// <summary>普通按钮的统一灰色（未特别着色按钮）。</summary>
-        private static readonly Color GrayButton = new(0.46f, 0.49f, 0.53f, 1f);
 
         public ManeuverQueueWindow(int targetGroupId)
         {
@@ -54,6 +51,7 @@ namespace PioneerFramework
 
         public override void DoWindowContents(Rect inRect)
         {
+            if (!WorldGroupAccess.CanCommand(groupId)) { Close(); return; }
             Text.Font = GameFont.Small;
             float y = 0f;
             PhysicsApi.TryGetSpacecraft(groupId, out var snap);
@@ -71,9 +69,7 @@ namespace PioneerFramework
             y += SectionGap;
 
             DrawQueueList(inRect, ref y);
-            y += SectionGap;
-
-            DrawFooter(inRect, ref y);
+            DrawFooter(inRect, snap.HasRendezvousGuidance);
         }
 
         // ════════════════════════════════════
@@ -82,19 +78,14 @@ namespace PioneerFramework
 
         private void DrawHeader(Rect inRect, ref float y, in SpacecraftSnapshot snap)
         {
-            Rect header = new Rect(0f, y, inRect.width, 48f);
+            Rect header = new Rect(0f, y, inRect.width, 56f);
             Widgets.DrawBoxSolid(header, PanelBg);
             Widgets.DrawBoxSolid(new Rect(header.x, header.yMax - 2f, header.width, 2f), AccentCyan);
 
-            string status = snap.HasActiveBurn ? "燃烧中"
-                : snap.PlannedManeuverTotalCount > 0 ? "待执行"
+            string status = snap.HasActiveBurn ? "PFW_BurnNow".Translate()
                 : snap.HasRendezvousGuidance
-                    ? (snap.RendezvousIsApproach
-                        ? $"接近中 → G{snap.ApproachTargetId}"
-                        : (snap.RendezvousArmed
-                            ? $"交会引导中 → G{snap.RendezvousTargetId}"
-                            : "交会引导待命"))
-                    : "空闲";
+                    ? (snap.RendezvousIsApproach ? "PFW_Approaching" : "PFW_Guiding").Translate(snap.RendezvousTargetId)
+                    : snap.PlannedManeuverTotalCount > 0 ? "PFW_Ready".Translate() : "PFW_Idle".Translate();
             Color statusColor = snap.HasActiveBurn ? AccentWarn
                 : snap.PlannedManeuverTotalCount > 0 ? AccentOk
                 : snap.HasRendezvousGuidance ? AccentCyan
@@ -103,23 +94,21 @@ namespace PioneerFramework
             Text.Font = GameFont.Medium;
             GUI.color = statusColor;
             Widgets.Label(new Rect(header.x + 16f, header.y + 4f, 380f, 26f),
-                $"机动队列 — Group {groupId}");
+                "PFW_QueueTitle".Translate(groupId));
             GUI.color = Color.white;
             Text.Font = GameFont.Tiny;
             GUI.color = TextDim;
             Widgets.Label(new Rect(header.x + 16f, header.yMax - 22f, 400f, 18f),
-                $"共 {snap.PlannedManeuverTotalCount} 段机动 · 状态: {status}");
+                status);
             GUI.color = Color.white;
             Text.Font = GameFont.Small;
 
             // 交会/接近引导激活时提供手动取消（玩家接管）
             if (snap.HasRendezvousGuidance && Widgets.ButtonText(
-                new Rect(header.x + header.width - 116f, header.y + 4f, 100f, 24f),
-                snap.RendezvousIsApproach ? "取消接近" : "取消交会引导"))
+                new Rect(header.x + header.width - 174f, header.y + 12f, 158f, 32f),
+                (snap.RendezvousIsApproach ? "PFW_StopApproach" : "PFW_StopGuide").Translate()))
             {
-                bool wasApproach = snap.RendezvousIsApproach;
                 PhysicsCommands.ClearRendezvousGuidance(groupId);
-                Messages.Message($"Group {groupId} {(wasApproach ? "接近引导" : "交会引导")}已取消", MessageTypeDefOf.TaskCompletion);
             }
 
             y = header.yMax;
@@ -138,7 +127,7 @@ namespace PioneerFramework
             // 标题
             Text.Font = GameFont.Small;
             GUI.color = AccentWarn;
-            Widgets.Label(new Rect(section.x + 12f, section.y + 8f, section.width - 24f, 18f), "当前机动执行中");
+            Widgets.Label(new Rect(section.x + 12f, section.y + 8f, section.width - 24f, 18f), "PFW_BurnNow".Translate());
             GUI.color = Color.white;
 
             // dV 进度条（计划 = 已施加 + 剩余）
@@ -156,17 +145,17 @@ namespace PioneerFramework
             Text.Font = GameFont.Tiny;
             GUI.color = Color.white;
             Widgets.Label(new Rect(barRect.x, barRect.yMax + 7f, barRect.width * 0.55f, 16f),
-                $"已消耗 dV: {applied:F1} / {planned:F1} m/s  ({frac:P0})");
+                "PFW_BurnCost".Translate(applied.ToString("F1"), planned.ToString("F1"), frac.ToString("P0")));
             GUI.color = TextDim;
             Widgets.Label(new Rect(barRect.x + barRect.width * 0.55f, barRect.yMax + 7f, barRect.width * 0.45f, 16f),
-                $"工质已耗: {snap.BurnConsumedPropellant:F1} kg");
+                "PFW_Spent".Translate(snap.BurnConsumedPropellant.ToString("F1")));
             GUI.color = Color.white;
             Text.Font = GameFont.Small;
 
             // 紧急终止（引擎侧命令仍带"无引擎即 false"的契约）
             Rect stopRect = new Rect(section.x + 12f, section.yMax - 40f, section.width * 0.42f, 30f);
             GUI.color = new Color(0.85f, 0.28f, 0.24f);
-            if (Widgets.ButtonText(stopRect, "紧急终止当前机动"))
+            if (Widgets.ButtonText(stopRect, "PFW_Abort".Translate()))
                 PhysicsCommands.EmergencyStopBurn(groupId);
             GUI.color = Color.white;
 
@@ -174,7 +163,7 @@ namespace PioneerFramework
             GUI.color = TextDim;
             Text.Font = GameFont.Tiny;
             Widgets.Label(new Rect(stopRect.xMax + 10f, section.yMax - 36f, section.width - stopRect.width - 34f, 22f),
-                "终止后剩余 dV 丢弃，已烧工质不退");
+                "PFW_NoRefund".Translate());
             GUI.color = Color.white;
             Text.Font = GameFont.Small;
 
@@ -195,35 +184,31 @@ namespace PioneerFramework
             Widgets.DrawBoxSolid(new Rect(section.x, section.y, 3f, section.height), AccentCyan);
 
             Widgets.Label(new Rect(section.x + 12f, section.y + 6f, section.width - 24f, 18f),
-                "当前网络（新机动继承，单选）");
+                "PFW_Network".Translate());
             Text.Font = GameFont.Tiny;
             GUI.color = TextDim;
             Widgets.Label(new Rect(section.x + 12f, section.y + 28f, section.width - 24f, 16f),
-                "机动执行只烧启用网络；null = 全启用");
+                "PFW_NetworkHelp".Translate());
             GUI.color = Color.white;
             Text.Font = GameFont.Small;
 
             if (networkBuf.Count > 0)
             {
-                bool allOn = string.IsNullOrEmpty(snap.CurrentNetworkDefName);
-                string allLabel = allOn ? "☑ 全启用" : "☐ 全启用";
-                float allW = Text.CalcSize(allLabel).x + 18f;
-                Rect allRect = new Rect(section.x + 12f, section.yMax - 30f, allW, 26f);
-                GUI.color = GrayButton;
-                if (Widgets.ButtonText(allRect, allLabel))
-                    PhysicsCommands.SetCurrentNetwork(groupId, null);
-
-                float nx = allRect.xMax + 6f;
-                for (int i = 0; i < networkBuf.Count; i++)
+                string current = "PFW_All".Translate();
+                foreach (var n in networkBuf)
+                    if (n.DefName == snap.CurrentNetworkDefName) current = n.Label;
+                if (Widgets.ButtonText(new Rect(section.x + 12, section.yMax - 31, section.width - 24, 27),
+                    current.Truncate(section.width - 40)))
                 {
-                    var n = networkBuf[i];
-                    bool on = snap.CurrentNetworkDefName == n.DefName;
-                    string label = (on ? "☑ " : "☐ ") + n.Label;
-                    float w = Text.CalcSize(label).x + 18f;
-                    Rect btnRect = new Rect(nx, section.yMax - 30f, w, 26f);
-                    if (Widgets.ButtonText(btnRect, label))
-                        PhysicsCommands.SetCurrentNetwork(groupId, n.DefName);
-                    nx += w + 5f;
+                    var options = new List<FloatMenuOption>();
+                    void Select(string? name)
+                    {
+                        if (WorldGroupAccess.CanCommand(groupId)) PhysicsCommands.SetCurrentNetwork(groupId, name);
+                    }
+                    options.Add(new("PFW_All".Translate(), () => Select(null)));
+                    foreach (var n in networkBuf)
+                        options.Add(new(n.Label, () => Select(n.DefName)));
+                    Find.WindowStack.Add(new FloatMenu(options));
                 }
                 GUI.color = Color.white;
             }
@@ -232,7 +217,7 @@ namespace PioneerFramework
                 GUI.color = TextDim;
                 Text.Font = GameFont.Tiny;
                 Widgets.Label(new Rect(section.x + 12f, section.yMax - 28f, section.width - 24f, 20f),
-                    "无推进能力（无引擎/工质网络），无法执行机动");
+                    "PFW_NoEngine".Translate());
                 GUI.color = Color.white;
                 Text.Font = GameFont.Small;
             }
@@ -253,24 +238,24 @@ namespace PioneerFramework
             Widgets.DrawBoxSolid(titleRect, SectionBg);
             Widgets.DrawBoxSolid(new Rect(titleRect.x, titleRect.y, 3f, titleRect.height), AccentCyan);
             Widgets.Label(new Rect(titleRect.x + 12f, titleRect.y + 3f, titleRect.width - 24f, 18f),
-                $"机动规划队列（{count} 段）");
+                "PFW_Queued".Translate(count));
             y += 28f;
 
             if (count == 0)
             {
-                Rect emptyRect = new Rect(4f, y, inRect.width - 8f, 72f);
+                Rect emptyRect = WorldPanelLayout.QueueList(inRect, y);
                 Widgets.DrawBoxSolid(emptyRect, SectionBg);
                 GUI.color = TextDim;
                 Text.Font = GameFont.Tiny;
                 Widgets.Label(emptyRect.ContractedBy(12f),
-                    "当前无机动规划。\n使用「机动规划」添加机动，或用「转移到圆轨 / 交会（选目标）」生成两段式转移。");
+                    "PFW_Empty".Translate());
                 GUI.color = Color.white;
                 Text.Font = GameFont.Small;
                 y = emptyRect.yMax;
                 return;
             }
 
-            Rect listRect = new Rect(4f, y, inRect.width - 8f, inRect.height - y - ButtonHeight - SectionGap);
+            Rect listRect = WorldPanelLayout.QueueList(inRect, y);
             float listContentH = count * EntryHeight;
             Widgets.BeginScrollView(listRect, ref scrollPos,
                 new Rect(0f, 0f, listRect.width - 20f, listContentH));
@@ -301,28 +286,23 @@ namespace PioneerFramework
             // burn 估算（按本条机动的网络配置）——提前算好用于显示点火时刻（燃烧居中：点火 = 节点 − 半程燃烧）
             float dvMag = Mathf.Sqrt(pm.RadialDv * pm.RadialDv + pm.TangentialDv * pm.TangentialDv + pm.NormalDv * pm.NormalDv);
             PhysicsQueries.TryBuildBurnQuote(groupId, dvMag, pm.UseNetworkDefNames, out var est);
-            bool feasible = est != null && est.Feasible;
 
             string timeStr;
-            if (feasible && est.BurnSeconds > 0f)
+            if (est is { Feasible: true, BurnSeconds: > 0f })
             {
                 int ignitionRemaining = remainingTicks - Mathf.RoundToInt(est.BurnSeconds / 2f);
-                timeStr = ignitionRemaining > 0 ? $"点火 T-{ignitionRemaining}s" : "点火在即";
+                timeStr = ignitionRemaining > 0 ? "PFW_Ignition".Translate(ignitionRemaining) : "PFW_Imminent".Translate();
             }
             else
             {
-                timeStr = remainingTicks > 0 ? $"T-{remainingTicks}s" : "已到期";
+                timeStr = remainingTicks > 0 ? $"T-{remainingTicks}s" : "PFW_Due".Translate().ToString();
             }
-            string statusStr = pm.Active ? "待执行" : "已取消";
-            string netLabel = pm.NetworkLabel;
+            string statusStr = (pm.Active ? "PFW_Ready" : "PFW_Cancelled").Translate();
+            string netLabel = pm.UseNetworkDefNames == null ? "PFW_All".Translate().ToString() : pm.NetworkLabel;
             Color statusColor = pm.Active ? AccentOk : TextDim;
 
-            // P2（§2.5 / B1.2）：条目上带着"意图（目标条件）"时就挂个 tooltip。
-            // 用 tooltip 而不是再加一行：**零布局风险**（这一版没法开游戏看排版）。
             if (pm.IntentDescription != null)
-                TooltipHandler.TipRegion(entry,
-                    "计划意图（目标条件）：" + pm.IntentDescription +
-                    "\nP2：执行时按「活轨道」重解 Δv 与方向，而不是照烧规划那一刻的冻结向量。");
+                TooltipHandler.TipRegion(entry, "PFW_Intent".Translate(pm.IntentDescription));
 
             // 行1：编号徽章 + 状态 + 时间 + 网络 + 取消按钮
             Rect badge = new Rect(entry.x + 6f, entry.y + 8f, 26f, 22f);
@@ -338,23 +318,26 @@ namespace PioneerFramework
             GUI.color = statusColor;
             Widgets.Label(new Rect(line1X, entry.y + 8f, 90f, 20f), statusStr);
             GUI.color = Color.white;
-            Widgets.Label(new Rect(line1X + 100f, entry.y + 8f, 110f, 20f), timeStr);
+            Widgets.Label(new Rect(line1X + 86f, entry.y + 8f, 126f, 20f), timeStr);
             GUI.color = TextDim;
-            Widgets.Label(new Rect(line1X + 220f, entry.y + 8f, entry.width - 220f - 146f, 20f),
-                $"网络: {netLabel}");
+            var networkRect = new Rect(line1X + 214, entry.y + 8, entry.xMax - 156 - line1X - 214, 21);
+            Widgets.Label(networkRect, netLabel.Truncate(networkRect.width));
+            TooltipHandler.TipRegion(networkRect, netLabel);
             GUI.color = Color.white;
 
             // 取消此节点及以后
             GUI.color = new Color(0.75f, 0.5f, 0.35f);
             if (Widgets.ButtonText(new Rect(entry.x + entry.width - 140f, entry.y + 5f, 132f, 26f),
-                "取消此节点及以后"))
-                PhysicsCommands.CancelManeuversFrom(groupId, index);
+                "PFW_RemoveFrom".Translate()))
+            {
+                WorldGroupAccess.ConfirmRemove(groupId, index);
+            }
             GUI.color = Color.white;
 
             // 行2：dV 分量
             GUI.color = Color.white;
             Widgets.Label(new Rect(line1X, entry.y + 38f, entry.width - line1X - 10f, 18f),
-                $"  径向 {pm.RadialDv,7:F0}   切向 {pm.TangentialDv,7:F0}   法向 {pm.NormalDv,7:F0}  m/s");
+                "PFW_Components".Translate(pm.RadialDv.ToString("F0"), pm.TangentialDv.ToString("F0"), pm.NormalDv.ToString("F0")));
 
             // 行3：burn 估算（est 已在函数开头计算）
             Rect estRect = new Rect(line1X, entry.y + 62f, entry.width - line1X - 10f, 20f);
@@ -368,16 +351,18 @@ namespace PioneerFramework
                 {
                     var ne = nets[i];
                     if (!ne.IsReserve || ne.PropellantLabel == null) continue;
-                    reserve += $"　备「{ne.PropellantLabel}」{ne.AvailableKg:F0} kg";
+                    reserve += " · " + "PFW_Reserve".Translate(ne.PropellantLabel, ne.AvailableKg.ToString("F0"));
                 }
-                Widgets.Label(estRect,
-                    $"  需工质 {est.RequiredPropellant:F0} kg · 燃烧 {est.BurnSeconds:F0} s · 最大可达 ΔV {est.MaxDeltaV:F0} m/s{reserve}");
+                string quote = "PFW_Quote".Translate(est.RequiredPropellant.ToString("F0"),
+                    est.BurnSeconds.ToString("F0"), est.MaxDeltaV.ToString("F0")) + reserve;
+                Widgets.Label(estRect, quote.Truncate(estRect.width));
+                TooltipHandler.TipRegion(estRect, quote);
                 GUI.color = Color.white;
             }
             else if (est == null || !est.HasNetworks)
             {
                 GUI.color = AccentWarn;
-                Widgets.Label(estRect, "  未启用任何工质网络，无法执行");
+                Widgets.Label(estRect, "PFW_NoEngine".Translate());
                 GUI.color = Color.white;
             }
             else
@@ -395,10 +380,10 @@ namespace PioneerFramework
                 }
                 if (hasBad && badNet.PropellantLabel != null)
                     Widgets.Label(estRect,
-                        $"  工质不足：网络「{badNet.PropellantLabel}」需 {badNet.RequiredKg:F0} kg（当前 {badNet.AvailableKg:F0}）");
+                        "PFW_Short".Translate(badNet.PropellantLabel, badNet.RequiredKg.ToString("F0"), badNet.AvailableKg.ToString("F0")));
                 else
                     Widgets.Label(estRect,
-                        $"  工质不足：总需 {est.RequiredPropellant:F0} kg · 最大可达 ΔV {est.MaxDeltaV:F0} m/s");
+                        "PFW_ShortTotal".Translate(est.RequiredPropellant.ToString("F0"), est.MaxDeltaV.ToString("F0")));
                 GUI.color = Color.white;
             }
         }
@@ -407,26 +392,16 @@ namespace PioneerFramework
         //  Footer
         // ════════════════════════════════════
 
-        private void DrawFooter(Rect inRect, ref float y)
+        private void DrawFooter(Rect inRect, bool guiding)
         {
-            float btnW = (inRect.width - 20f) * 0.5f;
-            GUI.color = GrayButton;
-            // P1-8：从这里开规划器（队列与规划器共用同一个 group ✓ 新计划的归属与队列语义一致）
-            if (Widgets.ButtonText(new Rect(4f, y, btnW, ButtonHeight), "规划机动…"))
-            {
-                Find.WindowStack.Add(new Window_PlanEditor(groupId));
-            }
-            if (Widgets.ButtonText(new Rect(4f + btnW + 12f, y, btnW, ButtonHeight), "清除所有机动"))
-            {
-                PhysicsCommands.ClearManeuvers(groupId);
-            }
-            y += ButtonHeight;
-            if (Widgets.ButtonText(new Rect(4f, y, btnW, ButtonHeight), "关闭"))
-            {
-                Close();
-            }
+            bool prev = GUI.enabled;
+            GUI.enabled = prev && (queueBuf.Count > 0 || guiding);
+            GUI.color = AccentWarn;
+            if (Widgets.ButtonText(WorldPanelLayout.QueueFooter(inRect, false), "PFW_ClearMenu".Translate()))
+                WorldGroupAccess.ConfirmClear(groupId);
             GUI.color = Color.white;
-            y += ButtonHeight;
+            GUI.enabled = prev;
+            if (Widgets.ButtonText(WorldPanelLayout.QueueFooter(inRect, true), "PFW_Close".Translate())) Close();
         }
     }
 }

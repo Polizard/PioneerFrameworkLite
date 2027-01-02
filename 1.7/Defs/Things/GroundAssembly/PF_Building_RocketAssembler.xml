@@ -3,19 +3,19 @@
 
   <!-- ════════════════════════════════════════════════════════════════════
        火箭组装器（2026-10-28，第一步）：**一个建筑 Comp 同时管设计与建造**。
-       与旧链（发射台 CompAssemblyPad + 蓝图 + 框架 + 完工通知）并存，互不改写：
-       本 def 上没有 CompAssemblyPad，所以不会触发旧发射台的任何状态机。
-       贴图沿用小型总装发射台（本批不加新美术）；点建筑上的「火箭组装器」Gizmo 开窗口。
+       2026-12-27 移植：施工改走原版蓝图/框架并保留材料订单；旧链文件仍保留兼容。
+       双臂工作台中央留空，便于叠加在建火箭。
        ════════════════════════════════════════════════════════════════════ -->
   <ThingDef ParentName="BuildingBase">
     <defName>PF_Building_RocketAssembler</defName>
     <label>火箭组装器</label>
-    <description>把零件按设计装配成整支火箭的车间。设计、建造、进度都在这一台机器上；第一步不消耗材料、无科技门槛。</description>
+    <description>按图纸装配整枚火箭的工作台。搬运工把材料送到台上，材料齐备后由建造工装配，完工时扣除用料。</description>
     <thingClass>Building</thingClass>
     <tickerType>Normal</tickerType>
     <graphicData>
-      <texPath>Things/Building/SpaceLaunchTechnology/LaunchPadS</texPath>
+      <texPath>Things/Building/SpaceLaunchTechnology/Facilities/RocketAssembler</texPath>
       <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
       <drawSize>(9,9)</drawSize>
       <damageData>
         <enabled>true</enabled>

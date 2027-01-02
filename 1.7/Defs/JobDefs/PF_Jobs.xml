@@ -8,4 +8,16 @@
     <allowOpportunisticPrefix>true</allowOpportunisticPrefix>
   </JobDef>
 
+  <JobDef>
+    <defName>PF_DeliverRocketMaterials</defName>
+    <driverClass>PioneerFramework.GroundAssembly.JobDriver_DeliverRocketMaterials</driverClass>
+    <reportString>正在向 TargetA 送料。</reportString>
+  </JobDef>
+
+  <JobDef>
+    <defName>PF_AssembleRocket</defName>
+    <driverClass>PioneerFramework.GroundAssembly.JobDriver_AssembleRocket</driverClass>
+    <reportString>正在 TargetA 装配火箭。</reportString>
+  </JobDef>
+
 </Defs>

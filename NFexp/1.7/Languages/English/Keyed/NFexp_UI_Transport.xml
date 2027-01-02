@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <NFexp_UI_Transport_MixedCargo>Mixed passenger/cargo transport</NFexp_UI_Transport_MixedCargo>
+  <NFexp_UI_Transport_ReturnCargo>Return cargo transport</NFexp_UI_Transport_ReturnCargo>
+  <NFexp_UI_Transport_Section>Transport ship presets</NFexp_UI_Transport_Section>
+  <NFexp_UI_Transport_SmallCrewed>Small crewed transport</NFexp_UI_Transport_SmallCrewed>
+  <NFexp_UI_Transport_UncrewedCargo>Uncrewed cargo transport</NFexp_UI_Transport_UncrewedCargo>
+</LanguageData>

@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+
+  <!-- ════════════════════════════════════════════════════════════════════
+       发动机试车设施（A1 化学热试车 / A7 电推进试车）：
+       · DMSNF_EngineTestStand  = 露天式发动机试车台（台体；材料容器 + 试车状态 + 事故/残骸）
+       · DMSNF_EngineTestConsole = 试车测控控制台（研究员工作位；同图配对试车台、预约、调用台体逻辑）
+       试车台和测控台使用 NFexp 自带的俯视贴图。测控台的操作面朝向互动格。
+       研究解锁：DMSNF_ASP_RocketPropulsion（R1）。
+       ════════════════════════════════════════════════════════════════════ -->
+
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_EngineTestStand</defName>
+    <label>露天式发动机试车台</label>
+    <description>在露天进行发动机试车。30 格内配一台试车测控控制台。</description>
+    <thingClass>Building</thingClass>
+    <tickerType>Normal</tickerType>
+    <graphicData>
+      <texPath>NFexp/Aerospace/EngineTestStand</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>false</drawRotated>
+      <drawSize>(3,3)</drawSize>
+      <damageData>
+        <enabled>true</enabled>
+        <rect>(0,0,3,3)</rect>
+      </damageData>
+    </graphicData>
+    <drawerType>MapMeshAndRealTime</drawerType>
+    <size>(3,3)</size>
+    <rotatable>false</rotatable>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <passability>Standable</passability>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <uiOrder>100</uiOrder>
+    <canOverlapZones>true</canOverlapZones>
+    <terrainAffordanceNeeded>Heavy</terrainAffordanceNeeded>
+    <costList>
+      <Steel>180</Steel>
+      <ComponentIndustrial>6</ComponentIndustrial>
+    </costList>
+    <building>
+      <isEdifice>false</isEdifice>
+      <expandHomeArea>false</expandHomeArea>
+    </building>
+    <statBases>
+      <WorkToBuild>5000</WorkToBuild>
+      <MaxHitPoints>700</MaxHitPoints>
+      <Flammability>0.5</Flammability>
+    </statBases>
+    <comps>
+      <li Class="NFexp.Testing.CompProperties_EngineStand">
+        <allowedMultipliers>
+          <li>0.5</li>
+          <li>1</li>
+          <li>1.5</li>
+          <li>2</li>
+        </allowedMultipliers>
+        <defaultMultiplier>1</defaultMultiplier>
+        <workPerSecond>5</workPerSecond>
+        <fireChance>0.05</fireChance>
+        <explosionChance>0.02</explosionChance>
+        <detachChance>0.01</detachChance>
+        <riskExponent>1</riskExponent>
+        <maxAccidentChance>0.9</maxAccidentChance>
+        <wreckSteelChemical>6</wreckSteelChemical>
+        <wreckSteelElectric>8</wreckSteelElectric>
+        <ignitionFxIntervalTicks>12</ignitionFxIntervalTicks>
+        <fireEffectRadius>2</fireEffectRadius>
+        <explosionEffectRadius>3.2</explosionEffectRadius>
+        <fireDamage>8</fireDamage>
+        <explosionDamage>18</explosionDamage>
+        <accidentFireChance>0.65</accidentFireChance>
+      </li>
+    </comps>
+    <placeWorkers>
+      <li>NFexp.UI.PlaceWorker_Flight</li>
+      <li>PlaceWorker_NotUnderRoof</li>
+    </placeWorkers>
+    <researchPrerequisites>
+      <li>DMSNF_ASP_RocketPropulsion</li>
+    </researchPrerequisites>
+  </ThingDef>
+
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_EngineTestConsole</defName>
+    <label>试车测控控制台</label>
+    <description>研究员在此值守试车。需通电，可指定 30 格内的试车台。</description>
+    <thingClass>Building</thingClass>
+    <graphicData>
+      <texPath>NFexp/Aerospace/EngineTestConsole</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawRotated>true</drawRotated>
+      <drawSize>(3,2)</drawSize>
+      <damageData>
+        <rect>(0,0,3,1.8)</rect>
+        <cornerBL>Damage/Corner</cornerBL>
+        <cornerBR>Damage/Corner</cornerBR>
+      </damageData>
+      <shadowData>
+        <volume>(3,0.5,2)</volume>
+      </shadowData>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <passability>PassThroughOnly</passability>
+    <pathCost>50</pathCost>
+    <blockWind>true</blockWind>
+    <castEdgeShadows>false</castEdgeShadows>
+    <fillPercent>0.5</fillPercent>
+    <canOverlapZones>false</canOverlapZones>
+    <statBases>
+      <MaxHitPoints>250</MaxHitPoints>
+      <WorkToBuild>2200</WorkToBuild>
+      <Flammability>0.6</Flammability>
+    </statBases>
+    <size>(3,2)</size>
+    <building>
+      <destroySound>BuildingDestroyed_Metal_Big</destroySound>
+    </building>
+    <costList>
+      <Steel>120</Steel>
+      <ComponentIndustrial>4</ComponentIndustrial>
+    </costList>
+    <defaultPlacingRot>South</defaultPlacingRot>
+    <interactionCellOffset>(0,0,2)</interactionCellOffset>
+    <hasInteractionCell>true</hasInteractionCell>
+    <terrainAffordanceNeeded>Medium</terrainAffordanceNeeded>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <uiOrder>110</uiOrder>
+    <comps>
+      <li Class="CompProperties_Power">
+        <compClass>CompPowerTrader</compClass>
+        <shortCircuitInRain>true</shortCircuitInRain>
+        <basePowerConsumption>200</basePowerConsumption>
+      </li>
+      <li Class="CompProperties_Flickable"/>
+      <li Class="CompProperties_Breakdownable"/>
+      <li Class="NFexp.Testing.CompProperties_EngineTestConsole">
+        <standSearchRadius>30</standSearchRadius>
+      </li>
+    </comps>
+    <researchPrerequisites>
+      <li>DMSNF_ASP_RocketPropulsion</li>
+    </researchPrerequisites>
+    <placeWorkers>
+      <li>NFexp.UI.PlaceWorker_Flight</li>
+      <li>PlaceWorker_PreventInteractionSpotOverlap</li>
+    </placeWorkers>
+  </ThingDef>
+
+</Defs>

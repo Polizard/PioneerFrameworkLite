@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- ════════════════════════════════════════════════════════════════════
+       再入/穿梭试验段（R3，A5/A9）：
+       · 为什么单件：PFL 多 part 无图编队触地一律残骸；本件走 PFL 正常入轨（LaunchFromGround），
+         由 NFexp 离轨/再入制导后以 PFL 安全接地（GroupSafelyLanded）回收。单件才能落地回收。
+       · 单件“集成机”：ve 3000 m/s、ṁ 400 kg/s → 推力 1.2 MN（等效首飞 2×Engine_Lifter_Small），
+         100 t 化学推进剂罐 + 载荷舱 + 控制核心整合为一体；干重 5.8 t。
+       · 地面记录实际加注量，发射前将推进剂与载荷质量应用到飞行部件。
+       · 用途：R3 解锁后“再入试验”（A5，ReentrySuccess）与“穿梭飞行”（A9，ShuttleFlight）共用本载具。
+       ════════════════════════════════════════════════════════════════════ -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>DMSNF_ReentryVehicle</defName>
+    <label>再入/穿梭试验段</label>
+    <description>携带科学实验载荷入轨，随后自动离轨、减速并尝试着陆回收。</description>
+    <category>thruster</category>
+    <assemblyCost>
+      <Steel>700</Steel>
+      <ComponentIndustrial>20</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>5800</massKg>
+    <boundsX>4</boundsX>
+    <boundsY>30</boundsY>
+    <boundsZ>4</boundsZ>
+    <stackLengthMeters>30</stackLengthMeters>
+    <shape>Cylinder</shape>
+    <armorMaterial>PF_Armor_Steel</armorMaterial>
+    <armorThicknessMm>12</armorThicknessMm>
+    <exhaustVelocity>3000</exhaustVelocity>
+    <massFlowRate>400</massFlowRate>
+    <propellantDefName>PF_Propellant_Chemical</propellantDefName>
+    <tankCapacityKg>100000</tankCapacityKg>
+    <presets>
+      <li>
+        <typeId>PropellantTankComponentData</typeId>
+        <parameters>
+          <li><key>capacityKg</key><value>100000</value></li>
+          <li><key>massKg</key><value>100000</value></li>
+          <li><key>propellant</key><value>PF_Propellant_Chemical</value></li>
+        </parameters>
+      </li>
+      <li>
+        <typeId>PayloadBayComponentData</typeId>
+      </li>
+      <li>
+        <typeId>ControlCoreComponentData</typeId>
+      </li>
+    </presets>
+  </ShipPartDef>
+
+  <!-- 对接接口模块（R5，A6）：物理上为船体一件；实际对接接口登记到 CraftRecord.dockingInterfaces
+       （AerospaceGroundService 根据设计含本件时调用 PFL CraftDockingService.AddDockingInterface）。 -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>DMSNF_DockingModule</defName>
+    <label>对接接口模块</label>
+    <description>为试验箭提供对接接口。双方入轨并相距 10 公里以内时，可在装配中心选择对接对象。</description>
+    <category>misc</category>
+    <assemblyCost>
+      <Steel>80</Steel>
+      <ComponentIndustrial>4</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>300</massKg>
+    <boundsX>2</boundsX>
+    <boundsY>2</boundsY>
+    <boundsZ>2</boundsZ>
+    <stackLengthMeters>2</stackLengthMeters>
+    <shape>Cylinder</shape>
+    <armorMaterial>PF_Armor_Steel</armorMaterial>
+    <armorThicknessMm>8</armorThicknessMm>
+  </ShipPartDef>
+
+  <!-- 穿梭试验段（R2 活动 A9 开放；需轨道工位）：与再入试验段同参数的单件载具，用于“地表↔轨道往返”穿梭飞行
+       （A9 ShuttleFlight：入轨→离轨→再入→安全回收；单程/探空不算）。 -->
+  <ShipPartDef Class="PioneerFramework.ShipPartDef">
+    <defName>DMSNF_ShuttleVehicle</defName>
+    <label>穿梭试验段</label>
+    <description>自动完成从地面到轨道的往返飞行。可空载。</description>
+    <category>thruster</category>
+    <assemblyCost>
+      <Steel>700</Steel>
+      <ComponentIndustrial>20</ComponentIndustrial>
+    </assemblyCost>
+    <massKg>5800</massKg>
+    <boundsX>4</boundsX>
+    <boundsY>30</boundsY>
+    <boundsZ>4</boundsZ>
+    <stackLengthMeters>30</stackLengthMeters>
+    <shape>Cylinder</shape>
+    <armorMaterial>PF_Armor_Steel</armorMaterial>
+    <armorThicknessMm>12</armorThicknessMm>
+    <exhaustVelocity>3000</exhaustVelocity>
+    <massFlowRate>400</massFlowRate>
+    <propellantDefName>PF_Propellant_Chemical</propellantDefName>
+    <tankCapacityKg>100000</tankCapacityKg>
+    <presets>
+      <li>
+        <typeId>PropellantTankComponentData</typeId>
+        <parameters>
+          <li><key>capacityKg</key><value>100000</value></li>
+          <li><key>massKg</key><value>100000</value></li>
+          <li><key>propellant</key><value>PF_Propellant_Chemical</value></li>
+        </parameters>
+      </li>
+      <li>
+        <typeId>PayloadBayComponentData</typeId>
+      </li>
+      <li>
+        <typeId>ControlCoreComponentData</typeId>
+      </li>
+    </presets>
+  </ShipPartDef>
+</Defs>

@@ -15,9 +15,9 @@ namespace PioneerFramework
     /// ## 两条红线（照 D13）
     /// · **禁用"逐轴力相加"**：投影面积之和 ≠ 投影面积的范数；斜向气流下逐轴相加给出 √3 倍量级的
     ///   **错误**。本类是唯一实现，风洞台架里有一条专门抓它（`ObliqueFlow_...`）。
-    /// · **退化要求：三轴系数相等 ⇒ 任意姿态与各向同性公式逐位一致**——`AeroShape.IsIsotropic`
-    ///   用**精确相等**判定走标量路径（`A_eff ≡ Cd·A`、不做 √），故与既有各向同性算式**逐位相同**
-    ///   （"一切新能力 = 既有机制的数据退化情形"那一条的落地）。
+    /// · **球退化：`AeroShape.Isotropic` ⇒ 任意姿态与各向同性公式逐位一致**——显式标记 `isSphere`
+    ///   （不是"三轴 CdA 相等"的数值巧合；2026-12-24 修正：`FromBox` 立方体等 CdA 盒仍走 `ProjectedCdA`
+    ///   解析投影，体对角为 √3·a²，不再被误当球）。
     ///
     /// ## 谁来调
     /// 消费者只有一个：`SpaceGameComp.ComputeGroupPhysics` 的力总和（系统系）。
@@ -37,8 +37,9 @@ namespace PioneerFramework
         public static double EffectiveArea(in AeroShape shape, DVector3 vAirUnit,
             DVector3 axisForward, DVector3 axisLeft, DVector3 axisUp)
         {
-            // 球退化（三轴精确相等）：投影面积与方向无关 ⇒ 直接返回系数（与"球"一致，也保逐位一致）
-            if (shape.IsIsotropic)
+            // 显式球退化（`AeroShape.Isotropic`）：投影面积与方向无关 ⇒ 直接返回系数（逐位一致）。
+            // 2026-12-24：不再用 `IsIsotropic`（三轴 CdA 数值相等）判定——等 CdA 盒（立方体）是盒，按投影求解。
+            if (shape.isSphere)
                 return shape.forwardCdA;
 
             // 2026-10-28：改成**盒子解析投影**（|n·轴| 加权求和）。

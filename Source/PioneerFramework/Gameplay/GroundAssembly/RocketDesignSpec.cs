@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Verse;
 
@@ -74,11 +75,68 @@ namespace PioneerFramework.GroundAssembly
             if (dockingPorts == null) dockingPorts = new List<string>();
         }
 
+        /// <summary>完整深拷贝（独立成品快照 / 订单副本用；不改原设计）。</summary>
+        public RocketDesignSpec Clone()
+        {
+            var copy = new RocketDesignSpec
+            {
+                rocketDefName = rocketDefName,
+                CabinType = CabinType,
+                frameSize = frameSize,
+                mapWidth = mapWidth,
+                mapHeight = mapHeight,
+                fuelAmount = fuelAmount,
+                parts = new List<DesignPartSpec>(),
+                payloads = new List<RocketPayloadSpec>(),
+                keepStageIds = new List<int>(keepStageIds ?? new List<int>()),
+                recoverableStageIds = new List<int>(recoverableStageIds ?? new List<int>()),
+                parallelIgnitionStageIds = new List<int>(parallelIgnitionStageIds ?? new List<int>()),
+                dockingPorts = new List<string>(dockingPorts ?? new List<string>())
+            };
+            if (parts != null)
+            {
+                foreach (DesignPartSpec? entry in parts)
+                {
+                    if (entry == null) { copy.parts.Add(null!); continue; }
+                    copy.parts.Add(new DesignPartSpec
+                    {
+                        defName = entry.defName,
+                        category = entry.category,
+                        quantity = entry.quantity,
+                        parallelCount = entry.parallelCount,
+                        installPosition = entry.installPosition,
+                        stageId = entry.stageId,
+                        blockId = entry.blockId,
+                        useExplicitPose = entry.useExplicitPose,
+                        localPosition = entry.localPosition,
+                        localRotation = entry.localRotation,
+                        parentIndex = entry.parentIndex,
+                        useShapeOverride = entry.useShapeOverride,
+                        shapeOverride = entry.shapeOverride
+                    });
+                }
+            }
+            if (payloads != null)
+            {
+                foreach (RocketPayloadSpec? payload in payloads)
+                {
+                    if (payload == null) { copy.payloads.Add(null!); continue; }
+                    copy.payloads.Add(new RocketPayloadSpec
+                    {
+                        defName = payload.defName,
+                        installPosition = payload.installPosition,
+                        quantity = payload.quantity
+                    });
+                }
+            }
+            return copy;
+        }
+
         /// <summary>
         /// 首发校验规则：正方形框架、至少 1 个推进器、至少 1 个储罐。
         /// 载荷数量限制留到接入具体安装位后实现。
         /// </summary>
-        public bool IsValid(out string failReason)
+        public bool IsValid(out string failReason, Func<string, ShipPartDef?>? catalogLookup = null)
         {
             failReason = string.Empty;
             if (frameSize < 1)
@@ -87,14 +145,23 @@ namespace PioneerFramework.GroundAssembly
                 return false;
             }
 
+            catalogLookup ??= name => string.IsNullOrEmpty(name)
+                ? null : DefDatabase<ShipPartDef>.GetNamedSilentFail(name);
             int thrusterCount = 0;
             int tankCount = 0;
             for (int i = 0; i < parts.Count; i++)
             {
                 if (parts[i] == null) continue;
+                var entry = parts[i];
+                int count = RocketDesignRules.PartCountOf(entry);
                 // 件数 = 站数 × 并联台数（2026-10-29）：并联 6 台是 6 个推进器，不是 1 个。
-                if (parts[i].category == "thruster") thrusterCount += RocketDesignRules.PartCountOf(parts[i]);
-                if (parts[i].category == "tank") tankCount += RocketDesignRules.PartCountOf(parts[i]);
+                if (entry.category == "thruster") thrusterCount += count;
+                // B9（2026-12-21）：单 part 多角色（category=thruster + presets 罐）也认；
+                // rcs-tank 保持旧口径（不算 IsValid 的"储罐"）。
+                ShipPartDef? def = catalogLookup(entry.defName);
+                bool hasTank = entry.category == "tank"
+                    || (entry.category != "rcs-tank" && def != null && PartCatalogTraits.ProvidesTank(def));
+                if (hasTank) tankCount += count;
             }
 
             if (thrusterCount < 1)

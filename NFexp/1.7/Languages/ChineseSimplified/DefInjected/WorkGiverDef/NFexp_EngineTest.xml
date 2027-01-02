@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <NFexp_EngineTest.label>执行发动机试车</NFexp_EngineTest.label>
+  <NFexp_EngineTest.verb>试车</NFexp_EngineTest.verb>
+  <NFexp_EngineTest.gerund>试车中</NFexp_EngineTest.gerund>
+  <NFexp_DeliverEngineTestMaterials.label>运送试车材料</NFexp_DeliverEngineTestMaterials.label>
+  <NFexp_DeliverEngineTestMaterials.verb>送试车材料</NFexp_DeliverEngineTestMaterials.verb>
+  <NFexp_DeliverEngineTestMaterials.gerund>运送试车材料至</NFexp_DeliverEngineTestMaterials.gerund>
+  <NFexp_GroundCrew.label>航天地勤</NFexp_GroundCrew.label>
+  <NFexp_GroundCrew.verb>地勤作业</NFexp_GroundCrew.verb>
+  <NFexp_GroundCrew.gerund>执行地勤作业</NFexp_GroundCrew.gerund>
+</LanguageData>

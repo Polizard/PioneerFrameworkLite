@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- ════════════════════════════════════════════════════════════════════
+       T9 轨道科研 A：站上基础实验设备（DMSNF_OrbitalExperiment）+ 一项普通工作。
+       · 设备可在已部署站体图内正常建造；需通电（CompPowerTrader）。
+       · 普通工作沿用原版 Research 工作类型（WorkGiver_OrbitalExperiment → JobDriver_OrbitalExperiment），
+         不新建 WorkType / 工人调度；开工与结算都核对设备所属船、当前图、供电与实际在轨状态。
+       · 完成一次以稳定工作实例 ID（craft/entity/序号）向 AerospaceProgram.Submit 交一次事件，
+         对应 AerospaceActivityDef DMSNF_Activity_OrbitalExperiment（A10，+40 数据，不生成专项记录）。
+       · 没有该实验也能完成 T8（船坞/造船链不依赖本设备或本活动）。
+       ════════════════════════════════════════════════════════════════════ -->
+
+  <ThingDef ParentName="BuildingBase">
+    <defName>DMSNF_OrbitalExperiment</defName>
+    <label>轨道科学实验舱</label>
+    <description>空间站上的基础实验设备。需持续供电，并由研究人员在操作位完成一次普通研究工作；只有设备位于已部署站体图、且所属航天器真实在轨时才能开工与结算。完成一次登记一次在轨科学实验（不要求科学实验载荷，也不生成专项记录）。</description>
+    <thingClass>Building</thingClass>
+    <graphicData>
+      <texPath>Things/Building/Ship/ShipSensorCluster</texPath>
+      <graphicClass>Graphic_Multi</graphicClass>
+      <drawSize>(2,2)</drawSize>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer>
+    <passability>PassThroughOnly</passability>
+    <pathCost>50</pathCost>
+    <blockWind>true</blockWind>
+    <fillPercent>0.5</fillPercent>
+    <size>(2,2)</size>
+    <rotatable>false</rotatable>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <uiOrder>313</uiOrder>
+    <terrainAffordanceNeeded>Light</terrainAffordanceNeeded>
+    <costList>
+      <Steel>160</Steel>
+      <ComponentIndustrial>8</ComponentIndustrial>
+    </costList>
+    <researchPrerequisites>
+      <li>DMSNF_ASP_OrbitalLogisticsHabitation</li>
+    </researchPrerequisites>
+    <statBases>
+      <MaxHitPoints>300</MaxHitPoints>
+      <WorkToBuild>3000</WorkToBuild>
+      <Flammability>0.2</Flammability>
+    </statBases>
+    <building>
+      <destroySound>BuildingDestroyed_Metal_Big</destroySound>
+      <deconstructible>true</deconstructible>
+    </building>
+    <comps>
+      <li Class="CompProperties_Power">
+        <compClass>CompPowerTrader</compClass>
+        <basePowerConsumption>120</basePowerConsumption>
+      </li>
+      <li Class="NFexp.Research.CompProperties_OrbitalExperiment">
+        <workRequired>3000</workRequired>
+      </li>
+    </comps>
+  </ThingDef>
+
+  <!-- 普通研究工作作业（沿用原版 Research 工作类型）。 -->
+  <JobDef>
+    <defName>NFexp_OrbitalExperiment</defName>
+    <driverClass>NFexp.Research.JobDriver_OrbitalExperiment</driverClass>
+    <reportString>在轨道科学实验舱执行在轨实验。</reportString>
+    <allowOpportunisticPrefix>true</allowOpportunisticPrefix>
+  </JobDef>
+
+  <WorkGiverDef>
+    <defName>NFexp_OrbitalExperiment</defName>
+    <label>执行轨道实验</label>
+    <giverClass>NFexp.Research.WorkGiver_OrbitalExperiment</giverClass>
+    <workType>Research</workType>
+    <priorityInType>55</priorityInType>
+    <verb>做轨道实验</verb>
+    <gerund>进行轨道实验</gerund>
+    <directOrderable>true</directOrderable>
+    <requiredCapacities>
+      <li>Manipulation</li>
+    </requiredCapacities>
+  </WorkGiverDef>
+</Defs>
