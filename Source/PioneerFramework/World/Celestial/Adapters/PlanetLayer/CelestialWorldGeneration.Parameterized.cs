@@ -30,7 +30,7 @@ namespace PioneerFramework.Celestial
             {
                 var f = fields[index]; var coords = layer.LongLatOf(index);
                 var query = new CelestialSurfaceEnvironmentQuery(0, coords.x, coords.y, f.ElevationMeters);
-                double temperature = terrain.Climate == null ? profile.Temperature : CelestialClimateModel.SeasonalTemperature(terrain.Climate, query);
+                double temperature = terrain.Climate == null ? profile.Temperature : CelestialClimateModel.GenerationTemperature(terrain.Climate, query);
                 // 降雨/湿度单一公式：与 CompPlanetEnvironment 的运行期采样共用 CelestialPlanetTerrain.SurfaceMoisture。
                 var moisture = CelestialPlanetTerrain.SurfaceMoisture(terrain, profile.Rainfall, profile.Swampiness, f.Moisture);
                 double rainfall = moisture.RainfallMillimeters;
@@ -45,6 +45,15 @@ namespace PioneerFramework.Celestial
                     f.MountainScore > .3 ? Hilliness.LargeHills : f.Roughness > .5 ? Hilliness.SmallHills : Hilliness.Flat;
                 layer.Tiles.Add(new SurfaceTile(new PlanetTile(index, layer)) { PrimaryBiome = biomes[biome], elevation = (float)f.ElevationMeters,
                     hilliness = hills, temperature = (float)temperature, rainfall = (float)rainfall, swampiness = (float)humidity });
+            }
+            if (layer.IsRootSurface)
+            {
+                var biomeCounts = layer.Tiles.GroupBy(t => t.PrimaryBiome?.defName ?? "?")
+                    .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+                    .Select(g => g.Key + ":" + g.Count().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                string tempRange = layer.Tiles.Count == 0 ? "n/a" : layer.Tiles.Min(t => t.temperature).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                    + ".." + layer.Tiles.Max(t => t.temperature).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+                Log.Message("[PFL Biome] root layer=" + layer.LayerID + " tiles=" + layer.Tiles.Count + " localTempC=[" + tempRange + "] biomes=" + string.Join(",", biomeCounts));
             }
             CelestialPlanetHydrologyHooks.Install();
             if ((terrain.AllowRivers || terrain.AllowLakes) && terrain.OceanBiomeId != "Ocean") throw new InvalidOperationException("Native hydrology requires the existing Ocean biome.");

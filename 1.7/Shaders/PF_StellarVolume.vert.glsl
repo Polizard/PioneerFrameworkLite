@@ -11,6 +11,7 @@ layout(set = 2, binding = 0) uniform MaterialUniforms
     vec4 _StellarDrift;
     vec4 _StellarArchHeight0;
     vec4 _StellarArchHeight1;
+    vec4 _StellarColorOverride; // FTLexp optional palette override (rgb, enable in a); 0 = original constants
 } uMaterial;
 layout(location = 0) out vec3 vLocalPosition;
 layout(location = 1) flat out vec4 vClip0;

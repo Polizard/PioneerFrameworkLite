@@ -39,6 +39,20 @@ public class CelestialPlanetClimateTests
     }
 
     [Fact]
+    public void GenerationTemperatureAddsLongitudeDiurnalTermAndQuantizesToNativeTenths()
+    {
+        // 参数化生成的瓦片温度：长期季节温度 + DiurnalAmplitude * cos(lat) * cos(lon)，并量化到原生 0.1°C 刻度。
+        var climate = new CelestialClimateXml { meanTemperatureCelsius = 20, diurnalAmplitudeCelsius = 10,
+            thermalResponseSeconds = 0, latitudeCurve = new() { new() { latitudeDegrees = 0 }, new() { latitudeDegrees = 90 } } }.Resolve();
+        Assert.Equal(30.0, CelestialClimateModel.GenerationTemperature(climate, new(0, 0, 0)), 10);
+        Assert.Equal(10.0, CelestialClimateModel.GenerationTemperature(climate, new(0, 180, 0)), 10);
+        Assert.Equal(20.0, CelestialClimateModel.GenerationTemperature(climate, new(0, 0, 90)), 10);
+        var fractional = new CelestialClimateXml { meanTemperatureCelsius = 12.36, diurnalAmplitudeCelsius = 0,
+            thermalResponseSeconds = 0, latitudeCurve = new() { new() { latitudeDegrees = 0 }, new() { latitudeDegrees = 90 } } }.Resolve();
+        Assert.Equal(12.4, CelestialClimateModel.GenerationTemperature(fractional, new(0, 0, 0)), 10);
+    }
+
+    [Fact]
     public void ConfigurationVersionMismatchAndInvalidCurveReject()
     {
         var xml = new CelestialClimateXml();

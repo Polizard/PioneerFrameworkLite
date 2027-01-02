@@ -131,6 +131,18 @@ namespace PioneerFramework.Celestial
             return Math.Clamp(temperature, -273.15, 10000);
         }
 
+        /// <summary>参数化地表生成用的局部温度：长期季节温度 + 经度/纬度昼夜项（Authored 幅度）。</summary>
+        public static double GenerationTemperature(CelestialClimateConfiguration climate, CelestialSurfaceEnvironmentQuery query)
+        {
+            double seasonal = SeasonalTemperature(climate, query);
+            double lat = query.LatitudeDegrees * Math.PI / 180.0;
+            double lon = query.LongitudeDegrees * Math.PI / 180.0;
+            double local = seasonal + climate.DiurnalAmplitudeCelsius * Math.Cos(lat) * Math.Cos(lon);
+            // 原生瓦片温度以 0.1°C 为最小刻度：生成时就量化到同一刻度，避免读档量化与存盘预测在边界值上分歧。
+            double clamped = Math.Clamp(local, -273.15, 10000);
+            return Math.Round(clamped * 10.0, MidpointRounding.AwayFromZero) / 10.0;
+        }
+
         /// <summary>
         /// 地表温度。<paramref name="authoredPhaseRadians"/> 允许适配层用**已提交物理太阳的实际小时角**（0 = 本地正午）
         /// 代替日历 tick 驱动的 Authored 日相位；传 null 保留旧日历相位。只有 Authored 分支读它。

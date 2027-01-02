@@ -25,8 +25,8 @@ public class PFViewStellarS3BTests
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
 
     private static readonly string[] FrameUniformNames =
-        { "_StellarEye", "_StellarTime", "_StellarParams", "_StellarDrift", "_StellarArchHeight0", "_StellarArchHeight1" };
-    private static readonly int[] FrameUniformOffsets = { 0, 16, 32, 48, 64, 80 };
+        { "_StellarEye", "_StellarTime", "_StellarParams", "_StellarDrift", "_StellarArchHeight0", "_StellarArchHeight1", "_StellarColorOverride" };
+    private static readonly int[] FrameUniformOffsets = { 0, 16, 32, 48, 64, 80, 96 };
 
     private static string ShaderPath =>
         Path.Combine(AppContext.BaseDirectory, "Shaders", "PF_StellarComposite.frag.glsl");
@@ -180,7 +180,7 @@ public class PFViewStellarS3BTests
         var layout = Waylith.Rendering.ShaderMetadataParser.ExtractMaterialLayout(source, name);
         Assert.False(layout.HasErrors);
         // 与恒星 shader 共用同一 96 B / 6×vec4 帧 uniform 布局（C# 侧同一套 SetVector）。
-        Assert.Equal(96, layout.UniformSize);
+        Assert.Equal(112, layout.UniformSize);
         Assert.Equal(FrameUniformNames, layout.UniformSlots.Select(slot => slot.PropertyName));
         Assert.Equal(FrameUniformOffsets, layout.UniformSlots.Select(slot => slot.Offset));
         var slot = Assert.Single(layout.TextureSlots);

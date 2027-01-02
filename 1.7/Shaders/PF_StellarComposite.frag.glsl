@@ -34,6 +34,7 @@ layout(set = 2, binding = 0) uniform MaterialUniforms
     vec4 _StellarDrift;
     vec4 _StellarArchHeight0;
     vec4 _StellarArchHeight1;
+    vec4 _StellarColorOverride; // FTLexp optional palette override (rgb, enable in a); 0 = original constants
 } uMaterial;
 layout(set = 2, binding = 1) uniform sampler2D _StellarStarTex;
 

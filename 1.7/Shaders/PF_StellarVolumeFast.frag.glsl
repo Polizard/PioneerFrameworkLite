@@ -34,7 +34,16 @@ layout(set = 2, binding = 0) uniform MaterialUniforms
     vec4 _StellarDrift;
     vec4 _StellarArchHeight0;
     vec4 _StellarArchHeight1;
+    vec4 _StellarColorOverride; // FTLexp optional palette override (rgb, enable in a); 0 = original constants
 } uMaterial;
+
+// FTLexp color override: alpha > 1.5 enables data-driven palette; otherwise original hardcoded palette is kept.
+bool stellarColorOverrideEnabled() { return uMaterial._StellarColorOverride.a > 1.5; }
+vec3 stellarPhotosphereBase() { return stellarColorOverrideEnabled() ? uMaterial._StellarColorOverride.rgb * 2.8 : vec3(2.70,1.60,.50); }
+vec3 stellarFineBase() { return stellarColorOverrideEnabled() ? uMaterial._StellarColorOverride.rgb * .85 : vec3(.85,.65,.27); }
+vec3 stellarChromosphereBase() { return stellarColorOverrideEnabled() ? uMaterial._StellarColorOverride.rgb * 3.5 : vec3(3.5,.82,.09); }
+vec3 stellarCoronaBase() { return stellarColorOverrideEnabled() ? uMaterial._StellarColorOverride.rgb * 4.6 : vec3(4.6,1.10,.13); }
+vec3 stellarGlowBase() { return stellarColorOverrideEnabled() ? uMaterial._StellarColorOverride.rgb * .95 : vec3(.95,.24,.035); }
 
 float hash(vec3 p)
 {
@@ -180,10 +189,10 @@ vec3 photosphereColor(vec3 q, vec3 local, float r, float phase)
     float heat = surfaceHeat * (.94 + .12 * convection);
     float spot = pow(max(dot(q, normalize(vec3(-.44,.24,.85))), 0.0), 900.0);
     heat *= 1.0 - spot * .28;
-    vec3 photosphere = vec3(2.70,1.60,.50) * heat + vec3(.85,.65,.27) * fifth(fine);
+    vec3 photosphere = stellarPhotosphereBase() * heat + stellarFineBase() * fifth(fine);
     float cooling = smoothstep(.975, 1.13, r - height);
-    vec3 chromosphere = mix(photosphere, vec3(3.5,.82,.09) * heat, cooling * .80);
-    vec3 coronaColor = vec3(4.6,1.10,.13) * (.65 + stream * .7);
+    vec3 chromosphere = mix(photosphere, stellarChromosphereBase() * heat, cooling * .80);
+    vec3 coronaColor = stellarCoronaBase() * (.65 + stream * .7);
     return mix(coronaColor, chromosphere, photoDensity / max(density, .00001));
 }
 
@@ -298,7 +307,7 @@ void main()
                 float loopsDensity = (r > .98 && r < 1.42) ? prominences(local, phase) * uMaterial._StellarTime.w * 5.0 : 0.0;
                 float density = corona + loopsDensity;
                 float alpha = 1.0 - exp(-density * stepSize);
-                vec3 coronaColor = vec3(4.6,1.10,.13) * (.65 + stream * .7);
+        vec3 coronaColor = stellarCoronaBase() * (.65 + stream * .7);
                 radiance += (1.0 - opacity) * coronaColor * alpha;
                 opacity += (1.0 - opacity) * alpha;
                 if (opacity > .997) break;
@@ -307,7 +316,7 @@ void main()
         }
     }
 
-    radiance += vec3(.95,.24,.035) * uMaterial._StellarParams.z * glow;
+    radiance += stellarGlowBase() * uMaterial._StellarParams.z * glow;
     if (opacity < .0001 && max(radiance.r, max(radiance.g, radiance.b)) < .00001) discard;
     writeDepth(eye, ray, depthT);
     vec3 color = pow(1.0 - exp(-max(radiance, vec3(0.0)) * .76), vec3(.4545));
