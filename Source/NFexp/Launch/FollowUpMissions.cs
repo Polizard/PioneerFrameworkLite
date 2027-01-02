@@ -139,6 +139,9 @@ namespace NFexp.Launch
                     case AerospaceConstants.EventShuttleFlight:
                         source = "ReentryFlightService（missionKind=Shuttle）：单件 DMSNF_ShuttleVehicle 真实入轨→离轨→再入→PFL 安全接地/回收后提交 ShuttleFlight/Shuttle";
                         break;
+                    case AerospaceConstants.EventOrbitalExperiment:
+                        source = "T9 轨道科研 A：已部署站体上通电的 DMSNF_OrbitalExperiment 完成一次普通工作，OrbitalScienceCore 以稳定工作实例 ID 提交 OrbitalExperiment/OrbitalExperiment（断电/地面/不在轨不结算）";
+                        break;
                     default:
                         source = "未知事件来源";
                         break;

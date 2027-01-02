@@ -9,7 +9,7 @@ namespace NFexp.Ground;
 public static class FlightDesignCheck
 {
     // 界面和下单共用一份只读检查。工位蓝图、材料、布局仍由 PFL 复核。
-    public static string? Issue(RocketDesignSpec? design, bool simple, Func<string,ShipPartDef?>? lookup = null)
+    public static string? Issue(RocketDesignSpec? design, bool simple, Func<string,ShipPartDef?>? lookup = null, bool requirePayloadBay = true)
     {
         if (design?.parts is not { Count: > 0 }) return "PartMissing";
         if (simple && !FirstFlightPreset.MatchesSoundingDesign(design)) return "SoundingOnly";
@@ -36,7 +36,7 @@ public static class FlightDesignCheck
             }
         }
         if (!control) return "NeedCore";
-        if (!bay && !FirstFlightPreset.MatchesShuttle(design)) return "NeedBay";
+        if (requirePayloadBay && !bay && !FirstFlightPreset.MatchesShuttle(design)) return "NeedBay";
         if (!tank) return "NoTanks";
         if (!engine) return "NeedEngine";
         return null;

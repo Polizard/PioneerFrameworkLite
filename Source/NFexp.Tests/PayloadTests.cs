@@ -326,6 +326,20 @@ namespace NFexp.Tests
             public void Dispose() => Current.Game = previous;
         }
 
+        [Fact]
+        public void RecoveryRequiresWorkerEvenForACompleteManifest()
+        {
+            using var game = new FakeGameScope();
+            var pad = new ThingWithComps { def = FakeDef("DMSNF_SimpleLaunchPad") };
+            var manifest = NewManifest(pad);
+            var science = FakeThing(FakeDef(PayloadCatalog.ScienceDefName),55);
+            Assert.True(manifest.TryLoad(science,out var why), why);
+            Assert.True(manifest.TryTakeForLaunch(out _,out _));
+            Assert.False(manifest.TryRecoverToMap(null,IntVec3.Invalid,out _));
+            Assert.Same(science,Assert.Single(manifest.Items));
+            Assert.Equal(PayloadManifestStatus.InFlight,manifest.Status);
+        }
+
         private static ThingDef FakeDef(string defName, int stackLimit = 1)
             => new ThingDef
             {
@@ -360,6 +374,24 @@ namespace NFexp.Tests
             };
             Assert.Equal(new IntVec3(10, 0, 20), CompPayloadManifest.PadSearchCenter(pad5));
             Assert.Equal(IntVec3.Invalid, CompPayloadManifest.PadSearchCenter(null));
+        }
+
+        [Fact]
+        public void OnlyTheCurrentMapCanOwnALoosePayload()
+        {
+            using var scope = new FakeGameScope();
+            var map = (Map)RuntimeHelpers.GetUninitializedObject(typeof(Map));
+            var other = (Map)RuntimeHelpers.GetUninitializedObject(typeof(Map));
+            scope.Game.Maps.Add(map);
+            Thing item = FakeThing(FakeDef(PayloadCatalog.ScienceDefName), 101);
+            item.holdingOwner = new ThingOwner<Thing>(map);
+            Assert.True(CompPayloadManifest.HeldElsewhere(item));
+            typeof(Thing).GetField("mapIndexOrState", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(item, (sbyte)0);
+            Assert.True(item.Spawned);
+            Assert.False(CompPayloadManifest.HeldElsewhere(item));
+            item.holdingOwner = new ThingOwner<Thing>(other);
+            Assert.True(CompPayloadManifest.HeldElsewhere(item));
         }
 
         [Fact]

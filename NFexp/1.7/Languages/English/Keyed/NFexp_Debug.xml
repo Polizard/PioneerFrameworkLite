@@ -53,7 +53,7 @@
   <NFexp_Debug_Act_StandForceExplosion>Force next outcome: explosion (and record accident baseline)</NFexp_Debug_Act_StandForceExplosion>
   <NFexp_Debug_Act_StandForceDetach>Force next outcome: detach (and record accident baseline)</NFexp_Debug_Act_StandForceDetach>
   <NFexp_Debug_Act_StandClearForce>Clear forced outcome (ClearForcedOutcome)</NFexp_Debug_Act_StandClearForce>
-  <NFexp_Debug_Act_StandCancel>Cancel test (CancelTest; pre-ignition stock returns to ground)</NFexp_Debug_Act_StandCancel>
+  <NFexp_Debug_Act_StandCancel>Cancel test and queue unused supplies for unloading</NFexp_Debug_Act_StandCancel>
   <NFexp_Debug_Act_StandAccidentCheck>Show accident-not-counted comparison (success/data/records before/after)</NFexp_Debug_Act_StandAccidentCheck>
   <NFexp_Debug_Act_DesignReport>Show expanded parts/geometry/materials/reservations/workers &amp; paths/order &amp; thing IDs</NFexp_Debug_Act_DesignReport>
   <NFexp_Debug_Act_LoadCenterPreset>Load twin-engine first-flight preset into assembly center</NFexp_Debug_Act_LoadCenterPreset>
@@ -72,16 +72,16 @@
   <NFexp_Debug_Act_OrderReport>Show order and thing ID list</NFexp_Debug_Act_OrderReport>
   <NFexp_Debug_Act_FuelingReport>Show payload ownership, per-tank kg, free room, supply range, conservation, launch initial values</NFexp_Debug_Act_FuelingReport>
   <NFexp_Debug_Act_PayloadState>Show payload ownership and mass delta (empty/science/comms/remote)</NFexp_Debug_Act_PayloadState>
-  <NFexp_Debug_Act_LoadScience>Load: real science payload (TryLoadFromNearby; spawns one if absent)</NFexp_Debug_Act_LoadScience>
-  <NFexp_Debug_Act_LoadComms>Load: comms/nav payload (TryLoadFromNearby)</NFexp_Debug_Act_LoadComms>
-  <NFexp_Debug_Act_LoadRemote>Load: remote sensing payload (TryLoadFromNearby)</NFexp_Debug_Act_LoadRemote>
-  <NFexp_Debug_Act_UnloadPayload>Unload payload to map (empty bay)</NFexp_Debug_Act_UnloadPayload>
+  <NFexp_Debug_Act_LoadScience>[Skip crew] Load: real science payload (TryLoadFromNearby; spawns one if absent)</NFexp_Debug_Act_LoadScience>
+  <NFexp_Debug_Act_LoadComms>[Skip crew] Load: comms/nav payload (TryLoadFromNearby)</NFexp_Debug_Act_LoadComms>
+  <NFexp_Debug_Act_LoadRemote>[Skip crew] Load: remote sensing payload (TryLoadFromNearby)</NFexp_Debug_Act_LoadRemote>
+  <NFexp_Debug_Act_UnloadPayload>[Skip crew] Unload payload to map (empty bay)</NFexp_Debug_Act_UnloadPayload>
   <NFexp_Debug_Act_SetStore0>Set propellant supply 0 units (0 kg)</NFexp_Debug_Act_SetStore0>
   <NFexp_Debug_Act_SetStore500>Set propellant supply 500 units (50,000 kg)</NFexp_Debug_Act_SetStore500>
   <NFexp_Debug_Act_SetStore1000>Set propellant supply 1000 units (100,000 kg)</NFexp_Debug_Act_SetStore1000>
   <NFexp_Debug_Act_TogglePump>Stop/resume auto fueling (order.autoFuel)</NFexp_Debug_Act_TogglePump>
-  <NFexp_Debug_Act_PumpNow>Manual pump once (PumpNow 40,000 kg; print conservation before/after)</NFexp_Debug_Act_PumpNow>
-  <NFexp_Debug_Act_DrainNow>Drain 20,000 kg back to stores (DrainNow; print conservation)</NFexp_Debug_Act_DrainNow>
+  <NFexp_Debug_Act_PumpNow>[Skip crew] Manual pump once (PumpNow 40,000 kg; print conservation before/after)</NFexp_Debug_Act_PumpNow>
+  <NFexp_Debug_Act_DrainNow>[Skip crew] Drain 20,000 kg back to stores (DrainNow; print conservation)</NFexp_Debug_Act_DrainNow>
   <NFexp_Debug_Act_MoveStoreOut>Move propellant store out of range (keeps stored kg)</NFexp_Debug_Act_MoveStoreOut>
   <NFexp_Debug_Act_MoveStoreBack>Move propellant store back in range</NFexp_Debug_Act_MoveStoreBack>
   <NFexp_Debug_Act_ContendLastFuel>Two pads contend for last fuel batch (conservation/no double-spend)</NFexp_Debug_Act_ContendLastFuel>

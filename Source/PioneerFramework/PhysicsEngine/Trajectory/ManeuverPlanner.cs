@@ -51,7 +51,6 @@ namespace PioneerFramework
         public static float PredictionTimeSec => ActivePlanner?.predictionTimeSeconds ?? 0f;
 
         private const float SliderHeight = 22f;
-        private const float LabelWidth = 150f;
         private const float SliderRange = 1000f;
         private const float NormalSliderRange = 500f;
         private const float MaxTimeSeconds = 3600f;
@@ -66,8 +65,8 @@ namespace PioneerFramework
         // 窗口尺寸：两个页签各一套（2026-11-20 用户「机动规划窗口太拥挤」）。
         // 规划页签按 `PlanEditorView` 的设计宽度给（左列表 200 + 右参数面板 ≈ 620 ⇒ 860）；
         // 滑条页签沿用旧尺寸（它本来就是按 400 排的）。
-        private const float WindowWidth = 400f;
-        private const float WindowHeight = 590f;
+        private const float WindowWidth = 460f;
+        private const float WindowHeight = 600f;
         private const float PlanWindowWidth = 860f;
         private const float PlanWindowHeight = 620f;
 
@@ -136,7 +135,7 @@ namespace PioneerFramework
         public static bool TryOpen(int groupId)
         {
             var group = SpaceGameComp.GetCached()?.GetGroupById(groupId);
-            if (group == null) return false;
+            if (group == null || !WorldGroupAccess.IsCurrent(group)) return false;
             Find.WindowStack.Add(new ManeuverPlanner(group));
             return true;
         }
@@ -165,6 +164,7 @@ namespace PioneerFramework
                 }
             }
 
+            doCloseX = true;
             forcePause = true;
             closeOnAccept = false;
             closeOnCancel = true;
@@ -174,9 +174,11 @@ namespace PioneerFramework
             RebuildOrbitPreview();
         }
 
-        public override Vector2 InitialSize => tab == 0
-            ? new Vector2(PlanWindowWidth, PlanWindowHeight)
-            : new Vector2(WindowWidth, WindowHeight);
+        private string sliderFeedback = "";
+        private bool feedbackSuccess;
+        private Vector2 sliderScroll;
+        public override Vector2 InitialSize => new(Mathf.Min(UI.screenWidth - 24, tab == 0 ? PlanWindowWidth : WindowWidth),
+            Mathf.Min(UI.screenHeight - 30, tab == 0 ? PlanWindowHeight : WindowHeight));
 
         /// <summary>
         /// 切页签时同步窗口尺寸（2026-11-20）：规划页签要宽、滑条页签维持旧尺寸。
@@ -186,6 +188,8 @@ namespace PioneerFramework
         {
             if (tab == next) return;
             tab = next;
+            if (tab == 0) planView?.RestorePreview();
+            else RebuildOrbitPreview();
             Vector2 size = InitialSize;
             windowRect.size = size;
             windowRect.x = Mathf.Clamp(windowRect.x, 0f, Mathf.Max(0f, UI.screenWidth - size.x));
@@ -194,30 +198,37 @@ namespace PioneerFramework
 
         public override void DoWindowContents(Rect inRect)
         {
+            if (!WorldGroupAccess.IsCurrent(group)) { Close(); return; }
             Text.Font = GameFont.Medium;
             Widgets.Label(new Rect(0f, 0f, inRect.width, 30f),
-                $"机动规划 - Group {group.GroupId}");
+                "PFW_PlannerTitle".Translate(group.GroupId));
             Text.Font = GameFont.Small;
 
             // ── 页签（2026-11-20）：规划器从队列窗拿出来，滑条与预览原样保留 ──
             const float tabW = 150f;
             var tab0 = new Rect(0f, 32f, tabW, 28f);
             var tab1 = new Rect(tabW + 6f, 32f, tabW, 28f);
-            var selBg = new Color(0.18f, 0.42f, 0.55f, 0.85f);
-            if (tab == 0) Widgets.DrawBoxSolid(tab0, selBg);
-            else Widgets.DrawBoxSolid(tab1, selBg);
-            if (Widgets.ButtonText(tab0, "规划机动（操作）")) SwitchTab(0);
-            if (Widgets.ButtonText(tab1, "手动滑条")) SwitchTab(1);
+            if (PlanEditorView.Choice(tab0, "PFW_Operations".Translate(), tab == 0)) SwitchTab(0);
+            if (PlanEditorView.Choice(tab1, "PFW_Sliders".Translate(), tab == 1)) SwitchTab(1);
 
             var body = new Rect(0f, 64f, inRect.width, inRect.height - 64f);
             if (tab == 0)
             {
-                planView ??= new PlanEditorView(group.GroupId) { OnPlanPreview = PreviewPlan };
-                planView.Draw(body);
+                planView ??= new PlanEditorView(group.GroupId)
+                {
+                    OnPlanPreview = PreviewPlan,
+                    OnPreviewCleared = () => { previewComputed = false; orbitSegments.Clear(); }
+                };
+                GUI.BeginGroup(body);
+                try { planView.Draw(body.AtZero()); }
+                finally { GUI.EndGroup(); }
             }
             else
             {
-                DrawSliderTab(body);
+                Rect view = new(0, 0, body.width - 18, 492);
+                Widgets.BeginScrollView(body, ref sliderScroll, view);
+                try { DrawSliderTab(view); }
+                finally { Widgets.EndScrollView(); }
             }
         }
 
@@ -230,8 +241,8 @@ namespace PioneerFramework
             float y = 0f;
 
             // 时间滑块
-            Widgets.Label(new Rect(0f, y, LabelWidth, SliderHeight),
-                $"机动时间: {maneuverTimeDeltaSeconds:F0}s");
+            Widgets.Label(new Rect(0f, y, inRect.width, SliderHeight),
+                "PFW_Delay".Translate(maneuverTimeDeltaSeconds.ToString("F0")));
             y += SliderHeight;
             float newTime = Widgets.HorizontalSlider(
                 new Rect(0f, y, inRect.width, SliderHeight),
@@ -246,8 +257,8 @@ namespace PioneerFramework
             // 真实预览模式切换（有中心天体的群组可用）
             if (group.CelestialBodyId >= 0)
             {
-                string modeLabel = CurrentPreviewMode == PreviewMode.Perturbed ? "真实(摄动)" : "开普勒";
-                if (Widgets.ButtonText(new Rect(0f, y, inRect.width, ButtonHeight), "预览模式: " + modeLabel))
+                string modeLabel = (CurrentPreviewMode == PreviewMode.Perturbed ? "PFW_Perturbed" : "PFW_Kepler").Translate();
+                if (Widgets.ButtonText(new Rect(0f, y, inRect.width, ButtonHeight), modeLabel))
                 {
                     CurrentPreviewMode = CurrentPreviewMode == PreviewMode.Kepler
                         ? PreviewMode.Perturbed
@@ -259,7 +270,7 @@ namespace PioneerFramework
 
             // 预测时间滑块
             Widgets.Label(new Rect(0f, y, inRect.width, SliderHeight),
-                $"预测 t: {predictionTimeSeconds:F0}s");
+                "PFW_Forecast".Translate(predictionTimeSeconds.ToString("F0")));
             y += SliderHeight;
             float newPrediction = Widgets.HorizontalSlider(
                 new Rect(0f, y, inRect.width, SliderHeight),
@@ -271,8 +282,8 @@ namespace PioneerFramework
             y += SliderHeight + 4f;
 
             // 径向 dV
-            Widgets.Label(new Rect(0f, y, LabelWidth, SliderHeight),
-                $"径向 (R): {radialDV:F0} m/s");
+            Widgets.Label(new Rect(0f, y, inRect.width, SliderHeight),
+                "PFW_Radial".Translate(radialDV.ToString("F0")));
             y += SliderHeight;
             float newRadial = Widgets.HorizontalSlider(
                 new Rect(0f, y, inRect.width, SliderHeight),
@@ -281,8 +292,8 @@ namespace PioneerFramework
             y += SliderHeight + 4f;
 
             // 切向 dV
-            Widgets.Label(new Rect(0f, y, LabelWidth, SliderHeight),
-                $"切向 (T): {tangentialDV:F0} m/s");
+            Widgets.Label(new Rect(0f, y, inRect.width, SliderHeight),
+                "PFW_Tangential".Translate(tangentialDV.ToString("F0")));
             y += SliderHeight;
             float newTangential = Widgets.HorizontalSlider(
                 new Rect(0f, y, inRect.width, SliderHeight),
@@ -290,9 +301,11 @@ namespace PioneerFramework
             if (Mathf.Abs(newTangential - tangentialDV) > 0.1f) { tangentialDV = newTangential; previewDirty = true; }
             y += SliderHeight + 4f;
 
+            DrawPresetButtons(ref y, inRect.width);
+
             // 法向 dV
-            Widgets.Label(new Rect(0f, y, LabelWidth, SliderHeight),
-                $"法向 (N): {normalDV:F0} m/s");
+            Widgets.Label(new Rect(0f, y, inRect.width, SliderHeight),
+                "PFW_Normal".Translate(normalDV.ToString("F0")));
             y += SliderHeight;
             float newNormal = Widgets.HorizontalSlider(
                 new Rect(0f, y, inRect.width, SliderHeight),
@@ -300,45 +313,39 @@ namespace PioneerFramework
             if (Mathf.Abs(newNormal - normalDV) > 0.1f) { normalDV = newNormal; previewDirty = true; }
             y += SliderHeight + 4f;
 
-            // 预设按钮
-            DrawPresetButtons(ref y, inRect.width);
-
             // 轨道要素显示
             y += 4f;
             Widgets.Label(new Rect(0f, y, inRect.width, LabelHeight),
-                $"当前: Pe={currentPe / 1000.0:F0}km Ap={currentAp / 1000.0:F0}km 倾角={currentInclination * Mathf.Rad2Deg:F1}°");
+                "PFW_Before".Translate((currentPe / 1000).ToString("F0"), (currentAp / 1000).ToString("F0"), (currentInclination * Mathf.Rad2Deg).ToString("F1")));
             y += LabelHeight;
             Widgets.Label(new Rect(0f, y, inRect.width, LabelHeight),
-                $"机动后: Pe={postPe / 1000.0:F0}km Ap={postAp / 1000.0:F0}km |dV|={dVTotal:F1} m/s");
+                "PFW_After".Translate((postPe / 1000).ToString("F0"), (postAp / 1000).ToString("F0"), dVTotal.ToString("F1")));
             y += LabelHeight + 4f;
 
-            // 确认按钮
-            if (Widgets.ButtonText(new Rect(0f, y, inRect.width, ButtonHeight), "确 认 机 动"))
-            {
-                ConfirmManeuver();
-            }
-            y += ButtonHeight + 4f;
-
-            // 添加至队列（不关闭规划器）
-            if (Widgets.ButtonText(new Rect(0f, y, inRect.width, ButtonHeight), "加入队列 (继续规划)"))
-            {
-                ConfirmManeuver();
-                ResetSliders();
-            }
-            y += ButtonHeight + 4f;
-
-            // 清除队列
-            if (Widgets.ButtonText(new Rect(0f, y, inRect.width, ButtonHeight), "清除所有机动规划"))
-            {
-                group.ClearManeuvers();
-                RebuildOrbitPreview();
-            }
-            y += ButtonHeight + 4f;
-
-            // 关闭
-            if (Widgets.ButtonText(new Rect(0f, y, inRect.width, ButtonHeight), "关闭"))
-            {
+            if (Widgets.ButtonText(new Rect(0, y, inRect.width, ButtonHeight), "PFW_AddContinue".Translate()))
+                ConfirmManeuver(true);
+            y += ButtonHeight + 4;
+            if (Widgets.ButtonText(new Rect(0, y, inRect.width, ButtonHeight), "PFW_AddClose".Translate()))
+                ConfirmManeuver(false);
+            y += ButtonHeight + 8;
+            float half = (inRect.width - 12) / 2;
+            GUI.color = new Color(1, .72f, .52f);
+            bool prev = GUI.enabled;
+            GUI.enabled = prev && (group.plannedManeuvers.Count > 0 || group.HasRendezvousGuidance);
+            if (Widgets.ButtonText(new Rect(0, y, half, ButtonHeight), "PFW_ClearMenu".Translate()) && GUI.enabled)
+                WorldGroupAccess.ConfirmClear(group.GroupId, () => { sliderFeedback = ""; RebuildOrbitPreview(); });
+            GUI.enabled = prev;
+            GUI.color = Color.white;
+            if (Widgets.ButtonText(new Rect(half + 12, y, half, ButtonHeight), "PFW_Close".Translate()))
                 Close();
+
+            if (sliderFeedback.Length > 0)
+            {
+                GUI.color = feedbackSuccess ? new Color(.55f, 1f, .68f) : new Color(1f, .72f, .52f);
+                var message = new Rect(0, y + ButtonHeight + 6, inRect.width, 22);
+                Widgets.Label(message, sliderFeedback.Truncate(message.width));
+                TooltipHandler.TipRegion(message, sliderFeedback);
+                GUI.color = Color.white;
             }
 
             // 脏标记刷新
@@ -352,12 +359,13 @@ namespace PioneerFramework
         private void DrawPresetButtons(ref float y, float width)
         {
             float btnY = y;
+            Widgets.Label(new Rect(0, y, width - 256, 22), "Δv T");
             // 快速预设：±10, ±100
             string[] labels = ["-100", "-10", "+10", "+100"];
             float[] values = [-100f, -10f, 10f, 100f];
             for (int i = 0; i < 4; i++)
             {
-                float bx = i * (PresetButtonWidth + 4f);
+                float bx = width - 4 * (PresetButtonWidth + 4f) + i * (PresetButtonWidth + 4f);
                 if (Widgets.ButtonText(new Rect(bx, btnY, PresetButtonWidth, 22f), labels[i]))
                 {
                     tangentialDV += values[i];
@@ -757,11 +765,17 @@ namespace PioneerFramework
             previewComputed = true;
         }
 
-        private void ConfirmManeuver()
+        private void ConfirmManeuver(bool keepOpen)
         {
+            if (!WorldGroupAccess.IsCurrent(group)) { WorldGroupAccess.Reject(); return; }
+            feedbackSuccess = false;
+            if (radialDV == 0 && tangentialDV == 0 && normalDV == 0)
+            {
+                sliderFeedback = "PFW_Zero".Translate();
+                return;
+            }
             // 圆轨位置/速度用 physicsTick 基准 + 解析速度（与物理一致）
             double physicsTickNow = TimeScaleManager.GetPhysicsTickSafe();
-            int now = Find.TickManager.TicksGame;
             DVector3 pos, vel;
             if (group.IsCircularOrbit)
             {
@@ -774,35 +788,40 @@ namespace PioneerFramework
                 vel = group.CurrentOrbit.velocitySystem.v;
             }
 
-            // ECC-3：圆轨退出改为显式 tick + 保留 OrbitKeeping（不再手工保存/恢复 whitelist）。
+            var mgr = CelestialBodyManager.GetCached() ?? Current.Game?.GetComponent<CelestialBodyManager>();
+            if (!OrbitAdapter.TryToOrbitView(group, mgr, physicsTickNow, out OrbitView ov))
+            {
+                sliderFeedback = "PFW_NoOrbit".Translate();
+                return;
+            }
+            // 圆轨使用提交时刻的解析状态构建预览。入队成功前不改变飞行模式。
+            var relative = group.GetBodyState(physicsTickNow);
+            DVector3 localPos = relative.pos.v, localVel = relative.vel.v;
             if (group.IsCircularOrbit)
-                group.ExitCircularOrbit(physicsTickNow, preserveOrbitKeeping: group.HasOrbitKeeping);
+            {
+                localPos = FrameConvert.SystemToBody((SystemVec3)pos, group.GetCentralBodyOffset(physicsTickNow)).v;
+                localVel = FrameConvert.SystemToBodyVelocity((SystemVec3)vel, group.GetCentralBodyVelocity(physicsTickNow)).v;
+                ov = OrbitView.FromGameStateVectors(localPos, localVel, ov.mu, physicsTickNow,
+                    (DVector3)ov.equatorialAxis, ov.bodyRadius, ov.soiRadiusApprox, ov.angularVelocity);
+            }
 
-            // R/T/N 基向量用中心天体相对坐标（group.positionBody/Velocity 由 SpaceGameComp 每帧同步）
-            DVector3 dV = OrbitMath.GetDeltaVSystem(group.positionBody, group.velocityBody, radialDV, tangentialDV, normalDV);
+            // R/T/N 基向量用中心天体相对坐标（localPos/Velocity 由 SpaceGameComp 每帧同步）
+            DVector3 dV = OrbitMath.GetDeltaVSystem(localPos, localVel, radialDV, tangentialDV, normalDV);
             double radDV, tanDV, normDV;
-            OrbitMath.DeltaVSystemToComponents(group.positionBody, group.velocityBody, dV, out radDV, out tanDV, out normDV);
+            OrbitMath.DeltaVSystemToComponents(localPos, localVel, dV, out radDV, out tanDV, out normDV);
 
-            Log.Message($"[ManeuverPlanner] Group {group.GroupId} plan localFrame: bodyId={group.CelestialBodyId} |pos|={group.positionBody.magnitude / 1000.0:F0}km |vel|={group.velocityBody.magnitude:F1} m/s |dV|={dV.magnitude:F1} m/s");
+            Log.Message($"[ManeuverPlanner] Group {group.GroupId} plan localFrame: bodyId={group.CelestialBodyId} |pos|={localPos.magnitude / 1000.0:F0}km |vel|={localVel.magnitude:F1} m/s |dV|={dV.magnitude:F1} m/s");
 
             // 为预览缓存生成中心天体参考系的轨道点
             double centralGM;
             DVector3 centralOffset;
             centralGM = spaceGame.GetBodyGM(group.CelestialBodyId);
             centralOffset = plannedCentralOffset;
-            var currentLocalPts = OrbitMath.GetOrbitPoints(group.positionBody, group.velocityBody, 60, centralGM);
-            var postLocalPts = OrbitMath.GetPostManeuverOrbitPoints(group.positionBody, group.velocityBody, dV, 60, centralGM);
+            var currentLocalPts = OrbitMath.GetOrbitPoints(localPos, localVel, 60, centralGM);
+            var postLocalPts = OrbitMath.GetPostManeuverOrbitPoints(localPos, localVel, dV, 60, centralGM);
             var currentOrbitPts = currentLocalPts.ConvertAll(p => p + centralOffset);
             var postOrbitPts = postLocalPts.ConvertAll(p => p + centralOffset);
 
-            // 2026-10-27：**走唯一入队口** `OrbitAdapter.TryQueuePlan`（此前手工拼 PlannedManeuver
-            // ⇒ 手排计划不带 plannedDvBody，执行侧只能退回分量重分解）。
-            var mgr = CelestialBodyManager.GetCached() ?? Current.Game?.GetComponent<CelestialBodyManager>();
-            if (!OrbitAdapter.TryToOrbitView(group, mgr, physicsTickNow, out OrbitView ov))
-            {
-                Messages.Message("无法获取当前轨道，机动未排入。", MessageTypeDefOf.RejectInput, false);
-                return;
-            }
             var nodes = new List<PlanNode>
             {
                 new PlanNode(dV, physicsTickNow + maneuverTimeDeltaSeconds, PlanOwner.Manual),
@@ -816,12 +835,17 @@ namespace PioneerFramework
                     return m;
                 }))
             {
-                Messages.Message($"机动未排入：{queueReason}", MessageTypeDefOf.RejectInput, false);
+                sliderFeedback = "PFW_Refused".Translate(queueReason);
                 return;
             }
             Log.Message($"[ManeuverPlanner] Confirmed maneuver for Group {group.GroupId}: R={radDV:F1} T={tanDV:F1} N={normDV:F1} dt={maneuverTimeDeltaSeconds:F0}s");
 
-            Close();
+            if (group.IsCircularOrbit)
+                group.ExitCircularOrbit(physicsTickNow, preserveOrbitKeeping: group.HasOrbitKeeping);
+            if (!keepOpen) { Close(); return; }
+            ResetSliders();
+            feedbackSuccess = true;
+            sliderFeedback = "PFW_Added".Translate(group.GroupId, group.plannedManeuvers.Count);
         }
 
         public override void Close(bool doCloseSound = true)

@@ -36,6 +36,25 @@ namespace PioneerFramework.Ships
         }
     }
 
+    /// <summary>T7 待施工站用甲板格（持久化）：已列入扩建计划但尚未释放蓝图的连通格。</summary>
+    public sealed class PendingDeckConstruction : IExposable
+    {
+        public IntVec3 cell;
+        [NoTranslate]
+        public string defName = "";
+        /// <summary>排队时所在的活动船坞/目标船（无则 -1）；取消订单清待建时用于精确匹配。</summary>
+        public int shipyardId = -1;
+        public int craftId = -1;
+
+        public void ExposeData()
+        {
+            Scribe_Values.Look(ref cell, "cell");
+            Scribe_Values.Look(ref defName, "defName", "");
+            Scribe_Values.Look(ref shipyardId, "shipyardId", -1);
+            Scribe_Values.Look(ref craftId, "craftId", -1);
+        }
+    }
+
     /// <summary>
     /// 单张地图的甲板归属事实源。持久化每船格集合；运行时维护 compact ushort[] 索引，
     /// 单格增删 O(1)，结构变化才重建（不逐 Tick 扫图、不为每格建对象）。
@@ -44,14 +63,17 @@ namespace PioneerFramework.Ships
     {
         private readonly Dictionary<int, HashSet<IntVec3>> cellsByCraft = new();
         private readonly Dictionary<IntVec3, PendingDeckOrder> pendingByCell = new();
+        private readonly Dictionary<IntVec3, PendingDeckConstruction> pendingConstructionByCell = new();
         private List<CraftCellSet> savedSets = new();
         private List<PendingDeckOrder> savedPending = new();
+        private List<PendingDeckConstruction> savedPendingConstruction = new();
 
         private ushort[]? grid;
         private readonly List<int> slotCraftIds = new();
         private readonly Dictionary<int, ushort> slotByCraft = new();
         private bool initialized;
         private bool loaded;
+        private bool pendingReconcileQueued;
 
         public MapComponent_CraftOwnership(Map map) : base(map) { }
 
@@ -66,12 +88,15 @@ namespace PioneerFramework.Ships
             }
             Scribe_Collections.Look(ref savedSets, "craftCellSets", LookMode.Deep);
             Scribe_Collections.Look(ref savedPending, "pendingDeckOrders", LookMode.Deep);
+            Scribe_Collections.Look(ref savedPendingConstruction, "pendingDeckConstructions", LookMode.Deep);
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
             {
                 savedSets ??= new List<CraftCellSet>();
                 savedPending ??= new List<PendingDeckOrder>();
+                savedPendingConstruction ??= new List<PendingDeckConstruction>();
                 cellsByCraft.Clear();
                 pendingByCell.Clear();
+                pendingConstructionByCell.Clear();
                 foreach (CraftCellSet set in savedSets)
                 {
                     if (set == null || set.craftId <= 0) continue;
@@ -88,6 +113,13 @@ namespace PioneerFramework.Ships
                     if (pending == null || !InBounds(pending.cell)) continue;
                     pendingByCell[pending.cell] = pending;
                 }
+                foreach (PendingDeckConstruction pending in savedPendingConstruction)
+                {
+                    if (pending == null || !InBounds(pending.cell) || string.IsNullOrEmpty(pending.defName)) continue;
+                    pendingConstructionByCell[pending.cell] = pending;
+                }
+                savedPendingConstruction = new List<PendingDeckConstruction>();
+                pendingReconcileQueued = pendingConstructionByCell.Count > 0;
                 loaded = true;
                 RebuildCache();
             }
@@ -97,6 +129,19 @@ namespace PioneerFramework.Ships
         {
             base.FinalizeInit();
             CraftOwnershipService.InitializeLoadedMap(this);
+            if (pendingConstructionByCell.Count > 0) pendingReconcileQueued = true;
+        }
+
+        /// <summary>
+        /// 读档后一次性补释放：只处理待施工清单里已与完工甲板共边的格；不逐帧扫图。
+        /// 由 StationDeckExpansionService.ReconcileOnLoad 清标志。
+        /// </summary>
+        public override void MapComponentTick()
+        {
+            base.MapComponentTick();
+            if (!pendingReconcileQueued) return;
+            pendingReconcileQueued = false;
+            StationDeckExpansionService.ReconcileOnLoad(map);
         }
 
         private bool InBounds(IntVec3 c)
@@ -315,6 +360,67 @@ namespace PioneerFramework.Ships
 
         public IEnumerable<PendingDeckOrder> PendingOrders => pendingByCell.Values;
 
+        // ── T7：待施工站用甲板格（增量维护；按格持久化）──────────────────────
+        // 只有连通片里的格会入清单；释放/取消/拆除只动受影响格，不每帧扫图。
+
+        public int PendingConstructionCount => pendingConstructionByCell.Count;
+
+        public IEnumerable<PendingDeckConstruction> PendingConstructions => pendingConstructionByCell.Values;
+
+        /// <summary>当前待施工格快照（按 z,x 稳定排序）。</summary>
+        public List<IntVec3> GetPendingConstructionCells()
+        {
+            var cells = new List<IntVec3>(pendingConstructionByCell.Keys);
+            cells.Sort((a, b) => a.z != b.z ? a.z.CompareTo(b.z) : a.x.CompareTo(b.x));
+            return cells;
+        }
+
+        /// <summary>记录一格待施工甲板；越界/空 Def 名/已存在则返回 false（幂等不覆盖）。shipyardId/craftId 用于取消订单时精确清待建。</summary>
+        public bool TryRecordPendingConstruction(IntVec3 cell, string? defName, int shipyardId = -1, int craftId = -1)
+        {
+            if (!InBounds(cell) || string.IsNullOrEmpty(defName)) return false;
+            if (pendingConstructionByCell.ContainsKey(cell)) return false;
+            pendingConstructionByCell[cell] = new PendingDeckConstruction
+            {
+                cell = cell,
+                defName = defName!,
+                shipyardId = shipyardId,
+                craftId = craftId
+            };
+            return true;
+        }
+
+        public PendingDeckConstruction? GetPendingConstruction(IntVec3 cell)
+        {
+            if (!InBounds(cell)) return null;
+            return pendingConstructionByCell.TryGetValue(cell, out PendingDeckConstruction? pending) ? pending : null;
+        }
+
+        public bool HasPendingConstruction(IntVec3 cell)
+            => InBounds(cell) && pendingConstructionByCell.ContainsKey(cell);
+
+        public bool ClearPendingConstruction(IntVec3 cell)
+            => InBounds(cell) && pendingConstructionByCell.Remove(cell);
+
+        public int ClearPendingConstructions(IEnumerable<IntVec3>? cells)
+        {
+            if (cells == null) return 0;
+            int removed = 0;
+            foreach (IntVec3 c in cells)
+                if (pendingConstructionByCell.Remove(c)) removed++;
+            return removed;
+        }
+
+        /// <summary>当前所有已归属格（只读枚举；供扩建邻接计算锚点，不做全图扫描）。</summary>
+        public IEnumerable<IntVec3> AllOwnedCells
+        {
+            get
+            {
+                foreach (HashSet<IntVec3> set in cellsByCraft.Values)
+                    foreach (IntVec3 c in set) yield return c;
+            }
+        }
+
         private void EnsureGrid()
         {
             int n = map.Size.x * map.Size.z;
@@ -366,6 +472,7 @@ namespace PioneerFramework.Ships
                 savedSets.Add(new CraftCellSet { craftId = craftId, cells = cells });
             }
             savedPending = new List<PendingDeckOrder>(pendingByCell.Values);
+            savedPendingConstruction = new List<PendingDeckConstruction>(pendingConstructionByCell.Values);
         }
     }
 }

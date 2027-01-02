@@ -9,7 +9,7 @@
   <ThingDef ParentName="ResourceBase">
     <defName>DMSNF_ScienceExperimentPayload</defName>
     <label>科学实验载荷</label>
-    <description>用于探空、入轨和再入试验。放到发射台 30 格内，打开项目装载。</description>
+    <description>用于探空、入轨、在轨定标和再入试验。</description>
     <graphicData>
       <texPath>NFexp/Aerospace/ScienceExperimentPayload</texPath>
       <graphicClass>Graphic_Single</graphicClass>
@@ -31,7 +31,7 @@
   <ThingDef ParentName="ResourceBase">
     <defName>DMSNF_CommsNavPayload</defName>
     <label>通导一体化载荷</label>
-    <description>通信与导航任务载荷。首飞试验请用科学实验载荷。</description>
+    <description>用于通信与导航任务的载荷。</description>
     <graphicData>
       <texPath>NFexp/Aerospace/CommsNavPayload</texPath>
       <graphicClass>Graphic_Single</graphicClass>
@@ -53,7 +53,7 @@
   <ThingDef ParentName="ResourceBase">
     <defName>DMSNF_RemoteSensingPayload</defName>
     <label>遥感载荷</label>
-    <description>遥感任务载荷。首飞试验请用科学实验载荷。</description>
+    <description>用于从轨道观测地表的载荷。</description>
     <graphicData>
       <texPath>NFexp/Aerospace/RemoteSensingPayload</texPath>
       <graphicClass>Graphic_Single</graphicClass>

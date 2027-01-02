@@ -22,6 +22,11 @@ namespace NFexp.Ground
         /// <summary>自动加注速率（kg/游戏秒）。</summary>
         public float fuelPumpKgPerSecond = 5000f;
 
+        // 不指定贴图的外部工位保留原有外观。
+        public string serviceTowerTexPath = "";
+        public UnityEngine.Vector2 serviceTowerDrawSize = new(3f,7.6f);
+        public float serviceTowerTravel = 1.5f;
+
         public CompProperties_LaunchPad()
         {
             compClass = typeof(CompLaunchPad);
@@ -49,7 +54,21 @@ namespace NFexp.Ground
         public CompPayloadManifest? Manifest => parent?.TryGetComp<CompPayloadManifest>();
         public CompPowerTrader? Power => parent?.TryGetComp<CompPowerTrader>();
 
-        public bool AvailableForOrder => CurrentOrder == null && Assembler?.CanEditDesign == true && Manifest?.Status != PayloadManifestStatus.InFlight;
+        // 空载穿梭机没有随箭清单，仍需给返场箭体保留原工位。
+        public LaunchRecord? ReturningFlight
+        {
+            get
+            {
+                if (parent?.Map == null || AerospaceGroundService.Instance is not { } service) return null;
+                int id = AerospaceGroundService.LastFlight(service.Orders, parent.Map.uniqueID, parent.thingIDNumber);
+                return service.GetLaunch(id) is { ReservesReturnPad:true } flight ? flight : null;
+            }
+        }
+        public bool AwaitingFlight => Manifest?.Status == PayloadManifestStatus.InFlight ||
+            Manifest?.recoveryLaunchId >= 0 || ReturningFlight != null;
+        public bool AvailableForOrder => CurrentOrder == null && Assembler?.CanEditDesign == true && !AwaitingFlight;
+        public bool HasRocket => Assembler is { State: AssemblerState.Complete, ConstructionSite: { Spawned:true } rocket } &&
+            rocket.Map == parent.Map && rocket.def.defName == FirstFlightPreset.FinishedRocketDef;
         public bool Powered => Power == null || Power.PowerOn;
 
         public IntVec3 OperatorStation => parent == null ? IntVec3.Invalid : parent.InteractionCell;
@@ -73,6 +92,38 @@ namespace NFexp.Ground
 
         public override IEnumerable<Gizmo> CompGetGizmosExtra() => Commands(parent, IsSimple ? "Sounding" : "Project");
 
+        float towerPosition = -1f;
+        Graphic? towerGraphic;
+        bool towerLoaded;
+
+        public float TowerPosition => towerPosition < 0f ? ServiceTower.Target(CurrentOrder) : towerPosition;
+
+        public override void CompTick()
+        {
+            base.CompTick();
+            if (string.IsNullOrEmpty(Props.serviceTowerTexPath)) return;
+            if (orderId < 0 && towerPosition == 1f) return;
+            towerPosition = ServiceTower.Advance(towerPosition,ServiceTower.Target(CurrentOrder));
+        }
+
+        public override void PostDraw()
+        {
+            base.PostDraw();
+            if (!towerLoaded)
+            {
+                towerGraphic = ServiceTower.Load(Props);
+                towerLoaded = true;
+            }
+            if (towerGraphic != null)
+            {
+                var foot = parent.OccupiedRect().CenterCell.ToVector3Shifted();
+                ServiceTower.DrawRail(foot,Props.serviceTowerDrawSize,Props.serviceTowerTravel);
+                var center = ServiceTower.Center(foot,Props.serviceTowerDrawSize,Props.serviceTowerTravel,TowerPosition);
+                towerGraphic.Draw(center,Rot4.North,parent);
+            }
+            GroundCrewDrawing.Draw(parent, CurrentOrder?.service);
+        }
+
         public override void PostDrawExtraSelectionOverlays()
         {
             base.PostDrawExtraSelectionOverlays();
@@ -83,6 +134,7 @@ namespace NFexp.Ground
         {
             base.PostExposeData();
             Scribe_Values.Look(ref orderId, "nfLaunchPadOrderId", -1);
+            Scribe_Values.Look(ref towerPosition, "nfTowerPosition", -1f);
         }
     }
 }

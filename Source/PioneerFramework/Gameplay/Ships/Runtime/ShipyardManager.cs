@@ -106,6 +106,47 @@ namespace PioneerFramework.Ships
 
         public ShipyardRegion? GetRegion(int shipyardId) => Get(shipyardId)?.layout.region;
 
+        /// <summary>按目标船 craftId 找船坞运行时（优先订单目标匹配；否则退回船籍登记的 shipyardId）。供离坞/加注等公开 API 使用。</summary>
+        public ShipyardRuntime? FindRuntimeForCraft(int craftId)
+        {
+            if (craftId < 0) return null;
+            List<int> ids = new List<int>(shipyards.Keys);
+            ids.Sort();
+            for (int i = 0; i < ids.Count; i++)
+            {
+                ShipyardRuntime? rt = Get(ids[i]);
+                if (rt != null && rt.order != null && rt.order.craftId == craftId) return rt;
+            }
+            CraftRecord? craft = CraftRegistry.Instance?.Get(craftId);
+            if (craft != null && craft.shipyardId >= 0) return Get(craft.shipyardId);
+            return null;
+        }
+
+        /// <summary>
+        /// 离坞成功后释放工位/清订单：仅当订单已完成且目标船匹配时清空 rt.order 并复位布局开工态（设计选择保留）。
+        /// 不做材料退款/归属改写；幂等重放由调用方用离坞记录拦截。
+        /// </summary>
+        public bool TryReleaseCompletedOrder(int shipyardId, int craftId, out string reason)
+        {
+            reason = "";
+            ShipyardRuntime? rt = Get(shipyardId);
+            if (rt == null) { reason = $"找不到船坞 #{shipyardId}。"; return false; }
+            ShipyardOrder? order = rt.order;
+            if (order == null) { reason = $"船坞 #{shipyardId} 当前没有订单。"; return false; }
+            if (order.craftId != craftId) { reason = $"船坞 #{shipyardId} 的订单目标船是 #{order.craftId}，不是 #{craftId}。"; return false; }
+            if (order.status != ShipyardOrderStatus.Completed)
+            {
+                reason = $"船坞 #{shipyardId} 的订单 {order.orderId} 未交付完工（{order.status}），不能释放工位。";
+                return false;
+            }
+            rt.order = null;
+            rt.layout.isStarted = false;
+            rt.layout.isPaused = false;
+            rt.layout.craftId = -1;
+            rt.lastPendingDeckCount = -1;
+            return true;
+        }
+
         public string? GetDesignId(int shipyardId)
         {
             ShipyardRuntime? rt = Get(shipyardId);

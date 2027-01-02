@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PioneerFramework.Components;
 using PioneerFramework.GroundAssembly;
 using RimWorld;
 using Verse;
@@ -168,6 +169,113 @@ namespace PioneerFramework.Ships
         public bool RemoveRecord(int craftId) => records.RemoveAll(r => r != null && r.craftId == craftId) > 0;
 
         /// <summary>
+        /// T8：新造安装件储罐的初始实量。船坞新建（shipyardId≥0）或仍在建的船从**空量**开始，
+        /// 实际交付/加注量以账本已登记的 reused 实量为准，不按 Def.tankInitialKg 凭空满罐；
+        /// 其他既有路径（地面成品/预制载荷）保持原 tankInitialKg 口径。
+        /// </summary>
+        private static float InitialTankActualKg(CraftRecord craft, ShipPartDef def, float capacityKg)
+        {
+            if (def == null) return 0f;
+            if (craft != null && (craft.shipyardId >= 0 || craft.state == CraftState.UnderConstruction)) return 0f;
+            return Math.Clamp(def.tankInitialKg, 0f, Math.Max(0f, capacityKg));
+        }
+
+        /// <summary>
+        /// 用运行时实体上的真实储罐质量回写账本（C 站体实罐/离坞船的实体罐）：
+        /// 按已装件里 def.tankCapacityKg&gt;0 的件与实体 Parts 中的 tank 件一一对应（顺序一致、工质/容量必须相符），
+        /// 任一不匹配即失败（返回 false 且不写半个账本），不允许静默回退到旧值。
+        /// </summary>
+        public bool SyncFromRuntimeEntity(int craftId, out string message)
+        {
+            message = "";
+            CraftRegistry? registry = CraftRegistry.Instance;
+            CraftRecord? craft = registry?.Get(craftId);
+            if (craft == null) { message = $"找不到航天器 #{craftId}。"; return false; }
+            SpaceGameComp? sg = Current.Game?.GetComponent<SpaceGameComp>();
+            if (sg == null) { message = "缺少 SpaceGameComp，无法核对运行时实体储罐。"; return false; }
+            SpaceEntity? entity = craft.entityId >= 0 ? sg.GetEntityById(craft.entityId) : null;
+            if (entity == null)
+            {
+                int departedEntityId = ShipyardLeaveDockService.Instance != null
+                    ? ShipyardLeaveDockService.Instance.FindDeparture(craftId)?.entityId ?? -1 : -1;
+                if (departedEntityId >= 0) entity = sg.GetEntityById(departedEntityId);
+            }
+            if (entity == null) { message = $"航天器 #{craftId} 没有可核对的运行时实体。"; return false; }
+            FuelCraftRecord? record = SyncTanks(craftId);
+            if (record == null) { message = $"找不到航天器 #{craftId} 的燃料账本。"; return false; }
+
+            var installedTanks = new List<(string instanceId, int stageId, string propellant, float capacityKg)>();
+            if (craft.installedParts != null)
+            {
+                for (int i = 0; i < craft.installedParts.Count; i++)
+                {
+                    PartPlacement? part = craft.installedParts[i];
+                    if (part == null || part.cancelled || string.IsNullOrEmpty(part.defName)) continue;
+                    ShipPartDef? def = null;
+                    try { def = DefDatabase<ShipPartDef>.GetNamedSilentFail(part.defName); } catch { }
+                    if (def == null || !(def.tankCapacityKg > 0f)) continue;
+                    installedTanks.Add((part.instanceId, part.stageId, def.propellantDefName ?? "", Math.Max(0f, def.tankCapacityKg)));
+                }
+            }
+            var entityTanks = new List<PropellantTankComponentData>();
+            IReadOnlyList<SpacePart> parts = entity.PartsList;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                SpacePart? part = parts[i];
+                if (part == null || part.isDestroyed) continue;
+                PropellantTankComponentData? tank = part.GetComponent<PropellantTankComponentData>();
+                if (tank == null || !(tank.capacityKg > 0.0)) continue;
+                entityTanks.Add(tank);
+            }
+            if (installedTanks.Count == 0) { message = $"航天器 #{craftId} 没有已装件储罐可核对。"; return false; }
+            if (installedTanks.Count != entityTanks.Count)
+            {
+                message = $"航天器 #{craftId} 的已装件储罐数 {installedTanks.Count} 与运行时实体罐数 {entityTanks.Count} 不一致，拒绝回写。";
+                return false;
+            }
+            var updates = new List<(FuelTankRecord record, float actualKg)>(installedTanks.Count);
+            for (int i = 0; i < installedTanks.Count; i++)
+            {
+                var inst = installedTanks[i];
+                PropellantTankComponentData tank = entityTanks[i];
+                if (Math.Abs(tank.capacityKg - inst.capacityKg) > 1e-3)
+                {
+                    message = $"储罐 #{i} 容量不一致：已装件 {inst.capacityKg:0.##} kg，实体 {tank.capacityKg:0.##} kg，拒绝回写。";
+                    return false;
+                }
+                if (!string.IsNullOrEmpty(inst.propellant) && !string.IsNullOrEmpty(tank.propellantDefName)
+                    && !string.Equals(inst.propellant, tank.propellantDefName, StringComparison.Ordinal))
+                {
+                    message = $"储罐 #{i} 工质不一致：已装件 {inst.propellant}，实体 {tank.propellantDefName}，拒绝回写。";
+                    return false;
+                }
+                FuelTankRecord? target = record.tanks.Find(t => t != null && !t.isPayload && t.partId == inst.instanceId && t.stageId == inst.stageId);
+                if (target == null)
+                {
+                    message = $"燃料账缺少储罐 {inst.instanceId}（stage {inst.stageId}），拒绝回写。";
+                    return false;
+                }
+                updates.Add((target, Math.Clamp((float)tank.massKg, 0f, Math.Max(0f, target.capacityKg))));
+            }
+            for (int i = 0; i < updates.Count; i++) updates[i].record.actualKg = updates[i].actualKg;
+            FuelSummary summary = FuelingRules.Summarize(record);
+            message = $"已按运行时实体回写 #{craftId} 的 {updates.Count} 个储罐：实际合计 {summary.totalActualKg:0.#} / 容量 {summary.totalCapacityKg:0.#} kg。";
+            return true;
+        }
+
+        /// <summary>整份替换某船燃料账本快照（事务回滚/子模组恢复用；null 表示移除该船账本）。</summary>
+        public bool RestoreRecord(int craftId, FuelCraftRecord? snapshot)
+        {
+            if (Current.Game == null) return false;
+            records.RemoveAll(r => r != null && r.craftId == craftId);
+            if (snapshot == null) return true;
+            FuelCraftRecord copy = snapshot.Clone();
+            copy.craftId = craftId;
+            records.Add(copy);
+            return true;
+        }
+
+        /// <summary>
         /// 扫描真实来源重建储罐清单：已安装 Part（ShipPartDef.tankCapacityKg）、地图归属格上的 CompPropellantTank、
         /// 未部署模块载荷的 payload 级容量；手动登记（isManual）的储罐保留。已有目标/实际值按 Key 保留。
         /// </summary>
@@ -209,7 +317,23 @@ namespace PioneerFramework.Ships
                     tank.isPayload = false;
                     tank.isManual = false;
                     tank.capacityKg = cap;
-                    tank.actualKg = reused ? Math.Clamp(tank.actualKg, 0f, cap) : Math.Clamp(def.tankInitialKg, 0f, cap);
+                    float actualKg = reused ? Math.Clamp(tank.actualKg, 0f, cap) : InitialTankActualKg(craft, def, cap);
+                    if (part.isDestroyed)
+                    {
+                        // B5 损毁储罐泄漏：真实罐已不在，账本也不得保留幽灵燃料；有差异就明确记说明。
+                        if (reused && tank.actualKg > 0.5f)
+                            notes?.Add($"已装件 {part.instanceId} 的储罐已损毁：账本登记燃料 {tank.actualKg:0.#} kg 按损毁泄漏规则清零。");
+                        actualKg = 0f;
+                    }
+                    else if (ShipyardLeaveDockService.Instance != null && ShipyardLeaveDockService.Instance.HasDeparted(craftId))
+                    {
+                        // T8 离坞后以运行时实体上的真实罐为权威（战斗/机动消耗直接写回 tank 件）；读不到就沿用已登记账本值并明确记说明。
+                        if (ShipyardLeaveDockService.Instance.TryGetRuntimeTankMass(craftId, part.instanceId, out float runtimeMass))
+                            actualKg = Math.Clamp(runtimeMass, 0f, cap);
+                        else
+                            notes?.Add($"运行时实体储罐不可读（{part.instanceId}）：燃料账沿用已登记值 {actualKg:0.#} kg。");
+                    }
+                    tank.actualKg = actualKg;
                     if (tank.targetOverridden) tank.targetKg = Math.Clamp(tank.targetKg, 0f, cap);
                     else tank.targetKg = cap;
                     fresh.Add(tank);
@@ -483,6 +607,14 @@ namespace PioneerFramework.Ships
             return result;
         }
 
+        /// <summary>T8 离坞后的船：通用加注/抽取/按目标加注改的是账本，必须同步回运行时实体罐与推进池（不静默丢变化）。</summary>
+        private static void PushToRuntimeIfDeparted(int craftId)
+        {
+            ShipyardLeaveDockService? leave = ShipyardLeaveDockService.Instance;
+            if (leave == null || !leave.HasDeparted(craftId)) return;
+            leave.PushLedgerToRuntime(craftId, out _);
+        }
+
         // ── 实际加注 / 抽取（显式请求 + 子模组规则复核）────────────────────
 
         private static List<FuelTankRecord> ResolveTargetTanks(FuelCraftRecord record, int stageId, string partId)
@@ -661,6 +793,7 @@ namespace PioneerFramework.Ships
             result.message = result.addedKg > FuelingRules.Epsilon
                 ? $"#{craftId} 已按目标加注 {result.addedKg:0.#} kg（实际 {summary.totalActualKg:0.#} / 容量 {summary.totalCapacityKg:0.#} kg，目标 {summary.totalTargetKg:0.#} kg）。"
                 : $"#{craftId} 本次未实际加入燃料（实际 {summary.totalActualKg:0.#} / 容量 {summary.totalCapacityKg:0.#} kg，目标 {summary.totalTargetKg:0.#} kg）。";
+            PushToRuntimeIfDeparted(craftId);
             return result;
         }
 
@@ -733,6 +866,7 @@ namespace PioneerFramework.Ships
             FuelingRules.FillTotals(result, summary);
             result.notes.AddRange(ruleNotes);
             result.message = $"#{craftId} 加注 {result.addedKg:0.#} kg（请求 {requestedTotal:0.#} kg；实际 {summary.totalActualKg:0.#} / 容量 {summary.totalCapacityKg:0.#} kg）。";
+            PushToRuntimeIfDeparted(craftId);
             return result;
         }
 
@@ -785,6 +919,7 @@ namespace PioneerFramework.Ships
             FuelingRules.FillTotals(result, summary);
             result.notes.AddRange(ruleNotes);
             result.message = $"#{craftId} 已抽取 {result.removedKg:0.#} kg 燃料（剩余 {summary.totalActualKg:0.#} / 容量 {summary.totalCapacityKg:0.#} kg）。";
+            PushToRuntimeIfDeparted(craftId);
             return result;
         }
 

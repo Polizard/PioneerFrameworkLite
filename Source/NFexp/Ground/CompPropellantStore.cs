@@ -15,7 +15,7 @@ namespace NFexp.Ground
         public float maxUnits = 1000f;
         /// <summary>有效半径（格）：覆盖发射工位/试车台；边界含等号。</summary>
         public float serviceRadius = 30f;
-        /// <summary>从半径内化合燃料堆自动收货的速率（kg/秒；2500 kg = 25 单位）。</summary>
+        /// <summary>工人在罐边灌装每批燃料的速率（kg/秒）。</summary>
         public float intakeKgPerSecond = 5000f;
 
         public CompProperties_PropellantStore()
@@ -35,6 +35,14 @@ namespace NFexp.Ground
         public CompProperties_PropellantStore Props => (CompProperties_PropellantStore)props;
 
         public bool intakeEnabled = true;
+        public int intakeVersion;
+
+        public void SetIntake(bool enabled)
+        {
+            if (intakeEnabled == enabled) return;
+            intakeEnabled = enabled;
+            intakeVersion++;
+        }
 
         public override void Initialize(CompProperties properties)
         {
@@ -89,6 +97,7 @@ namespace NFexp.Ground
         /// <summary>调试/读档校验用：直接设值（仍受容量约束；传 0 表示清空）。</summary>
         public void DebugSetStoredKg(float kg)
         {
+            if (parent?.Spawned == true && !Prefs.DevMode) return;
             if (float.IsNaN(kg) || float.IsInfinity(kg)) return;
             storedKg = Mathf.Clamp(kg, 0f, CapacityKg);
         }
@@ -96,6 +105,12 @@ namespace NFexp.Ground
         public override string CompInspectStringExtra() => Fuel(StoredKg) + " / " + Fuel(CapacityKg) + " · " + T(intakeEnabled ? "IntakeOn" : "IntakeOff");
 
         public override IEnumerable<Gizmo> CompGetGizmosExtra() => Commands(parent, "Supply");
+
+        public override void PostDraw()
+        {
+            base.PostDraw();
+            GroundCrewDrawing.Draw(parent, null);
+        }
 
         public override void PostDrawExtraSelectionOverlays()
         {
@@ -106,6 +121,7 @@ namespace NFexp.Ground
         public override void PostExposeData()
         {
             base.PostExposeData();
+            Scribe_Values.Look(ref intakeVersion, "nfIntakeVersion", 0);
             Scribe_Values.Look(ref intakeEnabled, "nfCollectChemfuel", true);
             Scribe_Values.Look(ref storedKg, "nfStoreStoredKg", 0f);
             storedKg = Mathf.Clamp(storedKg, 0f, CapacityKg);

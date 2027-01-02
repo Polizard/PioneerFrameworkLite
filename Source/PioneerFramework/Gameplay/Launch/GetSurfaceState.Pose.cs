@@ -13,7 +13,7 @@ namespace PioneerFramework.Launch
         private static bool UsesProviderPose(CelestialBodyManager? manager)
             => manager?.TryGetCelestialRuntime(out _) == true;
 
-        internal static DVector3 CoRotationVelocity(CelestialBodyManager? manager, int bodyId, DVector3 bodyPosition, double seconds)
+        public static DVector3 CoRotationVelocity(CelestialBodyManager? manager, int bodyId, DVector3 bodyPosition, double seconds)
             => UsesProviderPose(manager) ? DVector3.Cross(manager!.GetBodyMotion(bodyId, seconds).AngularVelocity, bodyPosition)
                 : SurfaceFrame.SurfaceVelocity(bodyPosition, RotationOmega(manager, bodyId));
 

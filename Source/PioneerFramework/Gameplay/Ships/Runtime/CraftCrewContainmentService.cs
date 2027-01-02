@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using PioneerFramework.GroundAssembly;
 using RimWorld;
 using Verse;
 
@@ -14,6 +16,7 @@ namespace PioneerFramework.Ships
     {
         public int craftId = -1;
         public int capacity;
+        public float cargoCapacityKg;
         public bool allowCargo = true;
         public bool explicitCapacity;
         public string boundMissionId = "";
@@ -41,6 +44,7 @@ namespace PioneerFramework.Ships
         {
             Scribe_Values.Look(ref craftId, "craftId", -1);
             Scribe_Values.Look(ref capacity, "capacity", 0);
+            Scribe_Values.Look(ref cargoCapacityKg, "cargoCapacityKg", 0f);
             Scribe_Values.Look(ref allowCargo, "allowCargo", true);
             Scribe_Values.Look(ref explicitCapacity, "explicitCapacity", false);
             Scribe_Values.Look(ref boundMissionId, "boundMissionId", "");
@@ -50,6 +54,7 @@ namespace PioneerFramework.Ships
                 contents ??= new ThingOwner<Thing>(this, false, LookMode.Deep);
                 boundMissionId ??= "";
                 capacity = Math.Max(0, capacity);
+                if (float.IsNaN(cargoCapacityKg) || float.IsInfinity(cargoCapacityKg) || cargoCapacityKg < 0f) cargoCapacityKg = 0f;
             }
         }
     }
@@ -65,6 +70,8 @@ namespace PioneerFramework.Ships
         public int removedCount;
         public int occupantCount;
         public int capacity;
+        public float cargoCapacityKg;
+        public float cargoUsedKg;
         public string thingLabel = "";
         public Thing? thing;
         public List<string> reasons = new();
@@ -125,34 +132,131 @@ namespace PioneerFramework.Ships
             return null;
         }
 
-        /// <summary>容量来自模块载荷记录（crewCapacity）与已安装 Part 的 crewCapacity 较大者；部署后仍保留模块容量记录。</summary>
+        private static ShipPartDef? LookupPartDef(string? defName)
+        {
+            if (string.IsNullOrEmpty(defName)) return null;
+            try { return DefDatabase<ShipPartDef>.GetNamedSilentFail(defName); } catch { return null; }
+        }
+
+        private static bool HasPartCapacitySource(CraftRecord craft)
+            => (craft.installedParts != null && craft.installedParts.Count > 0)
+            || (craft.assemblyDesign?.parts != null && craft.assemblyDesign.parts.Count > 0);
+
+        /// <summary>目录件的货舱容量（kg）：只读 ShipPartDef.presets 中 CargoComponentData 的 capacityKg（多条 presets 求和；非法/≤0 不计）。</summary>
+        public static float CargoCapacityOfDefinition(ShipPartDef? def)
+        {
+            if (def?.presets == null) return 0f;
+            double sum = 0.0;
+            for (int i = 0; i < def.presets.Count; i++)
+            {
+                PartComponentPreset? preset = def.presets[i];
+                if (preset == null || preset.typeId != "CargoComponentData" || preset.parameters == null) continue;
+                for (int p = 0; p < preset.parameters.Count; p++)
+                {
+                    PartComponentPresetParam? param = preset.parameters[p];
+                    if (param == null || param.key != "capacityKg") continue;
+                    if (float.TryParse(param.value, NumberStyles.Float, CultureInfo.InvariantCulture, out float cap)
+                        && float.IsFinite(cap) && cap > 0f)
+                    {
+                        sum += cap;
+                    }
+                    break;
+                }
+            }
+            return sum > 0.0 && sum <= float.MaxValue ? (float)sum : 0f;
+        }
+
+        /// <summary>地面设计快照的乘员席位：Σ 件数 × ShipPartDef.crewCapacity（缺 Def 不计，不凭空授予）。</summary>
+        public static float ResolveDesignCrewCapacity(RocketDesignSpec? design)
+        {
+            if (design?.parts == null || design.parts.Count == 0) return 0f;
+            double sum = 0.0;
+            for (int i = 0; i < design.parts.Count; i++)
+            {
+                DesignPartSpec? entry = design.parts[i];
+                if (entry == null || string.IsNullOrEmpty(entry.defName)) continue;
+                ShipPartDef? def = LookupPartDef(entry.defName);
+                if (def == null || !(def.crewCapacity > 0f) || float.IsInfinity(def.crewCapacity)) continue;
+                int count = Math.Max(1, RocketDesignRules.PartCountOf(entry));
+                sum += (double)def.crewCapacity * count;
+            }
+            return sum > 0.0 && sum <= float.MaxValue ? (float)sum : 0f;
+        }
+
+        /// <summary>地面设计快照的货舱容量（kg）：Σ 件数 × 目录件 CargoComponentData capacityKg。</summary>
+        public static float ResolveDesignCargoCapacity(RocketDesignSpec? design)
+        {
+            if (design?.parts == null || design.parts.Count == 0) return 0f;
+            double sum = 0.0;
+            for (int i = 0; i < design.parts.Count; i++)
+            {
+                DesignPartSpec? entry = design.parts[i];
+                if (entry == null || string.IsNullOrEmpty(entry.defName)) continue;
+                ShipPartDef? def = LookupPartDef(entry.defName);
+                float capacity = CargoCapacityOfDefinition(def);
+                if (capacity <= 0f) continue;
+                int count = Math.Max(1, RocketDesignRules.PartCountOf(entry));
+                sum += (double)capacity * count;
+            }
+            return sum > 0.0 && sum <= float.MaxValue ? (float)sum : 0f;
+        }
+
+        /// <summary>
+        /// 乘员容量：模块载荷记录（crewCapacity）与真实 Part/设计汇总取较大者（不双计）。
+        /// Part/设计优先 installedParts（非空即唯一来源），为空才回退 assemblyDesign；取消/损毁件不计。
+        /// </summary>
         public float ResolveCrewCapacity(CraftRecord? craft)
         {
             if (craft == null) return 0f;
             float payloadCapacity = 0f;
             try { payloadCapacity = CraftDeploymentService.Instance?.FindPayload(craft.craftId)?.crewCapacity ?? 0f; } catch { payloadCapacity = 0f; }
             float partCapacity = 0f;
-            if (craft.installedParts != null)
+            if (craft.installedParts != null && craft.installedParts.Count > 0)
             {
                 for (int i = 0; i < craft.installedParts.Count; i++)
                 {
                     PartPlacement? part = craft.installedParts[i];
-                    if (part == null || part.cancelled || string.IsNullOrEmpty(part.defName)) continue;
-                    ShipPartDef? def = null;
-                    try { def = DefDatabase<ShipPartDef>.GetNamedSilentFail(part.defName); } catch { }
-                    if (def != null && def.crewCapacity > 0f) partCapacity += def.crewCapacity;
+                    if (part == null || part.cancelled || part.isDestroyed || string.IsNullOrEmpty(part.defName)) continue;
+                    ShipPartDef? def = LookupPartDef(part.defName);
+                    if (def != null && def.crewCapacity > 0f && !float.IsInfinity(def.crewCapacity)) partCapacity += def.crewCapacity;
                 }
+            }
+            else
+            {
+                partCapacity = ResolveDesignCrewCapacity(craft.assemblyDesign);
             }
             return Math.Max(Math.Max(0f, payloadCapacity), Math.Max(0f, partCapacity));
         }
 
-        /// <summary>取或建容纳舱；capacityOverride 用于子模组/调试夹具显式指定容量（持久化 explicitCapacity）。</summary>
+        /// <summary>
+        /// 货舱容量（kg）：来自真实已装 Part 的 ShipPartDef.presets（CargoComponentData capacityKg）；
+        /// installedParts 非空即唯一来源，为空才回退 assemblyDesign（按件数展开）；取消/损毁件不计；无来源 = 0（不兜底）。
+        /// </summary>
+        public float ResolveCargoCapacity(CraftRecord? craft)
+        {
+            if (craft == null) return 0f;
+            if (craft.installedParts != null && craft.installedParts.Count > 0)
+            {
+                double sum = 0.0;
+                for (int i = 0; i < craft.installedParts.Count; i++)
+                {
+                    PartPlacement? part = craft.installedParts[i];
+                    if (part == null || part.cancelled || part.isDestroyed || string.IsNullOrEmpty(part.defName)) continue;
+                    sum += CargoCapacityOfDefinition(LookupPartDef(part.defName));
+                }
+                return sum > 0.0 && sum <= float.MaxValue ? (float)sum : 0f;
+            }
+            return ResolveDesignCargoCapacity(craft.assemblyDesign);
+        }
+
+        /// <summary>取或建容纳舱；capacityOverride 用于子模组/调试夹具显式指定座位容量（持久化 explicitCapacity）。货舱容量每次都按真实舱段同步。</summary>
         public CraftCrewHold EnsureHold(int craftId, int? capacityOverride = null)
         {
+            CraftRecord? craft = CraftRegistry.Instance?.Get(craftId);
             CraftCrewHold? hold = FindHold(craftId);
             if (hold == null)
             {
-                int capacity = capacityOverride ?? CrewContainmentRules.CapacityOf(ResolveCrewCapacity(CraftRegistry.Instance?.Get(craftId)));
+                int capacity = capacityOverride ?? CrewContainmentRules.CapacityOf(ResolveCrewCapacity(craft));
                 hold = new CraftCrewHold(craftId, capacity);
                 holds.Add(hold);
             }
@@ -161,6 +265,11 @@ namespace PioneerFramework.Ships
                 hold.capacity = Math.Max(0, capacityOverride.Value);
                 hold.explicitCapacity = true;
             }
+            else if (!hold.explicitCapacity && craft != null)
+            {
+                EffectiveCapacity(craft, hold, out _); // 同步真实座位容量（取消/损毁件不计）
+            }
+            hold.cargoCapacityKg = ResolveCargoCapacity(craft);
             return hold;
         }
 
@@ -168,15 +277,69 @@ namespace PioneerFramework.Ships
         {
             if (hold.explicitCapacity)
             {
+                hold.capacity = Math.Max(0, hold.capacity);
                 crewCapacityForRule = hold.capacity;
-                return Math.Max(0, hold.capacity);
+                return hold.capacity;
             }
             float resolved = ResolveCrewCapacity(craft);
-            if (resolved <= 0f && hold.capacity > 0) resolved = hold.capacity;
+            // 旧存档/旧夹具可能只有 hold.capacity 而无任何 Part/设计来源；仅在确实无来源时保留旧容量。
+            // 有 Part/设计来源却已取消/损毁时不得沿用旧容量（座位损坏后禁止新增超限）。
+            if (resolved <= 0f && hold.capacity > 0 && !HasPartCapacitySource(craft)) resolved = hold.capacity;
             crewCapacityForRule = resolved;
             int cap = CrewContainmentRules.CapacityOf(resolved);
             hold.capacity = cap;
             return cap;
+        }
+
+        private float EffectiveCargoCapacity(CraftRecord craft, CraftCrewHold hold)
+        {
+            float resolved = ResolveCargoCapacity(craft);
+            if (!float.IsFinite(resolved) || resolved < 0f) resolved = 0f;
+            hold.cargoCapacityKg = resolved;
+            return resolved;
+        }
+
+        /// <summary>真实对象质量（kg）：单件质量读 StatDefOf.Mass；读不到/非有限/负数显式失败，不把未知当 0。</summary>
+        public static bool TryGetCargoMassKg(Thing? thing, int count, out float massKg, out string error)
+        {
+            massKg = 0f;
+            error = "";
+            if (thing == null) { error = "对象为空，无法读取质量。"; return false; }
+            if (count <= 0) { error = "数量必须大于 0。"; return false; }
+            float unitMass;
+            try { unitMass = thing.GetStatValue(StatDefOf.Mass); }
+            catch (Exception e) { error = $"无法读取「{LabelOf(thing)}」的单件质量（StatDefOf.Mass）：{e.Message}"; return false; }
+            if (float.IsNaN(unitMass) || float.IsInfinity(unitMass) || unitMass < 0f)
+            {
+                error = $"「{LabelOf(thing)}」的单件质量无效（{unitMass}）。";
+                return false;
+            }
+            double total = (double)unitMass * count;
+            if (!double.IsFinite(total) || total > float.MaxValue)
+            {
+                error = $"「{LabelOf(thing)}」×{count} 的质量超出可表示范围。";
+                return false;
+            }
+            massKg = (float)total;
+            return true;
+        }
+
+        /// <summary>容器内非 Pawn 物品的真实质量之和（kg）；Pawn 占座位不计入货舱 kg；读取失败显式返回 false。</summary>
+        public static bool TrySumCargoMassKg(ThingOwner<Thing>? contents, out float usedKg, out string error)
+        {
+            usedKg = 0f;
+            error = "";
+            if (contents == null) return true;
+            double sum = 0.0;
+            foreach (Thing t in contents)
+            {
+                if (t == null || t is Pawn) continue;
+                if (!TryGetCargoMassKg(t, t.stackCount, out float mass, out string itemError)) { error = itemError; return false; }
+                sum += mass;
+            }
+            if (!double.IsFinite(sum) || sum > float.MaxValue) { error = "货舱已用质量超出可表示范围。"; return false; }
+            usedKg = (float)sum;
+            return true;
         }
 
         private static bool IsOperational(CraftState state)
@@ -211,7 +374,7 @@ namespace PioneerFramework.Ships
             return list;
         }
 
-        /// <summary>只读状态快照（容量/已容纳 Pawn 与物品/登舰路径/绑定任务）。</summary>
+        /// <summary>只读状态快照（席位/已容纳 Pawn 与物品/货舱 kg 已用/登舰路径/绑定任务）。</summary>
         public CrewContainmentStatus GetStatus(int craftId)
         {
             CraftRecord? craft = CraftRegistry.Instance?.Get(craftId);
@@ -220,9 +383,22 @@ namespace PioneerFramework.Ships
             if (craft == null) { status.summary = $"找不到航天器 #{craftId}。"; return status; }
             status.hasMap = craft.mapId >= 0;
             status.crewCapacity = ResolveCrewCapacity(craft);
+            float cargoCapacity = ResolveCargoCapacity(craft);
+            if (hold != null) hold.cargoCapacityKg = cargoCapacity;
+            status.cargoCapacityKg = cargoCapacity;
+            int capacity;
+            float crewRuleCapacity;
             if (hold != null)
             {
-                status.capacity = hold.explicitCapacity ? hold.capacity : (status.crewCapacity > 0f ? CrewContainmentRules.CapacityOf(status.crewCapacity) : hold.capacity);
+                if (hold.explicitCapacity)
+                {
+                    capacity = Math.Max(0, hold.capacity);
+                    crewRuleCapacity = capacity;
+                }
+                else
+                {
+                    capacity = EffectiveCapacity(craft, hold, out crewRuleCapacity);
+                }
                 status.boundMissionId = hold.boundMissionId ?? "";
                 if (hold.contents != null)
                 {
@@ -236,13 +412,32 @@ namespace PioneerFramework.Ships
             }
             else
             {
-                status.capacity = CrewContainmentRules.CapacityOf(status.crewCapacity);
+                capacity = CrewContainmentRules.CapacityOf(status.crewCapacity);
+                crewRuleCapacity = status.crewCapacity;
             }
+            status.capacity = capacity;
+            // 已用货舱 kg：只统计非 Pawn 物品的真实质量；读取失败显式记录（不伪装成 0 kg 已用）。
+            float usedCargo = 0f;
+            string cargoMassError = "";
+            bool cargoMassKnown = true;
+            if (hold?.contents != null && status.occupantThings > 0)
+            {
+                cargoMassKnown = TrySumCargoMassKg(hold.contents, out usedCargo, out cargoMassError);
+                if (!cargoMassKnown) usedCargo = 0f;
+            }
+            status.cargoUsedKg = usedCargo;
+            status.cargoMassNote = cargoMassKnown ? "" : cargoMassError;
+            bool allowCargo = hold?.allowCargo ?? true;
             status.boardingPath = CrewContainmentRules.BoardingPath(status.hasMap, status.crewCapacity);
-            status.canBoard = CrewContainmentRules.CanAdd(status.hasMap, status.crewCapacity, status.occupantPawns, 1, false, false).allowed
-                || CrewContainmentRules.CanAdd(status.hasMap, status.crewCapacity, status.occupantPawns, 0, true, hold?.allowCargo ?? true).allowed;
+            status.canBoardCrew = CrewContainmentRules.CanAdd(status.hasMap, crewRuleCapacity, status.occupantPawns, 1, false, false).allowed;
+            if (cargoCapacity > 0f)
+                status.canLoadCargo = cargoMassKnown && CrewContainmentRules.CanLoadCargo(status.hasMap, cargoCapacity, usedCargo, allowCargo).allowed;
+            else
+                status.canLoadCargo = CrewContainmentRules.CanAdd(status.hasMap, crewRuleCapacity, status.occupantPawns, 0, true, allowCargo).allowed; // 无 kg 货舱容量：保留旧 allowCargo/座位语义
+            status.canBoard = status.canBoardCrew || status.canLoadCargo; // 任一可容纳路径（保持旧语义）
             status.canUnload = status.occupantPawns + status.occupantThings > 0;
-            status.summary = $"#{craftId}「{craft.name}」：{CrewContainmentRules.DescribeBoardingPath(status.hasMap, status.crewCapacity)} 容量 {status.capacity}，已容纳 {status.occupantPawns} 人 / {status.occupantThings} 件物品"
+            status.summary = $"#{craftId}「{craft.name}」：{CrewContainmentRules.DescribeBoardingPath(status.hasMap, status.crewCapacity)} 容量 {status.capacity} 人，已容纳 {status.occupantPawns} 人 / {status.occupantThings} 件物品，货舱 {cargoCapacity:0.#} kg / 已用 {usedCargo:0.#} kg"
+                + (cargoMassKnown ? "" : $"，{cargoMassError}")
                 + (string.IsNullOrEmpty(status.boundMissionId) ? "" : $"，绑定任务 {status.boundMissionId}") + "。";
             return status;
         }
@@ -267,16 +462,47 @@ namespace PioneerFramework.Ships
 
             CraftCrewHold hold = EnsureHold(craftId);
             int capacity = EffectiveCapacity(craft, hold, out float crewCapacityForRule);
+            float cargoCapacity = EffectiveCargoCapacity(craft, hold);
             int pawns = hold.contents.OfType<Pawn>().Count();
             bool isPawn = thing is Pawn;
-            int incomingPawns = isPawn ? (count < 0 ? 1 : count) : 0;
-            CrewContainmentDecision decision = CrewContainmentRules.CanAdd(craft.mapId >= 0, crewCapacityForRule, pawns, incomingPawns, !isPawn, hold.allowCargo);
+            float usedCargoKg = 0f;
+            float incomingCargoKg = 0f;
+            CrewContainmentDecision decision;
+            if (isPawn)
+            {
+                // Pawn 只走原座位容量；零座货船没有座位，不虚构座位。
+                int incomingPawns = count < 0 ? 1 : count;
+                decision = CrewContainmentRules.CanAdd(craft.mapId >= 0, crewCapacityForRule, pawns, incomingPawns, false, hold.allowCargo);
+            }
+            else if (cargoCapacity > 0f)
+            {
+                // 物品优先走 kg 货舱容量（先做地图/开关预检，再取真实质量；读不到质量显式失败）。
+                CrewContainmentDecision precheck = CrewContainmentRules.CanAddCargo(craft.mapId >= 0, cargoCapacity, 0f, 0f, hold.allowCargo);
+                if (!precheck.allowed)
+                {
+                    decision = precheck;
+                }
+                else
+                {
+                    if (!TrySumCargoMassKg(hold.contents, out usedCargoKg, out string usedError))
+                        return CargoFailure(craftId, capacity, cargoCapacity, 0f, thing, CrewContainmentCodes.CargoMassUnknown, usedError);
+                    if (!TryGetCargoMassKg(thing, count < 0 ? thing.stackCount : count, out incomingCargoKg, out string incomingError))
+                        return CargoFailure(craftId, capacity, cargoCapacity, usedCargoKg, thing, CrewContainmentCodes.CargoMassUnknown, incomingError);
+                    decision = CrewContainmentRules.CanAddCargo(craft.mapId >= 0, cargoCapacity, usedCargoKg, incomingCargoKg, hold.allowCargo);
+                }
+            }
+            else
+            {
+                // 无 kg 货舱容量：保留旧 allowCargo/座位语义。
+                decision = CrewContainmentRules.CanAdd(craft.mapId >= 0, crewCapacityForRule, pawns, 0, true, hold.allowCargo);
+            }
             if (!decision.allowed)
             {
                 return new CrewContainmentResult
                 {
                     success = false, code = decision.code, message = decision.message, craftId = craftId,
                     capacity = capacity, occupantCount = pawns, thingLabel = LabelOf(thing) ?? "", thing = thing,
+                    cargoCapacityKg = cargoCapacity, cargoUsedKg = usedCargoKg,
                     reasons = { decision.message }
                 };
             }
@@ -325,12 +551,23 @@ namespace PioneerFramework.Ships
                 }
                 int addedCount = toAdd.stackCount;
                 int occupants = hold.contents.OfType<Pawn>().Count();
+                float usedAfter = 0f;
+                bool usedKnown = true;
+                if (cargoCapacity > 0f && !TrySumCargoMassKg(hold.contents, out usedAfter, out string usedAfterError))
+                {
+                    usedKnown = false;
+                    notes.Add($"装货后货舱已用质量读取失败：{usedAfterError}");
+                }
+                string message = !isPawn && cargoCapacity > 0f
+                    ? $"已容纳「{LabelOf(thing)}」×{addedCount}（{incomingCargoKg:0.#} kg）到 #{craftId}「{craft.name}」的货舱（货舱 {usedAfter:0.#} / {cargoCapacity:0.#} kg，容器共 {hold.contents.Count} 项）。"
+                    : $"已容纳「{LabelOf(thing)}」×{addedCount} 到 #{craftId}「{craft.name}」的无图容纳舱（乘员 {occupants} / {capacity}，容器共 {hold.contents.Count} 项）。";
                 var ok = new CrewContainmentResult
                 {
                     success = true, code = CrewContainmentCodes.Ok, craftId = craftId,
                     addedCount = addedCount, occupantCount = occupants, capacity = capacity,
+                    cargoCapacityKg = cargoCapacity, cargoUsedKg = usedKnown ? usedAfter : 0f,
                     thingLabel = LabelOf(thing) ?? "", thing = toAdd,
-                    message = $"已容纳「{LabelOf(thing)}」×{addedCount} 到 #{craftId}「{craft.name}」的无图容纳舱（乘员 {occupants} / {capacity}，容器共 {hold.contents.Count} 项）。",
+                    message = message,
                     notes = notes
                 };
                 return ok;
@@ -352,6 +589,13 @@ namespace PioneerFramework.Ships
         /// <summary>Board = TryAdd 的登舰语义别名（真实 Pawn/Thing 纳入 ThingOwner）。</summary>
         public CrewContainmentResult Board(int craftId, Thing? thing, int count = -1) => TryAdd(craftId, thing, count);
 
+        private static CrewContainmentResult CargoFailure(int craftId, int capacity, float cargoCapacity, float usedCargoKg, Thing thing, string code, string message)
+            => new()
+            {
+                success = false, code = code, message = message, craftId = craftId, capacity = capacity,
+                cargoCapacityKg = cargoCapacity, cargoUsedKg = usedCargoKg,
+                thingLabel = LabelOf(thing) ?? "", thing = thing, reasons = { message }
+            };
         /// <summary>
         /// 读取显示名时不让名称派生异常（例如测试/模组尚未初始化 Pawn 的 KindLabel）破坏已成功的容纳结果；
         /// 回退到 Def label / defName / 类型名；只影响文案，不影响容器中的真实对象。
@@ -388,22 +632,31 @@ namespace PioneerFramework.Ships
             if (craft.mapId >= 0)
                 return CrewContainmentResult.Fail(CrewContainmentCodes.HasMap, $"航天器 #{craftId} 已有独立地图：乘员走本地 Map 流程，不使用无图容纳。");
             int total = hold.contents.Count;
-            CrewContainmentDecision can = CrewContainmentRules.CanRemove(false, Math.Max(1f, hold.capacity), total, 1);
-            if (!can.allowed && can.code != CrewContainmentCodes.HasMap) return CrewContainmentResult.Fail(can.code, can.message);
+            // 安全卸出：不要求乘员容量/货舱余量（零席位、过载、座位/货舱损坏时仍可取出）。
+            CrewContainmentDecision can = CrewContainmentRules.CanUnload(false, total, 1);
+            if (!can.allowed) return CrewContainmentResult.Fail(can.code, can.message);
             if (!hold.contents.Contains(thing))
                 return CrewContainmentResult.Fail(CrewContainmentCodes.NotFound, $"容纳舱里没有「{LabelOf(thing)}」。");
+            int capacity = EffectiveCapacity(craft, hold, out _);
+            float cargoCapacity = EffectiveCargoCapacity(craft, hold);
             int removedCount = thing.stackCount;
             bool removed;
             try { removed = hold.contents.Remove(thing); } catch { removed = false; }
             if (!removed) return CrewContainmentResult.Fail(CrewContainmentCodes.WorldError, $"容器拒绝移除「{LabelOf(thing)}」。");
             int occupants = hold.contents.OfType<Pawn>().Count();
-            return new CrewContainmentResult
+            float usedAfter = 0f;
+            bool usedKnown = TrySumCargoMassKg(hold.contents, out usedAfter, out string usedError);
+            if (!usedKnown) usedAfter = 0f;
+            var result = new CrewContainmentResult
             {
                 success = true, code = CrewContainmentCodes.Ok, craftId = craftId,
-                removedCount = removedCount, occupantCount = occupants, capacity = hold.capacity,
+                removedCount = removedCount, occupantCount = occupants, capacity = capacity,
+                cargoCapacityKg = cargoCapacity, cargoUsedKg = usedAfter,
                 thingLabel = LabelOf(thing) ?? "", thing = thing,
-                message = $"已从 #{craftId} 的无图容纳舱取出「{LabelOf(thing)}」×{removedCount}（乘员 {occupants} / {hold.capacity}，容器剩 {hold.contents.Count} 项）。对象保持未生成状态，由调用方放置。"
+                message = $"已从 #{craftId} 的无图容纳舱取出「{LabelOf(thing)}」×{removedCount}（剩余 {occupants} / {capacity} 人，容器剩 {hold.contents.Count} 项，货舱已用 {usedAfter:0.#} / {cargoCapacity:0.#} kg）。对象保持未生成状态，由调用方放置。"
             };
+            if (!usedKnown) result.notes.Add($"取出后货舱已用质量读取失败：{usedError}");
+            return result;
         }
 
         /// <summary>
@@ -419,6 +672,16 @@ namespace PioneerFramework.Ships
                 return CrewContainmentResult.Fail(CrewContainmentCodes.Empty, $"航天器 #{craftId} 的无图容纳舱是空的，没有可卸载对象。");
             if (targetMap == null) return CrewContainmentResult.Fail(CrewContainmentCodes.WorldError, "缺少卸载目标地图（无图容纳不能凭空把乘员放到太空）。");
             if (!cell.InBounds(targetMap)) return CrewContainmentResult.Fail(CrewContainmentCodes.WorldError, $"卸载目标格 ({cell.x},{cell.z}) 越界。");
+
+            // 安全卸出不受容量/零席位/过载影响：先同步真实容量用于结果展示，不阻断放置。
+            CraftRecord? craft = CraftRegistry.Instance?.Get(craftId);
+            float cargoCapacity = craft != null ? ResolveCargoCapacity(craft) : hold.cargoCapacityKg;
+            int capacity = hold.capacity;
+            if (craft != null)
+            {
+                hold.cargoCapacityKg = cargoCapacity;
+                capacity = EffectiveCapacity(craft, hold, out _);
+            }
 
             var snapshot = new List<Thing>();
             foreach (Thing t in hold.contents) if (t != null) snapshot.Add(t);
@@ -464,9 +727,13 @@ namespace PioneerFramework.Ships
                 }
             }
             result.addedCount = 0; result.removedCount = unloaded;
-            result.capacity = hold.capacity;
+            result.capacity = capacity;
+            result.cargoCapacityKg = cargoCapacity;
             result.occupantCount = hold.contents.OfType<Pawn>().Count();
+            bool usedKnown = TrySumCargoMassKg(hold.contents, out float usedAfter, out string usedError);
+            result.cargoUsedKg = usedKnown ? usedAfter : 0f;
             result.notes.AddRange(failures);
+            if (!usedKnown) result.notes.Add($"卸载后货舱已用质量读取失败：{usedError}");
             if (failed == 0)
             {
                 result.success = true;

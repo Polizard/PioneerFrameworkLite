@@ -251,7 +251,7 @@ namespace NFexp.Debugging
             var nodes = ResearchGate.AllNodes().ToList();
             var rules = AerospaceProgram.LoadRules();
             AerospaceProgram? program = AerospaceProgram.Instance;
-            sb.AppendLine("研究节点：" + nodes.Count + "（应为 12） · 活动规则：" + rules.Count + "（应为 9） · 账本=" + (program != null ? "已加载" : "缺失"));
+            sb.AppendLine("研究节点：" + nodes.Count + "（应为 12） · 活动规则：" + rules.Count + "（应为 10，T9 新增 A10 在轨实验） · 账本=" + (program != null ? "已加载" : "缺失"));
             if (program != null)
                 sb.AppendLine("账本：" + program.Describe() + " · testMarker=" + (program.testMarker ? "true（已持久化）" : "false"));
             // 缺失 Def
@@ -270,7 +270,8 @@ namespace NFexp.Debugging
                 AerospaceConstants.ResearchKineticWeapons, AerospaceConstants.ResearchOrbitalMissile, AerospaceConstants.ResearchDirectedEnergy,
                 AerospaceConstants.ActivityChemicalEngineTest, AerospaceConstants.ActivitySoundingRocketLaunch, AerospaceConstants.ActivityOrbitalInsertionDeployment,
                 AerospaceConstants.ActivityOrbitalPayloadCalibration, AerospaceConstants.ActivityReentryThermalProtectionTest, AerospaceConstants.ActivityRendezvousDocking,
-                AerospaceConstants.ActivityElectricPropulsionTest, AerospaceConstants.ActivityRoutineSpaceOperation, AerospaceConstants.ActivityShuttleFlight
+                AerospaceConstants.ActivityElectricPropulsionTest, AerospaceConstants.ActivityRoutineSpaceOperation, AerospaceConstants.ActivityShuttleFlight,
+                AerospaceConstants.ActivityOrbitalExperiment, "DMSNF_OrbitalExperiment"
             };
             foreach (string defName in requiredDefs)
             {
@@ -732,6 +733,13 @@ namespace NFexp.Debugging
         {
             var sb = new StringBuilder();
             sb.AppendLine("工位：" + NFexpDiagnostics.SafeLabel(pad.parent) + "（" + (pad.IsSimple ? "简易台/探空" : "运载火箭工位/轨道") + "）；订单=" + (order == null ? "无" : "#" + order.orderId + " " + order.phase + " autoFuel=" + order.autoFuel));
+            var crew = GroundCrew.Worker(pad.parent);
+            sb.AppendLine(crew == null ? "地勤待命" : $"地勤 {crew.pawn.LabelShort} · {crew.Task} · 工序 {crew.CurToilIndex} · {crew.Progress:P0}");
+            if (order?.service is { } plan)
+            {
+                sb.AppendLine($"输油目标 {plan.targetKg:0.#} kg · 回输 {plan.draining} · 储罐 #{plan.hoseStoreId} · 软管 {plan.route.Count} 格 · 流动 {plan.flowing} · 收管 {plan.Reeling}");
+                sb.AppendLine($"指定载荷 #{plan.cargo?.thingIDNumber ?? -1} · 卸载 {plan.unloading} · 待回收飞行 #{pad.Manifest?.recoveryLaunchId ?? -1}");
+            }
             CompPayloadManifest? manifest = pad.Manifest;
             sb.AppendLine("载荷清单：" + (manifest == null ? "缺少载荷清单组件" : manifest.Status + " / " + manifest.Count + " 件 / " + manifest.TotalMassKg.ToString("0.#") + " kg"));
             if (manifest != null)

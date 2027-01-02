@@ -50,6 +50,15 @@
   </PioneerFramework.CelestialBodyDef>
   <PioneerFramework.CelestialBodyDef>
     <defName>Earth</defName>
+    <modExtensions>
+      <li Class="PioneerFramework.Celestial.LegacyAtmosphereExtension">
+        <rho0>1.2</rho0>
+        <scaleHeight>8000</scaleHeight>
+        <topAltitude>100000</topAltitude>
+        <radiusMeters>5000000</radiusMeters>
+        <gravitationalParameter>2.0e14</gravitationalParameter>
+      </li>
+    </modExtensions>
     <label>Rimata</label>
     <category>Planet</category>
     <comps>

@@ -208,6 +208,7 @@ public partial class CompRocketAssembler
         workDone = 0;
         workRequired = 0;
         ResetMaterialOrder();
+        ClearProductRequest();
     }
 
     private void ClearSettledMaterials()

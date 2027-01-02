@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- T7 站用承重甲板：可铺在 Odyssey 的 Space（仅 Bridgeable affordance）上，
+       与既有甲板共边延伸施工；isFoundation=true + layerable=true ⇒ 拆基座后恢复下层 Space。
+       不修改全局 Space 地形；PFL 通过 tags 中的 PFL_StationDeck 识别邻接施工与待建清单。 -->
+  <TerrainDef>
+    <defName>DMSNF_StationDeck</defName>
+    <label>站用承重甲板</label>
+    <description>空间站扩建用承重甲板：可铺设在真空格上，提供 Light/Medium/Heavy 承重与可站立面。只能建造在太空站/航天器地图，且必须从已有可达甲板共边延伸；拆除后恢复真空。</description>
+    <texturePath>Terrain/Surfaces/Concrete</texturePath>
+    <edgeType>Hard</edgeType>
+    <renderPrecedence>399</renderPrecedence>
+    <affordances>
+      <li>Light</li>
+      <li>Medium</li>
+      <li>Heavy</li>
+      <li>Walkable</li>
+    </affordances>
+    <layerable>true</layerable>
+    <takeFootprints>false</takeFootprints>
+    <natural>false</natural>
+    <holdSnowOrSand>true</holdSnowOrSand>
+    <isPaintable>true</isPaintable>
+    <supportsRock>true</supportsRock>
+    <preventCraters>true</preventCraters>
+    <isFoundation>true</isFoundation>
+    <tags>
+      <li>Floor</li>
+      <li>PFL_StationDeck</li>
+    </tags>
+    <statBases>
+      <WorkToBuild>200</WorkToBuild>
+      <Flammability>0</Flammability>
+      <CleaningTimeFactor>1</CleaningTimeFactor>
+    </statBases>
+    <passability>Standable</passability>
+    <pathCost>0</pathCost>
+    <fertility>0</fertility>
+    <costList>
+      <Steel>4</Steel>
+    </costList>
+    <designationCategory>DMSNF_Spaceflight</designationCategory>
+    <canGenerateDefaultDesignator>true</canGenerateDefaultDesignator>
+    <!-- 桥面机制：Space 的 affordance 只有 Bridgeable，故用 Bridgeable 作为建造所需承重层。 -->
+    <terrainAffordanceNeeded>Bridgeable</terrainAffordanceNeeded>
+    <placeWorkers>
+      <li>PioneerFramework.Ships.PlaceWorker_StationDeck</li>
+    </placeWorkers>
+    <researchPrerequisites>
+      <li>DMSNF_ASP_OrbitalLogisticsHabitation</li>
+    </researchPrerequisites>
+    <constructEffect>ConstructMetal</constructEffect>
+    <resourcesFractionWhenDeconstructed>1</resourcesFractionWhenDeconstructed>
+  </TerrainDef>
+</Defs>

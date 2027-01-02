@@ -17,7 +17,38 @@ namespace PioneerFramework.Ships
         Power = 1,
         Fuel = 2,
         Cargo = 4,
-        Crew = 8
+        Crew = 8,
+        /// <summary>
+        /// T5/T6 人员接驳：按真实容器交接人员（无图艇↔站用同一套持有者事务），
+        /// **不**赋予跨图步行。与 <see cref="Crew"/>（可通行共享图步行）分开判定，
+        /// 机械对接永远不得到 Crew；只有两端口都同时支持机械与可通行时才授予 Boarding。
+        /// </summary>
+        Boarding = 16
+    }
+
+    /// <summary>
+    /// T5 稳定端口引用：船籍 + 端口稳定 ID。端口 ID 由来源实例（建筑 ThingID 或 Part 实例）保存，
+    /// 不能用旋转后的世界位置、列表下标或当前坐标代替。
+    /// </summary>
+    public readonly struct PortRef : IEquatable<PortRef>
+    {
+        public readonly int craftId;
+        public readonly string portId;
+
+        public PortRef(int craftId, string? portId)
+        {
+            this.craftId = craftId;
+            this.portId = portId ?? "";
+        }
+
+        public bool IsValid => craftId > 0 && !string.IsNullOrWhiteSpace(portId);
+
+        public bool Equals(PortRef other) => craftId == other.craftId && string.Equals(portId, other.portId, StringComparison.Ordinal);
+        public override bool Equals(object? obj) => obj is PortRef other && Equals(other);
+        public override int GetHashCode() => (craftId * 397) ^ StringComparer.Ordinal.GetHashCode(portId ?? "");
+        public override string ToString() => $"#{craftId}:{portId}";
+        public static bool operator ==(PortRef a, PortRef b) => a.Equals(b);
+        public static bool operator !=(PortRef a, PortRef b) => !a.Equals(b);
     }
 
     public enum DockFailureCode
@@ -57,6 +88,8 @@ namespace PioneerFramework.Ships
         public string craftKey = "";
         public string ownerPartId = "";
         public string interfaceId = "";
+        /// <summary>T5 稳定端口 ID：船体/建筑/记录登记口 = interfaceId；Part 口 = ownerPartId/interfaceId（唯一来源实例）。</summary>
+        public string portId = "";
         public string key = "";
         public CraftPartInterfaceDef definition = null!;
         public Vector3 localPosition;
@@ -98,6 +131,10 @@ namespace PioneerFramework.Ships
         /// <summary>可选限定接口 key（ownerPartId/interfaceId）；空 = 自动搜索全部兼容接口。</summary>
         public string hostInterfaceKey = "";
         public string visitorInterfaceKey = "";
+
+        /// <summary>T5：可选指定目标口（craftId + 稳定 portId）。先过滤候选再评分；null = 自动选择。</summary>
+        public PortRef? hostPort;
+        public PortRef? visitorPort;
 
         public bool tryFoldedConfigurations = true;
         public float maxApproachDistance = 12f;
@@ -256,11 +293,15 @@ namespace PioneerFramework.Ships
             foreach (DockInterface hi in hostInterfaces)
             {
                 if (!string.IsNullOrEmpty(request.hostInterfaceKey) && hi.key != request.hostInterfaceKey) continue;
+                if (request.hostPort.HasValue && !string.IsNullOrEmpty(request.hostPort.Value.portId) &&
+                    !string.Equals(hi.portId, request.hostPort.Value.portId, StringComparison.Ordinal)) continue;
                 if (traversable && !hi.SupportsTraversable) continue;
                 if (!traversable && !hi.SupportsMechanical) continue;
                 foreach (DockInterface vi in visitorInterfaces)
                 {
                     if (!string.IsNullOrEmpty(request.visitorInterfaceKey) && vi.key != request.visitorInterfaceKey) continue;
+                    if (request.visitorPort.HasValue && !string.IsNullOrEmpty(request.visitorPort.Value.portId) &&
+                        !string.Equals(vi.portId, request.visitorPort.Value.portId, StringComparison.Ordinal)) continue;
                     if (traversable && !vi.SupportsTraversable) continue;
                     if (!traversable && !vi.SupportsMechanical) continue;
                     float minGap = MathF.Max(hi.ChannelMin, vi.ChannelMin);
@@ -477,23 +518,32 @@ namespace PioneerFramework.Ships
             var result = new List<DockInterface>();
             if (design == null) return result;
             string hullId = design.hull?.instanceId ?? ShipGeometry.HullPartId;
-            AddInterfaces(design, hullId, craftKey, lookup, result);
+            AddInterfaces(design, hullId, craftKey, lookup, result, null);
+            // 船体/记录登记口优先：与记录口同 id 的 Part 口被抑制（拆掉登记口后旧 Part 口不会复活；
+            // 记录里保留禁用墓碑，继续抑制同 id 的 Part 口）。
+            var hullIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (DockInterface iface in result)
+                if (!string.IsNullOrEmpty(iface.interfaceId)) hullIds.Add(iface.interfaceId);
             foreach (PartPlacement p in design.ActiveParts)
-                AddInterfaces(design, p.instanceId, craftKey, lookup, result);
+                AddInterfaces(design, p.instanceId, craftKey, lookup, result, hullIds);
             return result;
         }
 
         private static void AddInterfaces(CraftDesign design, string ownerPartId, string craftKey,
-            CraftPartShapeLookup? lookup, List<DockInterface> result)
+            CraftPartShapeLookup? lookup, List<DockInterface> result, HashSet<string>? suppressedPartIds)
         {
             foreach (ResolvedInterface ri in ShipGeometry.EnumerateInterfaces(design, ownerPartId, lookup))
             {
                 if (ri.definition == null || ri.definition.kind != CraftMountKind.Docking) continue;
+                bool isHull = string.IsNullOrEmpty(ri.ownerPartId) || ri.ownerPartId == (design.hull?.instanceId ?? ShipGeometry.HullPartId);
+                if (!isHull && suppressedPartIds != null && suppressedPartIds.Contains(ri.definition.id)) continue;
+                string portId = isHull ? ri.definition.id : ri.ownerPartId + "/" + ri.definition.id;
                 result.Add(new DockInterface
                 {
                     craftKey = craftKey,
                     ownerPartId = ownerPartId,
                     interfaceId = ri.definition.id,
+                    portId = portId,
                     key = ownerPartId + "/" + ri.definition.id,
                     definition = ri.definition,
                     localPosition = ri.worldPosition,

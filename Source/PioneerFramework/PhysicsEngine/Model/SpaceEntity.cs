@@ -1793,8 +1793,12 @@ namespace PioneerFramework
             int removedMapId = part.linkedMapId;
             if (removedMapId >= 0)
             {
-                SpaceMapGenerator.DestroyRoomMap(removedMapId);
-                OnMapRemoved(removedMapId);
+                if (!CraftMapRetentionRegistry.ShouldRetain(this, part, removedMapId, out string retainNote))
+                {
+                    SpaceMapGenerator.DestroyRoomMap(removedMapId);
+                    OnMapRemoved(removedMapId);
+                }
+                else if (!string.IsNullOrWhiteSpace(retainNote)) Log.Warning("[保图] E" + EntityId + " P" + partId + "：" + retainNote);
             }
             if (IsKeyPart(part))
                 DisableOnKeyPartDestroyed();

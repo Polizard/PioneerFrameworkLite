@@ -35,7 +35,7 @@ namespace NFexp.Payload
 
         public ThingOwner<Thing> Contents => contents ??= new ThingOwner<Thing>(this, false, LookMode.Deep);
 
-        public IThingHolder? ParentHolder => parent?.ParentHolder;
+        public new IThingHolder? ParentHolder => parent?.ParentHolder;
 
         public ThingOwner GetDirectlyHeldThings() => Contents;
 
@@ -43,6 +43,22 @@ namespace NFexp.Payload
             => ThingOwnerUtility.AppendThingHoldersFromThings(outChildren, Contents);
 
         public PayloadManifestStatus Status => status;
+        public const int DescentTicks = Launch.RocketReturn.SettleTicks;
+        public int recoveryLaunchId = -1;
+        public int recoveryStarted = -1;
+        public bool Recovering => status == PayloadManifestStatus.InFlight && recoveryLaunchId >= 0;
+        public float Descent => Recovering ? Math.Clamp((Ground.AerospaceGroundService.CurrentTick - recoveryStarted)
+            / (float)DescentTicks, 0f, 1f) : 0f;
+
+        public bool ReadyForRecovery => Recovering && Descent >= 1f &&
+            Launch.RocketReturn.At(parent, recoveryLaunchId) is { Ready:true };
+
+        public void BeginRecovery(Ground.LaunchRecord flight)
+        {
+            if (Recovering || !flight.HomeConfirmed || flight.settled || !flight.MatchesManifest(this)) return;
+            recoveryLaunchId = flight.launchId;
+            recoveryStarted = Ground.AerospaceGroundService.CurrentTick;
+        }
 
         public int Count => status == PayloadManifestStatus.InFlight ? flightItems.Count : Contents.Count;
 
@@ -79,7 +95,7 @@ namespace NFexp.Payload
             }
         }
 
-        private IReadOnlyCollection<string> AllowedDefNames
+        public IReadOnlyCollection<string> AllowedDefNames
             => Props.allowedDefNames != null && Props.allowedDefNames.Count > 0 ? Props.allowedDefNames : PayloadCatalog.AllDefNames;
 
         public bool HasDef(string defName)
@@ -102,8 +118,28 @@ namespace NFexp.Payload
         }
 
         /// <summary>装入一件真实物品（从地图/其它持有者转移，不复制；同一物品不能装两次）。</summary>
+        public bool CanInstall(Thing item, out string reason) => PayloadRules.CanLoad(status,
+            Contents.Count + flightItems.Count, Props.maxItems, item.def.defName, AllowedDefNames, out reason);
+
+        public bool InstallFrom(Pawn worker, Thing item)
+        {
+            if (worker.jobs.curDriver is not Ground.JobDriver_GroundCrew crew ||
+                !crew.CanCommit(parent, Ground.GroundTask.Install) || worker.carryTracker.CarriedThing != item ||
+                item.stackCount != 1 || !CanInstall(item, out _)) return false;
+            if (worker.carryTracker.GetDirectlyHeldThings().TryTransferToContainer(item, Contents, 1,
+                    canMergeWithExistingStacks: false) != 1) return false;
+            status = PayloadManifestStatus.Loaded;
+            return true;
+        }
+
+        /// <summary>1.7 的地面实物同样有 holdingOwner。只有本地图直接持有的已生成物品可以取走。</summary>
+        public static bool HeldElsewhere(Thing item) => item.holdingOwner != null
+            && !(item.Spawned && item.holdingOwner.Owner is Map map && ReferenceEquals(item.Map, map));
+
         public bool TryLoad(Thing? item, out string reason)
         {
+            if ((parent?.Spawned == true || item?.Spawned == true) && !Prefs.DevMode)
+            { reason = UI.FlightDesk.T("CrewInstall"); return false; }
             reason = "";
             if (item == null || item.def == null || item.Destroyed) { reason = "没有可装入的载荷实物。"; return false; }
             if (!PayloadRules.CanLoad(status, Contents.Count + flightItems.Count, Props.maxItems, item.def.defName, AllowedDefNames, out reason)) return false;
@@ -112,7 +148,7 @@ namespace NFexp.Payload
                 reason = "当前清单状态不能装入：" + status;
                 return false;
             }
-            if (item.holdingOwner != null)
+            if (HeldElsewhere(item))
             {
                 reason = $"物品「{LabelOf(item)}」已在其它容器/清单中（holdingOwner 非空）；同一物品不能装两次。";
                 return false;
@@ -232,7 +268,7 @@ namespace NFexp.Payload
                 if (t.def.defName != defName && !PayloadCatalog.IsAllowed(t.def.defName)) continue;
                 bool forbidden = t.Spawned && player != null && t.IsForbidden(player);
                 candidates.Add(new PayloadSearchCandidate(t.thingIDNumber, t.Position.x, t.Position.z, t.def.defName,
-                    t.Spawned, t.Destroyed, forbidden, t.holdingOwner != null, t.stackCount));
+                    t.Spawned, t.Destroyed, forbidden, HeldElsewhere(t), t.stackCount));
                 byId[t.thingIDNumber] = t;
             }
             PayloadSearchResult result = PayloadSearchRules.SelectNearest(candidates, new PayloadSearchQuery
@@ -306,6 +342,7 @@ namespace NFexp.Payload
         public bool TryResetForNextFlight(out string reason)
         {
             if (!PayloadRules.CanResetForNextFlight(status, out reason)) return false;
+            recoveryLaunchId = recoveryStarted = -1;
             if (status == PayloadManifestStatus.Empty) return true; // 幂等：已经是空清单
             PayloadManifestStatus previous = status;
             int cleared = Contents.Count + flightItems.Count;
@@ -351,6 +388,7 @@ namespace NFexp.Payload
         public bool TryUnload(out Thing? item, out string reason)
         {
             item = null;
+            if (parent?.Spawned == true && !Prefs.DevMode) { reason = UI.FlightDesk.T("CrewUnload"); return false; }
             if (!PayloadRules.CanUnload(status, Contents.Count, out reason)) return false;
             Thing? first = null;
             foreach (Thing t in Contents) if (t != null) { first = t; break; }
@@ -363,13 +401,20 @@ namespace NFexp.Payload
         }
 
         /// <summary>把载荷卸回地图（原子：放置成功才移除；失败留在容器内）。仅 Loaded 可用。</summary>
-        public bool TryUnloadToCell(IntVec3 cell, Map? map, out string reason)
+        public bool TryUnloadToCell(IntVec3 cell, Map? map, out string reason, Pawn? worker = null)
         {
+            if (worker != null ? worker.jobs.curDriver is not Ground.JobDriver_GroundCrew crew ||
+                !crew.CanCommit(parent, Ground.GroundTask.Unload) || cell != worker.Position || map != worker.Map :
+                parent?.Spawned == true && !Prefs.DevMode)
+            { reason = UI.FlightDesk.T("CrewUnload"); return false; }
             reason = "";
             if (!PayloadRules.CanUnload(status, Contents.Count, out reason)) return false;
             if (map == null || !cell.IsValid || !cell.InBounds(map)) { reason = "目标格子/地图无效，无法卸下载荷。"; return false; }
+            int chosen = worker?.jobs.curDriver is Ground.JobDriver_GroundCrew driver
+                ? driver.Order?.service.unloadThingId ?? -1 : -1;
             Thing? first = null;
-            foreach (Thing t in Contents) if (t != null) { first = t; break; }
+            foreach (Thing t in Contents)
+                if (t != null && (chosen < 0 || t.thingIDNumber == chosen)) { first = t; break; }
             if (first == null) { reason = "清单为空。"; return false; }
             bool dropped;
             try { dropped = Contents.TryDrop(first, cell, map, ThingPlaceMode.Near, out _); }
@@ -410,25 +455,31 @@ namespace NFexp.Payload
                 catch (Exception e) { Log.Warning("[NFexp·载荷] 标记丢失时销毁实物异常：" + e.Message); }
             }
             flightItems.Clear();
+            recoveryLaunchId = recoveryStarted = -1;
             status = PayloadManifestStatus.Lost;
             return true;
         }
 
         /// <summary>回收：把飞行清单放回地图（全部成功才置 Recovered；失败的留在飞行清单并明确拒绝）。</summary>
-        public bool TryRecoverToMap(Map? map, IntVec3 cell, out string reason)
+        public bool TryRecoverToMap(Map? map, IntVec3 cell, out string reason, Pawn? worker = null)
         {
+            if (worker == null || worker.jobs.curDriver is not Ground.JobDriver_GroundCrew crew ||
+                !crew.CanCommit(parent, Ground.GroundTask.Recover) || cell != worker.Position || map != worker.Map ||
+                !ReadyForRecovery)
+            { reason = UI.FlightDesk.T("Recover"); return false; }
             reason = "";
             if (!PayloadRules.CanRecover(status, flightItems.Count, out reason)) return false;
             if (map == null || !cell.IsValid || !cell.InBounds(map)) { reason = "回收目标地图/格子无效。"; return false; }
             var remaining = new List<Thing>();
-            var placed = new List<Thing>();
+            var flight = Ground.AerospaceGroundService.Instance?.GetLaunch(recoveryLaunchId);
             foreach (Thing t in flightItems)
             {
                 if (t == null || t.Destroyed) continue;
                 bool ok;
                 try { ok = GenPlace.TryPlaceThing(t, cell, map, ThingPlaceMode.Near, out _); }
                 catch (Exception e) { Log.Warning("[NFexp·载荷] 回收放置异常：" + e.Message); ok = false; }
-                if (ok) placed.Add(t); else remaining.Add(t);
+                if (ok) flight?.RecordRecovered(t.thingIDNumber);
+                else remaining.Add(t);
             }
             flightItems = remaining;
             if (remaining.Count > 0)
@@ -443,7 +494,7 @@ namespace NFexp.Payload
 
         public override string CompInspectStringExtra()
         {
-            return Count > 0 && Items.Count > 0 ? Items[0].LabelCap.ToString() : "";
+            return Count > 0 ? UI.FlightDesk.CargoNames(Items) : "";
         }
 
         public override void PostExposeData()
@@ -451,6 +502,8 @@ namespace NFexp.Payload
             base.PostExposeData();
             Scribe_Deep.Look(ref contents, "nfPayloadContents", this);
             Scribe_Collections.Look(ref flightItems, "nfPayloadFlightItems", LookMode.Deep);
+            Scribe_Values.Look(ref recoveryLaunchId, "nfRecoveryFlight", -1);
+            Scribe_Values.Look(ref recoveryStarted, "nfRecoveryStarted", -1);
             Scribe_Values.Look(ref status, "nfPayloadStatus", PayloadManifestStatus.Empty);
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
             {
@@ -475,14 +528,16 @@ namespace NFexp.Payload
                     {
                         Log.Warning("[NFexp·载荷] 工位被毁时载荷无法放回地面，按丢失销毁：" + Count + " 件。");
                         Contents.ClearAndDestroyContents(DestroyMode.Vanish);
-                        status = PayloadManifestStatus.Lost;
+                        recoveryLaunchId = recoveryStarted = -1;
+            status = PayloadManifestStatus.Lost;
                     }
                     else status = PayloadManifestStatus.Empty;
                 }
                 else
                 {
                     Contents.ClearAndDestroyContents(DestroyMode.Vanish);
-                    status = PayloadManifestStatus.Lost;
+                    recoveryLaunchId = recoveryStarted = -1;
+            status = PayloadManifestStatus.Lost;
                 }
             }
             base.PostDestroy(mode, previousMap);

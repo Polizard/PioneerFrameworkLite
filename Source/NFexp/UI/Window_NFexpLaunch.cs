@@ -18,7 +18,7 @@ namespace NFexp.UI;
 
 public sealed partial class Window_NFexpLaunch : Window
 {
-    enum View { Facility, List, Flight, Dock }
+    enum View { Facility, List, Flight, Dock, Transfer }
     sealed class Page
     {
         public Thing target = null!;
@@ -27,11 +27,22 @@ public sealed partial class Window_NFexpLaunch : Window
         public int flight = -1;
         public int order = -1;
         public int filter;
-        public bool details, repeat, selectedRecipe, manualFuel;
+        public bool details, repeat, selectedRecipe, manualFuel, selectingCargo;
         public EngineTestProjectKind recipe;
         public double multiplier = 1;
         public Thing? selected;
         public RocketDesignSpec? backup;
+        /// <summary>装配中心意图：0=既有发射任务，1=制造独立航天器，2=运送已有成品（T1）。</summary>
+        public int centerIntent;
+        /// <summary>装配中心选中的已完成成品 craftId（T1 运送意图）。</summary>
+        public int productCraftId = -1;
+        public bool autoDeploy;
+        public int deploySize = 60;
+        /// <summary>T6 船站转运页：选中的对接关系、选中对象、数量文本与方向。</summary>
+        public string transferRelationId = "";
+        public int transferThingId = -1;
+        public string transferCount = "";
+        public bool transferToStation = true;
         public Vector2 scroll;
     }
     readonly Stack<Page> back = new();
@@ -130,19 +141,26 @@ public sealed partial class Window_NFexpLaunch : Window
             TextAt(new Rect(12,r.y,width-24,r.height), text, color ?? Muted));
     }
 
-    void Row(string title, string value = "", string button = "", Action? action = null, Color? color = null)
+    void Row(string title, string value = "", string button = "", Action? action = null, Color? color = null,
+        string secondary = "", Action? onSecondary = null)
     {
-        float bw = button.Length == 0 ? 0 : Mathf.Clamp(Text.CalcSize(button).x+26, 88, width * 0.43f);
-        float tw = width - bw - 32;
+        float limit = width * (secondary.Length == 0 ? 0.43f : 0.24f);
+        float ButtonWidth(string label) => label.Length == 0 ? 0 : Mathf.Clamp(Text.CalcSize(label).x+26, 76, limit);
+        float bw = ButtonWidth(button);
+        float sw = ButtonWidth(secondary);
+        float tw = width - bw - (sw > 0 ? sw + 6 : 0) - 32;
         float th = Mathf.Max(22,Text.CalcHeight(title, tw));
         float vh = value.Length == 0 ? 0 : Text.CalcHeight(value, tw);
         float bh = bw == 0 ? 0 : Mathf.Max(32,Text.CalcHeight(button,bw-12)+8);
+        if (sw > 0) bh = Mathf.Max(bh,Text.CalcHeight(secondary,sw-12)+8);
         Add(Mathf.Max(th+vh+12,bh+12), r =>
         {
             Widgets.DrawBoxSolid(r, Fill);
             var top = r.y + (r.height - th - vh) * 0.5f;
             TextAt(new Rect(12,top,tw,th), title, color ?? Color.white);
             if (vh > 0) TextAt(new Rect(12,top+th,tw,vh),value,Muted);
+            if (sw > 0 && Click(new Rect(width-bw-sw-14,r.center.y-bh/2,sw,bh),secondary,onSecondary != null))
+                deferred = onSecondary;
             if (bw > 0 && Click(new Rect(width-bw-8,r.center.y-bh/2,bw,bh),button,action != null))
                 deferred = action;
         });
@@ -208,10 +226,11 @@ public sealed partial class Window_NFexpLaunch : Window
             deferred=submit=null;
             primary=note="";
             Thing t=page.target;
-            string title=page.view==View.List ? T("Projects") : page.view==View.Flight ? T("Flight") : page.view==View.Dock ? T("Docking") : Name(t);
+            string title=page.view==View.List ? T("Projects") : page.view==View.Flight ? T("Flight") : page.view==View.Dock ? T("Docking") : page.view==View.Transfer ? T("Transfer") : Name(t);
             if (page.view == View.List) DrawList();
             else if (page.view == View.Flight) DrawFlight();
             else if (page.view == View.Dock) DrawDocking();
+            else if (page.view == View.Transfer) DrawTransfer();
             else if (!Valid(t)) Line(T("Gone"),Warn);
             else if (t.TryGetComp<CompEngineStand>() is { } stand) DrawStand(stand);
             else if (t.TryGetComp<CompEngineTestConsole>() is { } tc) DrawTestConsole(tc);

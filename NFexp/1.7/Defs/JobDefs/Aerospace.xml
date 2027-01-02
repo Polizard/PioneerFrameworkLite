@@ -15,4 +15,44 @@
     <reportString>把试车材料送到 TargetA。</reportString>
   </JobDef>
 
+  <JobDef>
+    <defName>NFexp_Crew_Install</defName>
+    <driverClass>NFexp.Ground.JobDriver_GroundCrew</driverClass>
+    <reportString>正在向 TargetA 运送并吊装载荷。</reportString>
+  </JobDef>
+  <JobDef>
+    <defName>NFexp_Crew_Unload</defName>
+    <driverClass>NFexp.Ground.JobDriver_GroundCrew</driverClass>
+    <reportString>正在从 TargetA 卸下载荷。</reportString>
+  </JobDef>
+  <JobDef>
+    <defName>NFexp_Crew_FillStore</defName>
+    <driverClass>NFexp.Ground.JobDriver_GroundCrew</driverClass>
+    <reportString>正在向 TargetA 运送化合燃料。</reportString>
+  </JobDef>
+  <JobDef>
+    <defName>NFexp_Crew_FillPad</defName>
+    <driverClass>NFexp.Ground.JobDriver_GroundCrew</driverClass>
+    <reportString>正在给 TargetA 上的火箭加注燃料。</reportString>
+  </JobDef>
+  <JobDef>
+    <defName>NFexp_Crew_DrainPad</defName>
+    <driverClass>NFexp.Ground.JobDriver_GroundCrew</driverClass>
+    <reportString>正在从 TargetA 上的火箭回收燃料。</reportString>
+  </JobDef>
+  <JobDef>
+    <defName>NFexp_Crew_Connect</defName>
+    <driverClass>NFexp.Ground.JobDriver_GroundCrew</driverClass>
+    <reportString>正在为 TargetA 铺设输油软管。</reportString>
+  </JobDef>
+  <JobDef>
+    <defName>NFexp_Crew_ClearStand</defName>
+    <driverClass>NFexp.Ground.JobDriver_GroundCrew</driverClass>
+    <reportString>正在从 TargetA 卸下试车材料。</reportString>
+  </JobDef>
+  <JobDef>
+    <defName>NFexp_Crew_Recover</defName>
+    <driverClass>NFexp.Ground.JobDriver_GroundCrew</driverClass>
+    <reportString>正在 TargetA 回收返回载荷。</reportString>
+  </JobDef>
 </Defs>

@@ -364,6 +364,9 @@ namespace PioneerFramework.Ships
 
         private static string OpKey(string operationId, int craftId) => "pf-craft-move:" + operationId + ":" + craftId;
 
+        /// <summary>迁移操作 ID 的幂等键（供离坞/对接等调用方在事务外只读核对“已完成”状态；格式与内部台账一致）。</summary>
+        public static string MoveOperationKey(string operationId, int craftId) => OpKey(operationId, craftId);
+
         private static CraftMigrationFailure Fail(CraftMigrationFailureCode code, string message, string thingId = "")
             => new() { code = code, message = message, thingId = thingId };
 
@@ -864,6 +867,10 @@ namespace PioneerFramework.Ships
         /// 仅可在游戏线程调用；失败返回 null 并记录原因。
         /// </summary>
         public static Map? CreateIndependentMap(int width, int height, string spacecraftTag)
+            => CreateIndependentMap(width, height, spacecraftTag, null);
+
+        /// <summary>创建独立航天器图；generatorDefName 为空时保持旧默认（PF_SpacePocket → PF_RocketCabinPocket）。</summary>
+        public static Map? CreateIndependentMap(int width, int height, string spacecraftTag, string? generatorDefName)
         {
             if (Current.Game == null) return null;
             if (width <= 0 || height <= 0) return null;
@@ -875,8 +882,21 @@ namespace PioneerFramework.Ships
                 Log.Warning("[PFL Ships] 无法创建独立航天器图：缺少锚点地图。");
                 return null;
             }
-            string generator = DefDatabase<MapGeneratorDef>.GetNamedSilentFail("PF_SpacePocket") != null
-                ? "PF_SpacePocket" : "PF_RocketCabinPocket";
+            string generator;
+            if (!string.IsNullOrWhiteSpace(generatorDefName))
+            {
+                if (DefDatabase<MapGeneratorDef>.GetNamedSilentFail(generatorDefName) == null)
+                {
+                    Log.Warning("[PFL Ships] 独立地图生成器不存在：" + generatorDefName);
+                    return null;
+                }
+                generator = generatorDefName;
+            }
+            else
+            {
+                generator = DefDatabase<MapGeneratorDef>.GetNamedSilentFail("PF_SpacePocket") != null
+                    ? "PF_SpacePocket" : "PF_RocketCabinPocket";
+            }
             Map? map = SpaceMapGenerator.GenerateSpacecraftMap(width, height, anchor, spacecraftTag, generator);
             return map;
         }

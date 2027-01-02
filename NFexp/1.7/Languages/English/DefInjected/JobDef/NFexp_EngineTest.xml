@@ -2,4 +2,12 @@
 <LanguageData>
   <NFexp_EngineTest.reportString>running an engine test at the test console.</NFexp_EngineTest.reportString>
   <NFexp_DeliverEngineTestMaterials.reportString>delivering engine test materials to TargetA.</NFexp_DeliverEngineTestMaterials.reportString>
+  <NFexp_Crew_Install.reportString>Delivering and installing a payload on TargetA.</NFexp_Crew_Install.reportString>
+  <NFexp_Crew_Unload.reportString>Unloading a payload from TargetA.</NFexp_Crew_Unload.reportString>
+  <NFexp_Crew_FillStore.reportString>Hauling chemfuel to TargetA.</NFexp_Crew_FillStore.reportString>
+  <NFexp_Crew_FillPad.reportString>Refueling the rocket on TargetA.</NFexp_Crew_FillPad.reportString>
+  <NFexp_Crew_DrainPad.reportString>Draining the rocket on TargetA.</NFexp_Crew_DrainPad.reportString>
+  <NFexp_Crew_Connect.reportString>Connecting a fuel hose to TargetA.</NFexp_Crew_Connect.reportString>
+  <NFexp_Crew_ClearStand.reportString>Unpacking unused supplies at TargetA.</NFexp_Crew_ClearStand.reportString>
+  <NFexp_Crew_Recover.reportString>Recovering the returned payload at TargetA.</NFexp_Crew_Recover.reportString>
 </LanguageData>

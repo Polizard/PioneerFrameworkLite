@@ -7,6 +7,13 @@ using PioneerFramework.GroundAssembly;
 
 namespace PioneerFramework.Launch
 {
+    /// <summary>组装火箭可单独声明离台演出，无需给建筑添加原版发射命令。</summary>
+    public sealed class RocketDepartureExtension : DefModExtension
+    {
+        public ThingDef? skyfallerLeaving;
+        public ThingDef? activeTransporterDef;
+    }
+
     /// <summary>
     /// 地面发射服务。这是 PFL 的天地往返入口：
     /// 地面发射台/火箭框架 -> 生成 SpaceEntity + 群组 + 口袋地图 -> 入轨。
@@ -286,8 +293,7 @@ namespace PioneerFramework.Launch
             }
 
             DestroyGroundRocket(groundMap, center, rocketDef);
-            TrySpawnLeavingSkyfaller(groundMap, center, rocketDef);
-            TryTriggerLaunchFx(groundMap, center);
+            PlayDepartureEffects(groundMap, center, rocketDef);
             TryTriggerBoosterRecovery(groundMap, center, spec.rocketDefName);
 
             Log.Message($"[PioneerFramework] Launch initiated: entity={entityId}, group={groupId}, map={entity.MapId}, rocket={spec.rocketDefName}, body={site.BodyId}, TWR={thrustN / Math.Max(weightN, 1e-3):0.00}");
@@ -479,47 +485,43 @@ namespace PioneerFramework.Launch
                 SpaceMapGenerator.DestroyPocketMap(map);
         }
 
-        /// <summary>发射瞬间生成 DMS 风格的离港 Skyfaller，让火箭贴图沿轨迹飞离而不是直接消失。</summary>
+        /// <summary>供逐步更新发动机指令的制导器读取。步长随 PFL 的气动精度和时间倍率变化。</summary>
+        public static double GuidanceStepSeconds =>
+            Current.Game?.GetComponent<TimeScaleManager>()?.PhysicsStepSeconds ?? SpaceGameComp.UPDATE_INTERVAL_TICKS;
+
+        /// <summary>供已完成物理交接的发射流程调用一次。演出失败不能回滚发射或阻断工位释放。</summary>
+        public static void PlayDepartureEffects(Map map, IntVec3 center, ThingDef rocketDef)
+        {
+            if (map == null || !center.InBounds(map) || rocketDef == null) return;
+            try { TrySpawnLeavingSkyfaller(map, center, rocketDef); }
+            catch (Exception ex) { Log.Warning($"[PFL] {rocketDef.defName} 离台动画失败：{ex}"); }
+            try { TryTriggerLaunchFx(map, center); }
+            catch (Exception ex) { Log.Warning($"[PFL] {rocketDef.defName} 发射台尾焰失败：{ex}"); }
+        }
+
         private static void TrySpawnLeavingSkyfaller(Map map, IntVec3 center, ThingDef rocketDef)
         {
-            if (map == null || rocketDef?.comps == null)
-                return;
-
-            CompProperties_Launchable? launchable = null;
-            for (int i = 0; i < rocketDef.comps.Count; i++)
-            {
-                if (rocketDef.comps[i] is CompProperties_Launchable la)
-                {
-                    launchable = la;
-                    break;
-                }
-            }
-
-            ThingDef? skyfallerDef = launchable?.skyfallerLeaving;
+            RocketDepartureExtension? departure = rocketDef.GetModExtension<RocketDepartureExtension>();
+            CompProperties_Launchable? launchable = rocketDef.comps?.OfType<CompProperties_Launchable>().FirstOrDefault();
+            ThingDef? skyfallerDef = departure?.skyfallerLeaving ?? launchable?.skyfallerLeaving;
+            ThingDef? activeDef = departure?.activeTransporterDef ?? launchable?.activeTransporterDef;
             if (skyfallerDef == null)
             {
                 Log.Warning($"[PioneerFramework] No skyfallerLeaving for {rocketDef.defName}; launch animation skipped.");
                 return;
             }
-
-            Skyfaller skyfaller = launchable?.activeTransporterDef != null
-                ? SkyfallerMaker.MakeSkyfaller(skyfallerDef, launchable.activeTransporterDef)
-                : SkyfallerMaker.MakeSkyfaller(skyfallerDef);
-
-            // PFL 的离港动画只是视觉演出，不创建真实运输舱世界物体；
-            // 若不关掉 createWorldObject，FlyShipLeaving 会在离图时因 groupID=-1 报错。
-            if (skyfaller is RimWorld.FlyShipLeaving flyLeaving)
+            if (activeDef == null && typeof(FlyShipLeaving).IsAssignableFrom(skyfallerDef.thingClass))
             {
-                if (launchable?.activeTransporterDef == null)
-                {
-                    Log.Warning($"[PioneerFramework] {skyfallerDef.defName} is FlyShipLeaving but has no activeTransporterDef; skipping launch animation.");
-                    skyfaller.Destroy(DestroyMode.Vanish);
-                    return;
-                }
-
-                flyLeaving.createWorldObject = false;
+                Log.Warning($"[PioneerFramework] {skyfallerDef.defName} requires activeTransporterDef; skipping launch animation.");
+                return;
             }
 
+            Skyfaller skyfaller = activeDef != null
+                ? SkyfallerMaker.MakeSkyfaller(skyfallerDef, activeDef)
+                : SkyfallerMaker.MakeSkyfaller(skyfallerDef);
+            // 载具已在物理系统中。离图时禁止再次生成运输舱世界物体。
+            if (skyfaller is FlyShipLeaving flyLeaving)
+                flyLeaving.createWorldObject = false;
             GenSpawn.Spawn(skyfaller, center, map);
         }
 

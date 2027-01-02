@@ -15,6 +15,9 @@ namespace PioneerFramework.Ships
         public const string Full = "full";
         public const string Empty = "empty";
         public const string CargoNotAllowed = "cargo-not-allowed";
+        public const string CargoFull = "cargo-full";
+        public const string NoCargoCapacity = "no-cargo-capacity";
+        public const string CargoMassUnknown = "cargo-mass-unknown";
         public const string InvalidThing = "invalid-thing";
         public const string NotFound = "not-found";
         public const string WorldError = "world-error";
@@ -45,12 +48,19 @@ namespace PioneerFramework.Ships
         public int capacity;
         public int occupantCount;
         public int incomingCount;
+        public float cargoCapacityKg;
+        public float cargoUsedKg;
+        public float cargoIncomingKg;
 
-        public static CrewContainmentDecision Allow(int capacity = 0, int occupantCount = 0, int incomingCount = 0, string message = "")
-            => new() { allowed = true, code = CrewContainmentCodes.Ok, capacity = capacity, occupantCount = occupantCount, incomingCount = incomingCount, message = message ?? "" };
+        public static CrewContainmentDecision Allow(int capacity = 0, int occupantCount = 0, int incomingCount = 0, string message = "",
+            float cargoCapacityKg = 0f, float cargoUsedKg = 0f, float cargoIncomingKg = 0f)
+            => new() { allowed = true, code = CrewContainmentCodes.Ok, capacity = capacity, occupantCount = occupantCount, incomingCount = incomingCount, message = message ?? "",
+                cargoCapacityKg = cargoCapacityKg, cargoUsedKg = cargoUsedKg, cargoIncomingKg = cargoIncomingKg };
 
-        public static CrewContainmentDecision Reject(string code, string message, int capacity = 0, int occupantCount = 0, int incomingCount = 0)
-            => new() { allowed = false, code = string.IsNullOrEmpty(code) ? CrewContainmentCodes.InvalidRequest : code, message = message ?? "", capacity = capacity, occupantCount = occupantCount, incomingCount = incomingCount };
+        public static CrewContainmentDecision Reject(string code, string message, int capacity = 0, int occupantCount = 0, int incomingCount = 0,
+            float cargoCapacityKg = 0f, float cargoUsedKg = 0f, float cargoIncomingKg = 0f)
+            => new() { allowed = false, code = string.IsNullOrEmpty(code) ? CrewContainmentCodes.InvalidRequest : code, message = message ?? "", capacity = capacity, occupantCount = occupantCount, incomingCount = incomingCount,
+                cargoCapacityKg = cargoCapacityKg, cargoUsedKg = cargoUsedKg, cargoIncomingKg = cargoIncomingKg };
     }
 
     /// <summary>
@@ -62,6 +72,7 @@ namespace PioneerFramework.Ships
     public static class CrewContainmentRules
     {
         public const float CapacityEpsilon = 1e-3f;
+        public const float CargoEpsilon = 1e-3f;
 
         /// <summary>把乘员容量换算成整数座位数（向下取整；≤0 或 NaN ⇒ 0）。</summary>
         public static int CapacityOf(float crewCapacity)
@@ -143,6 +154,86 @@ namespace PioneerFramework.Ships
         }
 
         /// <summary>
+        /// 货舱载货形态判定（T4）：无独立地图且声明了正的 kg 货舱容量即可装货；零席位货船不需要也不虚构座位。
+        /// 有独立地图的飞船仍走本地 Map 装卸，本服务拒绝。
+        /// </summary>
+        public static CrewContainmentDecision EvaluateCargoCraft(bool hasMap, float cargoCapacityKg)
+        {
+            bool validCapacity = !float.IsNaN(cargoCapacityKg) && !float.IsInfinity(cargoCapacityKg) && cargoCapacityKg > CargoEpsilon;
+            float capacity = validCapacity ? cargoCapacityKg : 0f;
+            if (hasMap)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.HasMap,
+                    "该航天器已有独立地图：货物装卸走本地 Map 流程，不使用无图货舱容纳。", cargoCapacityKg: capacity);
+            if (!validCapacity)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.NoCargoCapacity,
+                    $"未声明货舱容量（当前 {cargoCapacityKg:0.##} kg）：无图货舱按 kg 容量装货，不能凭空给容量。", cargoCapacityKg: 0f);
+            return CrewContainmentDecision.Allow(cargoCapacityKg: capacity, message: $"货舱可用：容量 {capacity:0.#} kg。");
+        }
+
+        /// <summary>
+        /// 装货判定（按 kg 货舱容量）：真实货物质量之和不得超过容量；已超载时禁止任何新增（incoming 0 也拒绝），
+        /// 但安全卸出不受此约束（见 <see cref="CanUnload"/>）。allowCargo=false 仍拒绝装货。
+        /// </summary>
+        public static CrewContainmentDecision CanAddCargo(bool hasMap, float cargoCapacityKg, float usedCargoKg, float incomingCargoKg, bool allowCargo = true)
+        {
+            CrewContainmentDecision craft = EvaluateCargoCraft(hasMap, cargoCapacityKg);
+            float capacity = craft.cargoCapacityKg;
+            if (!craft.allowed) return craft;
+            if (float.IsNaN(usedCargoKg) || float.IsInfinity(usedCargoKg) || usedCargoKg < 0f
+                || float.IsNaN(incomingCargoKg) || float.IsInfinity(incomingCargoKg) || incomingCargoKg < 0f)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.CargoMassUnknown, "货物质量无效（必须为有限的非负数）。",
+                    cargoCapacityKg: capacity, cargoUsedKg: usedCargoKg, cargoIncomingKg: incomingCargoKg);
+            if (!allowCargo)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.CargoNotAllowed, "该无图容纳舱未允许装载物品/货物。",
+                    cargoCapacityKg: capacity, cargoUsedKg: usedCargoKg, cargoIncomingKg: incomingCargoKg);
+            if (usedCargoKg > capacity + CargoEpsilon)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.CargoFull,
+                    $"货舱已超载：已用 {usedCargoKg:0.#} / {capacity:0.#} kg，不能继续装货（仍可安全卸出）。",
+                    cargoCapacityKg: capacity, cargoUsedKg: usedCargoKg, cargoIncomingKg: incomingCargoKg);
+            if (usedCargoKg + incomingCargoKg > capacity + CargoEpsilon)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.CargoFull,
+                    $"货舱容量不足：已用 {usedCargoKg:0.#} / {capacity:0.#} kg，本次再装 {incomingCargoKg:0.#} kg 会超限。",
+                    cargoCapacityKg: capacity, cargoUsedKg: usedCargoKg, cargoIncomingKg: incomingCargoKg);
+            return CrewContainmentDecision.Allow(cargoCapacityKg: capacity, cargoUsedKg: usedCargoKg, cargoIncomingKg: incomingCargoKg,
+                message: $"可装货：{usedCargoKg:0.#} + {incomingCargoKg:0.#} / {capacity:0.#} kg。");
+        }
+
+        /// <summary>货舱是否还有余量（不指定具体物品；供状态/UI 的 canLoadCargo 使用）。</summary>
+        public static CrewContainmentDecision CanLoadCargo(bool hasMap, float cargoCapacityKg, float usedCargoKg, bool allowCargo = true)
+        {
+            CrewContainmentDecision craft = EvaluateCargoCraft(hasMap, cargoCapacityKg);
+            float capacity = craft.cargoCapacityKg;
+            if (!craft.allowed) return craft;
+            if (float.IsNaN(usedCargoKg) || float.IsInfinity(usedCargoKg) || usedCargoKg < 0f)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.CargoMassUnknown, "已用货舱质量无效。", cargoCapacityKg: capacity, cargoUsedKg: usedCargoKg);
+            if (!allowCargo)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.CargoNotAllowed, "该无图容纳舱未允许装载物品/货物。", cargoCapacityKg: capacity, cargoUsedKg: usedCargoKg);
+            if (usedCargoKg > capacity + CargoEpsilon)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.CargoFull, $"货舱已超载：已用 {usedCargoKg:0.#} / {capacity:0.#} kg。", cargoCapacityKg: capacity, cargoUsedKg: usedCargoKg);
+            if (usedCargoKg >= capacity - CargoEpsilon)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.CargoFull, $"货舱已满载：已用 {usedCargoKg:0.#} / {capacity:0.#} kg。", cargoCapacityKg: capacity, cargoUsedKg: usedCargoKg);
+            return CrewContainmentDecision.Allow(cargoCapacityKg: capacity, cargoUsedKg: usedCargoKg, message: $"货舱尚有余量：{usedCargoKg:0.#} / {capacity:0.#} kg。");
+        }
+
+        /// <summary>
+        /// 安全卸出判定：只要求容器里确实有对象；不要求乘员容量/货舱余量（过载、座位/货舱损坏、零席位仍可卸出）。
+        /// 原 <see cref="CanRemove"/> 的载人语义保持不变。
+        /// </summary>
+        public static CrewContainmentDecision CanUnload(bool hasMap, int occupantTotal, int removingCount)
+        {
+            if (hasMap)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.HasMap,
+                    "该航天器已有独立地图：乘员/货物走本地 Map 流程，不使用无图容纳。", occupantCount: occupantTotal);
+            if (removingCount <= 0)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.InvalidThing, "要卸出的数量必须大于 0。", occupantCount: occupantTotal);
+            if (occupantTotal <= 0)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.Empty, "容纳舱是空的，没有可卸出的对象。");
+            if (removingCount > occupantTotal)
+                return CrewContainmentDecision.Reject(CrewContainmentCodes.NotFound, $"要卸出 {removingCount} 个对象，但容器里只有 {occupantTotal} 个。", occupantCount: occupantTotal);
+            return CrewContainmentDecision.Allow(0, occupantTotal, removingCount, $"可安全卸出 {removingCount} / {occupantTotal} 个对象（不要求剩余容量）。");
+        }
+
+        /// <summary>
         /// 与任务/登舰的关系：只有无图载人载具才能把“已容纳乘员”作为出发时可用的真实乘员；
         /// 有图飞船的乘员来自本地 Map（船坞/步行登舰），任务绑定不读取无图容器；
         /// 本框架不复制乘员清单，任务/登舰只引用真实容器里的 Pawn。这里给出可读判定。
@@ -176,10 +267,15 @@ namespace PioneerFramework.Ships
         public int occupantPawns;
         public int occupantThings;
         public int cargoStacks;
+        public float cargoCapacityKg;
+        public float cargoUsedKg;
         public CrewBoardingPath boardingPath;
         public string boundMissionId = "";
+        public bool canBoardCrew;
+        public bool canLoadCargo;
         public bool canBoard;
         public bool canUnload;
+        public string cargoMassNote = "";
         public string summary = "";
     }
 }

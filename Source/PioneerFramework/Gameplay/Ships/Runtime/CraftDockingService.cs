@@ -69,23 +69,119 @@ namespace PioneerFramework.Ships
         public bool success;
         public string message = "";
         public string operationId = "";
+        public string relationId = "";
+        public string hostPortId = "";
+        public string visitorPortId = "";
         public int hostCraftId = -1;
         public int visitorCraftId = -1;
         public DockMode mode = DockMode.Traversable;
         public DockingMapMode mapMode = DockingMapMode.SeparateMaps;
         public DockTransferCapabilities capabilities = DockTransferCapabilities.None;
+        public CraftDockRelation? relation;
         public List<DockFailure> failures = new();
         public List<CraftMigrationFailure> migrationFailures = new();
         public bool mechanicalAlternativeAvailable;
+        public bool physicalCoupled;
+        public string blocker = "";
         public int createdMapId = -1;
     }
 
-    /// <summary>一条持久化的对接关系（谁和谁、什么模式、共享哪张图、通道建在哪些格、通道地形）。</summary>
-    public sealed class CraftDockRelation : IExposable
+    /// <summary>
+    /// T5 精确端口预留：双端（hostCraftId/hostPortId + visitorCraftId/visitorPortId）原子预留。
+    /// operationId 唯一；取消、超时、对接被拒都必须释放。关系建立成功后由 Dock 消费。
+    /// </summary>
+    public sealed class CraftDockPortReservation : IExposable
     {
         public string operationId = "";
         public int hostCraftId = -1;
         public int visitorCraftId = -1;
+        public string hostPortId = "";
+        public string visitorPortId = "";
+        public DockMode mode = DockMode.Mechanical;
+        public int createdTick;
+        public int expiresTick;
+
+        public PortRef HostPort => new(hostCraftId, hostPortId);
+        public PortRef VisitorPort => new(visitorCraftId, visitorPortId);
+        public bool InvolvesCraft(int craftId) => hostCraftId == craftId || visitorCraftId == craftId;
+        public bool InvolvesPort(PortRef port) => HostPort == port || VisitorPort == port;
+
+        public void ExposeData()
+        {
+            Scribe_Values.Look(ref operationId, "operationId", "");
+            Scribe_Values.Look(ref hostCraftId, "hostCraftId", -1);
+            Scribe_Values.Look(ref visitorCraftId, "visitorCraftId", -1);
+            Scribe_Values.Look(ref hostPortId, "hostPortId", "");
+            Scribe_Values.Look(ref visitorPortId, "visitorPortId", "");
+            Scribe_Values.Look(ref mode, "mode", DockMode.Mechanical);
+            Scribe_Values.Look(ref createdTick, "createdTick", 0);
+            Scribe_Values.Look(ref expiresTick, "expiresTick", 0);
+        }
+    }
+
+    /// <summary>
+    /// T5 建筑来源口的持久绑定：建筑 ThingID（来源实例）→ 稳定 portId。拆除后 active=false 保留，
+    /// 既抑制旧设计 Part 口复活，也防止新建筑被当成已拆旧口（新建筑新 ThingID → 新 portId）。
+    /// </summary>
+    public sealed class CraftDockPortBinding : IExposable
+    {
+        public int craftId = -1;
+        public string portId = "";
+        public int mapId = -1;
+        public int thingId = -1;
+        public int cellX;
+        public int cellZ;
+        public bool active = true;
+        public bool adoptedFromPart;
+        public string adoptedPartInterfaceId = "";
+
+        public void ExposeData()
+        {
+            Scribe_Values.Look(ref craftId, "craftId", -1);
+            Scribe_Values.Look(ref portId, "portId", "");
+            Scribe_Values.Look(ref mapId, "mapId", -1);
+            Scribe_Values.Look(ref thingId, "thingId", -1);
+            Scribe_Values.Look(ref cellX, "cellX", 0);
+            Scribe_Values.Look(ref cellZ, "cellZ", 0);
+            Scribe_Values.Look(ref active, "active", true);
+            Scribe_Values.Look(ref adoptedFromPart, "adoptedFromPart", false);
+            Scribe_Values.Look(ref adoptedPartInterfaceId, "adoptedPartInterfaceId", "");
+        }
+    }
+
+    /// <summary>T5 公开端口状态：真实口能力 + 当前占用/预留情况（UI 与 T6 选口用）。</summary>
+    public sealed class CraftDockPortState
+    {
+        public PortRef port;
+        public string ownerPartId = "";
+        public string interfaceId = "";
+        public bool supportsTraversable;
+        public bool supportsMechanical;
+        public DockTransferCapabilities transfers;
+        public bool available;
+        public int occupiedByCraftId = -1;
+        public string occupiedRelationId = "";
+        public string reservedOperationId = "";
+        public float width;
+        public float height;
+        public float channelMinLength;
+        public float channelMaxLength;
+        public System.Numerics.Vector3 localPosition;
+        public System.Numerics.Vector3 localNormal;
+    }
+
+    /// <summary>一条持久化的对接关系（谁和谁、经哪两个口、什么模式、共享哪张图、通道建在哪些格、相对位姿/接近证据）。</summary>
+    public sealed class CraftDockRelation : IExposable
+    {
+        public string operationId = "";
+        /// <summary>T5 关系稳定 ID（UndockRelation 的筛选器；不等同于 operationId）。</summary>
+        public string relationId = "";
+        public int hostCraftId = -1;
+        public int visitorCraftId = -1;
+        /// <summary>本次采用的主船端口稳定 ID。</summary>
+        public string hostPortId = "";
+        /// <summary>本次采用的来船端口稳定 ID。</summary>
+        public string visitorPortId = "";
         /// <summary>共享图的基准船籍（站或主船）。机械对接 = -1。</summary>
         public int keeperCraftId = -1;
         public DockMode mode = DockMode.Mechanical;
@@ -97,19 +193,66 @@ namespace PioneerFramework.Ships
         public string channelTerrainDefName = "";
         /// <summary>本次对接在共享图上新建的通道格（解除对接时只清理这些格，绝不动原主图甲板）。</summary>
         public List<IntVec3> createdChannelCells = new();
+        /// <summary>本关系建立时的能力交集（机械关系绝不含 Crew 跨图步行；Boarding 仅真实容器交接）。</summary>
+        public DockTransferCapabilities capabilities = DockTransferCapabilities.None;
+        /// <summary>停靠时来船在主机局部系的真实相对位置（米）与旋转（刚性停靠位姿）。</summary>
+        public float relativeX;
+        public float relativeY;
+        public float relativeZ;
+        public float relativeRotX;
+        public float relativeRotY;
+        public float relativeRotZ;
+        public float relativeRotW = 1f;
+        /// <summary>捕获前实际交会距离（km）/相对速度（m/s）；-1 = 离线/无编组未测。</summary>
+        public float approachDistanceKm = -1f;
+        public float approachRelVelMps = -1f;
+        public int captureTick = -1;
+        public bool approachVerified;
+        /// <summary>已按相对位姿耦合（或同组/离线）并复核；true 才允许宣告停靠物理成立。</summary>
+        public bool physicalCoupled;
+        /// <summary>旧档缺端口 ID 且无法唯一推断：提示原关系待解除/修复，不随机占位。</summary>
+        public bool needsRepair;
 
         public const DockingMapMode DockingMapsSeparate = DockingMapMode.SeparateMaps;
 
+        public System.Numerics.Vector3 RelativePosition
+        {
+            get => new(relativeX, relativeY, relativeZ);
+            set { relativeX = value.X; relativeY = value.Y; relativeZ = value.Z; }
+        }
+
+        public System.Numerics.Quaternion RelativeRotation
+        {
+            get
+            {
+                var q = new System.Numerics.Quaternion(relativeRotX, relativeRotY, relativeRotZ, relativeRotW);
+                return System.Numerics.Quaternion.Normalize(q);
+            }
+            set
+            {
+                System.Numerics.Quaternion q = System.Numerics.Quaternion.Normalize(value);
+                relativeRotX = q.X; relativeRotY = q.Y; relativeRotZ = q.Z; relativeRotW = q.W;
+            }
+        }
+
+        public PortRef HostPort => new(hostCraftId, hostPortId);
+        public PortRef VisitorPort => new(visitorCraftId, visitorPortId);
         public bool Involves(int craftId) => hostCraftId == craftId || visitorCraftId == craftId;
 
         public int PartnerOf(int craftId)
             => hostCraftId == craftId ? visitorCraftId : visitorCraftId == craftId ? hostCraftId : -1;
 
+        public string PortOf(int craftId)
+            => hostCraftId == craftId ? hostPortId : visitorCraftId == craftId ? visitorPortId : "";
+
         public void ExposeData()
         {
             Scribe_Values.Look(ref operationId, "operationId", "");
+            Scribe_Values.Look(ref relationId, "relationId", "");
             Scribe_Values.Look(ref hostCraftId, "hostCraftId", -1);
             Scribe_Values.Look(ref visitorCraftId, "visitorCraftId", -1);
+            Scribe_Values.Look(ref hostPortId, "hostPortId", "");
+            Scribe_Values.Look(ref visitorPortId, "visitorPortId", "");
             Scribe_Values.Look(ref keeperCraftId, "keeperCraftId", -1);
             Scribe_Values.Look(ref mode, "mode", DockMode.Mechanical);
             Scribe_Values.Look(ref mapMode, "mapMode", DockingMapMode.SeparateMaps);
@@ -120,6 +263,20 @@ namespace PioneerFramework.Ships
             Scribe_Values.Look(ref channelTerrainDefName, "channelTerrainDefName", "");
             Scribe_Collections.Look(ref createdChannelCells, "createdChannelCells", LookMode.Value);
             if (createdChannelCells == null) createdChannelCells = new List<IntVec3>();
+            Scribe_Values.Look(ref capabilities, "capabilities", DockTransferCapabilities.None);
+            Scribe_Values.Look(ref relativeX, "relativeX", 0f);
+            Scribe_Values.Look(ref relativeY, "relativeY", 0f);
+            Scribe_Values.Look(ref relativeZ, "relativeZ", 0f);
+            Scribe_Values.Look(ref relativeRotX, "relativeRotX", 0f);
+            Scribe_Values.Look(ref relativeRotY, "relativeRotY", 0f);
+            Scribe_Values.Look(ref relativeRotZ, "relativeRotZ", 0f);
+            Scribe_Values.Look(ref relativeRotW, "relativeRotW", 1f);
+            Scribe_Values.Look(ref approachDistanceKm, "approachDistanceKm", -1f);
+            Scribe_Values.Look(ref approachRelVelMps, "approachRelVelMps", -1f);
+            Scribe_Values.Look(ref captureTick, "captureTick", -1);
+            Scribe_Values.Look(ref approachVerified, "approachVerified", false);
+            Scribe_Values.Look(ref physicalCoupled, "physicalCoupled", false);
+            Scribe_Values.Look(ref needsRepair, "needsRepair", false);
         }
     }
 
@@ -127,6 +284,8 @@ namespace PioneerFramework.Ships
     public sealed class CraftDockingLedger : GameComponent
     {
         private List<CraftDockRelation> relations = new();
+        private List<CraftDockPortReservation> reservations = new();
+        private List<CraftDockPortBinding> portBindings = new();
 
         public CraftDockingLedger(Game game) { }
 
@@ -146,6 +305,8 @@ namespace PioneerFramework.Ships
         }
 
         public IReadOnlyList<CraftDockRelation> Relations => relations;
+        public IReadOnlyList<CraftDockPortReservation> Reservations => reservations;
+        public IReadOnlyList<CraftDockPortBinding> PortBindings => portBindings;
 
         public CraftDockRelation? FindRelation(int craftId)
         {
@@ -160,6 +321,137 @@ namespace PioneerFramework.Ships
             for (int i = 0; i < relations.Count; i++)
                 if (relations[i] != null && relations[i].Involves(craftId)) list.Add(relations[i]);
             return list;
+        }
+
+        public CraftDockRelation? FindByRelationId(string relationId)
+        {
+            if (string.IsNullOrEmpty(relationId)) return null;
+            for (int i = 0; i < relations.Count; i++)
+                if (relations[i] != null && string.Equals(relations[i].relationId, relationId, StringComparison.Ordinal)) return relations[i];
+            return null;
+        }
+
+        public List<CraftDockRelation> FindAllByPort(PortRef port)
+        {
+            var list = new List<CraftDockRelation>();
+            if (!port.IsValid) return list;
+            for (int i = 0; i < relations.Count; i++)
+            {
+                CraftDockRelation? r = relations[i];
+                if (r == null) continue;
+                if (r.hostCraftId == port.craftId && string.Equals(r.hostPortId, port.portId, StringComparison.Ordinal)) { list.Add(r); continue; }
+                if (r.visitorCraftId == port.craftId && string.Equals(r.visitorPortId, port.portId, StringComparison.Ordinal)) list.Add(r);
+            }
+            return list;
+        }
+
+        public CraftDockRelation? FindRelationByPorts(PortRef hostPort, PortRef visitorPort)
+        {
+            for (int i = 0; i < relations.Count; i++)
+            {
+                CraftDockRelation? r = relations[i];
+                if (r == null) continue;
+                if (r.hostCraftId == hostPort.craftId && r.visitorCraftId == visitorPort.craftId &&
+                    string.Equals(r.hostPortId, hostPort.portId, StringComparison.Ordinal) &&
+                    string.Equals(r.visitorPortId, visitorPort.portId, StringComparison.Ordinal)) return r;
+            }
+            return null;
+        }
+
+        public void AddOrReplaceReservation(CraftDockPortReservation reservation)
+        {
+            if (reservation == null || string.IsNullOrEmpty(reservation.operationId)) return;
+            reservations.RemoveAll(r => r == null || string.Equals(r.operationId, reservation.operationId, StringComparison.Ordinal));
+            reservations.Add(reservation);
+        }
+
+        public int RemoveExpiredReservations(int now)
+        {
+            if (now <= 0) return 0;
+            return reservations.RemoveAll(r => r != null && r.expiresTick > 0 && now > r.expiresTick);
+        }
+
+        public CraftDockPortReservation? FindReservation(string operationId)
+        {
+            if (string.IsNullOrEmpty(operationId)) return null;
+            for (int i = 0; i < reservations.Count; i++)
+                if (reservations[i] != null && string.Equals(reservations[i].operationId, operationId, StringComparison.Ordinal)) return reservations[i];
+            return null;
+        }
+
+        public bool RemoveReservation(string operationId)
+        {
+            if (string.IsNullOrEmpty(operationId)) return false;
+            return reservations.RemoveAll(r => r != null && string.Equals(r.operationId, operationId, StringComparison.Ordinal)) > 0;
+        }
+
+        public CraftDockPortBinding? FindBinding(int mapId, int thingId)
+        {
+            for (int i = 0; i < portBindings.Count; i++)
+            {
+                CraftDockPortBinding? b = portBindings[i];
+                if (b != null && b.mapId == mapId && b.thingId == thingId) return b;
+            }
+            return null;
+        }
+
+        public CraftDockPortBinding? FindBindingByPort(int craftId, string portId)
+        {
+            if (string.IsNullOrEmpty(portId)) return null;
+            for (int i = 0; i < portBindings.Count; i++)
+            {
+                CraftDockPortBinding? b = portBindings[i];
+                if (b != null && b.craftId == craftId && string.Equals(b.portId, portId, StringComparison.Ordinal)) return b;
+            }
+            return null;
+        }
+
+        public void AddOrReplaceBinding(CraftDockPortBinding binding)
+        {
+            if (binding == null) return;
+            portBindings.RemoveAll(b => b == null || (b.mapId == binding.mapId && b.thingId == binding.thingId) ||
+                (b.craftId == binding.craftId && string.Equals(b.portId, binding.portId, StringComparison.Ordinal)));
+            portBindings.Add(binding);
+        }
+
+        /// <summary>端口是否被关系占用：精确口 ID 命中，或该船存在旧档缺端口 ID 的关系（待修复，按保守占用处理）。</summary>
+        public bool IsPortOccupied(PortRef port, out CraftDockRelation? relation)
+        {
+            relation = null;
+            if (!port.IsValid) return false;
+            for (int i = 0; i < relations.Count; i++)
+            {
+                CraftDockRelation? r = relations[i];
+                if (r == null) continue;
+                if ((r.hostCraftId == port.craftId && string.Equals(r.hostPortId, port.portId, StringComparison.Ordinal)) ||
+                    (r.visitorCraftId == port.craftId && string.Equals(r.visitorPortId, port.portId, StringComparison.Ordinal)))
+                {
+                    relation = r;
+                    return true;
+                }
+            }
+            for (int i = 0; i < relations.Count; i++)
+            {
+                CraftDockRelation? r = relations[i];
+                if (r == null) continue;
+                if (r.hostCraftId == port.craftId && string.IsNullOrEmpty(r.hostPortId)) { relation = r; return true; }
+                if (r.visitorCraftId == port.craftId && string.IsNullOrEmpty(r.visitorPortId)) { relation = r; return true; }
+            }
+            return false;
+        }
+
+        public bool IsPortReserved(PortRef port, string? exceptOperationId, out CraftDockPortReservation? reservation)
+        {
+            reservation = null;
+            if (!port.IsValid) return false;
+            for (int i = 0; i < reservations.Count; i++)
+            {
+                CraftDockPortReservation? r = reservations[i];
+                if (r == null) continue;
+                if (!string.IsNullOrEmpty(exceptOperationId) && string.Equals(r.operationId, exceptOperationId, StringComparison.Ordinal)) continue;
+                if (r.InvolvesPort(port)) { reservation = r; return true; }
+            }
+            return false;
         }
 
         public void AddOrReplace(CraftDockRelation relation)
@@ -187,16 +479,34 @@ namespace PioneerFramework.Ships
         {
             base.ExposeData();
             Scribe_Collections.Look(ref relations, "pfCraftDockRelations", LookMode.Deep);
+            Scribe_Collections.Look(ref reservations, "pfCraftDockReservations", LookMode.Deep);
+            Scribe_Collections.Look(ref portBindings, "pfCraftDockPortBindings", LookMode.Deep);
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
             {
                 relations ??= new List<CraftDockRelation>();
                 relations.RemoveAll(r => r == null);
+                reservations ??= new List<CraftDockPortReservation>();
+                reservations.RemoveAll(r => r == null);
+                portBindings ??= new List<CraftDockPortBinding>();
+                portBindings.RemoveAll(b => b == null);
             }
         }
 
         public override void StartedNewGame()
         {
             relations.Clear();
+            reservations.Clear();
+            portBindings.Clear();
+        }
+
+        /// <summary>
+        /// T5 停靠物理保持：每 tick 在物理步之后把已耦合的来船编队拉回“主机位姿 + 相对位姿”。
+        /// 不新建第二套物理；复用 SpaceGameComp.UpdateGroupOrbit 这一个现有约束更新入口。
+        /// </summary>
+        public override void GameComponentTick()
+        {
+            base.GameComponentTick();
+            if (relations.Count > 0) CraftDockingService.TickPhysicalCoupling();
         }
     }
 
@@ -278,10 +588,45 @@ namespace PioneerFramework.Ships
         /// 调用既有 `Dock`；不静默降级/升级模式。返回 `Dock` 原始结果（成功/拒绝原因/operationId 可追溯）。
         /// 两艘无地图编队只要 `hullBounds` 与双方 Docking 接口满足几何条件即可对接（记录关系由 `CraftDockingLedger` 持久化）。
         /// </summary>
-        public static CraftDockResult DockMechanical(int hostCraftId, int visitorCraftId, string? operationId = null)
+        public static CraftDockResult DockMechanical(int hostCraftId, int visitorCraftId, string? operationId = null,
+            string? hostPortId = null, string? visitorPortId = null)
         {
             var request = new DockRequest { mode = DockMode.Mechanical, allowMechanicalFallback = false };
+            if (!string.IsNullOrEmpty(hostPortId)) request.hostPort = new PortRef(hostCraftId, hostPortId);
+            if (!string.IsNullOrEmpty(visitorPortId)) request.visitorPort = new PortRef(visitorCraftId, visitorPortId);
             return Dock(hostCraftId, visitorCraftId, request, allowJointMap: false, operationId: operationId);
+        }
+
+        /// <summary>
+        /// T5 自动模式入口：按来船有无 Map 选 Mechanical/Traversable（有图/封存图一律可通行，不静默降级），
+        /// 支持指定主船/来船端口；带地图进度的原 nf-dock 路径继续用 DockMechanical。
+        /// </summary>
+        public static CraftDockResult DockAuto(int hostCraftId, int visitorCraftId, string? hostPortId = null,
+            string? visitorPortId = null, string? operationId = null, bool allowJointMap = false)
+        {
+            CraftRegistry? registry = CraftRegistry.Instance;
+            CraftRecord? visitor = registry?.Get(visitorCraftId);
+            if (visitor == null)
+            {
+                return new CraftDockResult
+                {
+                    hostCraftId = hostCraftId, visitorCraftId = visitorCraftId,
+                    message = "来船不存在，无法决定对接模式。"
+                };
+            }
+            DockMode mode = DockingModeForVisitor(visitor);
+            var request = new DockRequest { mode = mode, allowMechanicalFallback = false };
+            if (!string.IsNullOrEmpty(hostPortId)) request.hostPort = new PortRef(hostCraftId, hostPortId);
+            if (!string.IsNullOrEmpty(visitorPortId)) request.visitorPort = new PortRef(visitorCraftId, visitorPortId);
+            CraftDockResult result = Dock(hostCraftId, visitorCraftId, request, allowJointMap, operationId);
+            if (!result.success && mode == DockMode.Traversable)
+            {
+                // 明确说明：有图/封存图必须可通行，不自动吞并、不降级、不强开新站图。
+                if (!result.message.Contains("不会"))
+                    result.message = (result.blocker.Length > 0 ? result.blocker + " " : "") +
+                                     (string.IsNullOrEmpty(result.message) ? "来船带地图，必须走可通行对接；不会自动改成机械对接、吞并来船或重建站图。" : result.message);
+            }
+            return result;
         }
 
         /// <summary>
@@ -353,6 +698,16 @@ namespace PioneerFramework.Ships
                 result.message = "主船/来船无效或为同一艘船。";
                 return result;
             }
+            if (request.hostPort.HasValue && request.hostPort.Value.IsValid && request.hostPort.Value.craftId != host.craftId)
+            {
+                result.message = $"指定主船口属于 #{request.hostPort.Value.craftId}，不是主船 #{host.craftId}；拒绝按错船口搜索。";
+                return result;
+            }
+            if (request.visitorPort.HasValue && request.visitorPort.Value.IsValid && request.visitorPort.Value.craftId != visitor.craftId)
+            {
+                result.message = $"指定来船口属于 #{request.visitorPort.Value.craftId}，不是来船 #{visitor.craftId}；拒绝按错船口搜索。";
+                return result;
+            }
             CraftDesign? hostDesign = BuildDockingDesign(host, out string n1);
             CraftDesign? visitorDesign = BuildDockingDesign(visitor, out string n2);
             result.hostDesign = hostDesign;
@@ -387,14 +742,716 @@ namespace PioneerFramework.Ships
             return caps;
         }
 
+        /// <summary>
+        /// T5/T6 关系级能力：在既有点对点能力交集上追加人员接驳策略 Boarding
+        /// （仅当两口都同时支持机械与可通行）。机械关系仍不含 Crew（跨图步行）。
+        /// GetTransferCapabilities(candidate) 的旧返回值保持不变，避免破坏既有验收。
+        /// </summary>
+        public static DockTransferCapabilities GetRelationCapabilities(CraftRecord host, CraftRecord visitor, DockCandidate? candidate,
+            DockMode mode)
+        {
+            DockTransferCapabilities caps = GetTransferCapabilities(candidate);
+            if (candidate?.hostInterface != null && candidate.visitorInterface != null &&
+                candidate.hostInterface.SupportsMechanical && candidate.hostInterface.SupportsTraversable &&
+                candidate.visitorInterface.SupportsMechanical && candidate.visitorInterface.SupportsTraversable)
+                caps |= DockTransferCapabilities.Boarding;
+            if (mode == DockMode.Mechanical) caps &= ~DockTransferCapabilities.Crew;
+            return caps;
+        }
+
+        // ── T5 端口/关系查询、预留与建筑来源口 ───────────────────────────────
+
+        /// <summary>当前游戏 tick；离线托管测试返回 0（预留永不过期，且不伪造时间）。</summary>
+        public static int CurrentTickSafe() => Find.TickManager?.TicksGame ?? 0;
+
+        /// <summary>来船是否有地图（含已封存/暂未加载）。有图必须走可通行对接，不得自动改机械。</summary>
+        public static bool VisitorHasMap(CraftRecord? visitor)
+        {
+            if (visitor == null) return false;
+            if (visitor.mapId >= 0) return true;
+            SpaceGameComp? sg = Current.Game?.GetComponent<SpaceGameComp>();
+            SpaceEntity? entity = sg != null && visitor.entityId >= 0 ? sg.GetEntityById(visitor.entityId) : null;
+            return entity != null && (entity.HasMap || entity.IsMapArchived || entity.MapId >= 0 || entity.ArchivedMapId >= 0);
+        }
+
+        /// <summary>T5 模式选择：来船无 Map → 机械；有 Map（含封存图）→ 可通行。不静默降级。</summary>
+        public static DockMode DockingModeForVisitor(CraftRecord? visitor)
+            => VisitorHasMap(visitor) ? DockMode.Traversable : DockMode.Mechanical;
+
+        /// <summary>枚举某船的真实对接接口（BuildDockingDesign + DockPlanner，同一套稳定 portId）。</summary>
+        public static List<DockInterface> EnumeratePorts(CraftRecord craft, CraftPartShapeLookup? lookup = null)
+        {
+            if (craft == null) return new List<DockInterface>();
+            CraftDesign? design = BuildDockingDesign(craft, out _);
+            if (design == null) return new List<DockInterface>();
+            return DockPlanner.EnumerateDockingInterfaces(design, "craft", lookup ?? CraftPartCatalog.TryLookup);
+        }
+
+        public static DockInterface? FindPort(CraftRecord craft, string portId, CraftPartShapeLookup? lookup = null)
+        {
+            if (craft == null || string.IsNullOrWhiteSpace(portId)) return null;
+            foreach (DockInterface iface in EnumeratePorts(craft, lookup))
+                if (string.Equals(iface.portId, portId, StringComparison.Ordinal)) return iface;
+            return null;
+        }
+
+        /// <summary>公开端口状态（真实口 + 占用/预留）；T5 UI 选口与 T6 选船/选口共用。</summary>
+        public static List<CraftDockPortState> GetPortStates(CraftRecord craft, string? operationId = null)
+        {
+            var list = new List<CraftDockPortState>();
+            if (craft == null) return list;
+            CraftDockingLedger? ledger = CraftDockingLedger.Instance;
+            foreach (DockInterface iface in EnumeratePorts(craft))
+            {
+                var state = new CraftDockPortState
+                {
+                    port = new PortRef(craft.craftId, iface.portId),
+                    ownerPartId = iface.ownerPartId,
+                    interfaceId = iface.interfaceId,
+                    supportsTraversable = iface.SupportsTraversable,
+                    supportsMechanical = iface.SupportsMechanical,
+                    transfers = iface.Transfers,
+                    width = iface.Width, height = iface.Height,
+                    channelMinLength = iface.ChannelMin, channelMaxLength = iface.ChannelMax,
+                    localPosition = iface.localPosition, localNormal = iface.localNormal
+                };
+                if (ledger != null)
+                {
+                    if (ledger.IsPortOccupied(state.port, out CraftDockRelation? occupied))
+                    {
+                        state.occupiedByCraftId = occupied?.PartnerOf(craft.craftId) ?? -1;
+                        state.occupiedRelationId = occupied?.relationId ?? "";
+                    }
+                    if (ledger.IsPortReserved(state.port, operationId, out CraftDockPortReservation? reserved))
+                        state.reservedOperationId = reserved?.operationId ?? "";
+                }
+                state.available = state.occupiedByCraftId < 0 && string.IsNullOrEmpty(state.reservedOperationId) &&
+                                   (state.supportsMechanical || state.supportsTraversable);
+                list.Add(state);
+            }
+            return list;
+        }
+
+        public static List<CraftDockRelation> FindRelationsAtPort(PortRef port)
+            => CraftDockingLedger.Instance?.FindAllByPort(port) ?? new List<CraftDockRelation>();
+
+        public static CraftDockRelation? FindRelation(int craftId, string? portId = null)
+        {
+            CraftDockingLedger? ledger = CraftDockingLedger.Instance;
+            if (ledger == null) return null;
+            if (string.IsNullOrEmpty(portId)) return ledger.FindRelation(craftId);
+            return ledger.FindAllByPort(new PortRef(craftId, portId)).FirstOrDefault();
+        }
+
+        public static CraftDockRelation? FindRelationByPorts(PortRef hostPort, PortRef visitorPort)
+            => CraftDockingLedger.Instance?.FindRelationByPorts(hostPort, visitorPort);
+
+        /// <summary>T5/T6 校验“两艘船当前真实对接在这两个口”。</summary>
+        public static bool TryGetRelationAtPort(PortRef hostPort, PortRef visitorPort,
+            out CraftDockRelation? relation, out string reason)
+        {
+            relation = null;
+            reason = "";
+            if (!hostPort.IsValid || !visitorPort.IsValid) { reason = "端口引用无效（需 craftId + 稳定 portId）。"; return false; }
+            if (hostPort.craftId == visitorPort.craftId) { reason = "主船与来船不能是同一艘船。"; return false; }
+            CraftDockingLedger? ledger = CraftDockingLedger.Instance;
+            if (ledger == null) { reason = "缺少对接账本。"; return false; }
+            relation = ledger.FindRelationByPorts(hostPort, visitorPort);
+            if (relation == null)
+            {
+                bool hBlocked = ledger.IsPortOccupied(hostPort, out CraftDockRelation? hRel);
+                bool vBlocked = ledger.IsPortOccupied(visitorPort, out CraftDockRelation? vRel);
+                if ((hBlocked && (hRel?.needsRepair == true || string.IsNullOrEmpty(hRel?.hostPortId))) ||
+                    (vBlocked && (vRel?.needsRepair == true || string.IsNullOrEmpty(vRel?.visitorPortId))))
+                    reason = "原对接关系缺少端口 ID，无法唯一推断；请先解除或修复（不随机占位）。";
+                else
+                    reason = "未找到双端精确匹配的对接关系（指定口与关系记录不一致）。";
+                return false;
+            }
+            return ValidateDockedRelation(relation, out reason);
+        }
+
+        /// <summary>T6 执行前复核：关系存在、双方船籍/端口仍有效、模式与地图一致、能力与模式一致。</summary>
+        public static bool ValidateDockedRelation(CraftDockRelation? relation, out string reason)
+        {
+            reason = "";
+            if (relation == null) { reason = "对接关系为空。"; return false; }
+            if (relation.needsRepair || string.IsNullOrEmpty(relation.hostPortId) || string.IsNullOrEmpty(relation.visitorPortId))
+            {
+                reason = "原对接关系缺少端口 ID 且无法唯一推断（待解除或修复；不随机占位）。";
+                return false;
+            }
+            CraftRegistry? registry = CraftRegistry.Instance;
+            if (registry == null) { reason = "缺少船籍表。"; return false; }
+            CraftRecord? host = registry.Get(relation.hostCraftId);
+            CraftRecord? visitor = registry.Get(relation.visitorCraftId);
+            if (host == null || visitor == null) { reason = "对接关系引用了不存在的船籍。"; return false; }
+            if (host.state is CraftState.Destroyed or CraftState.Merged || visitor.state is CraftState.Destroyed or CraftState.Merged)
+            {
+                reason = "对接双方至少一方已不存在（销毁/并入）。";
+                return false;
+            }
+            DockInterface? hi = FindPort(host, relation.hostPortId);
+            DockInterface? vi = FindPort(visitor, relation.visitorPortId);
+            if (hi == null) { reason = $"主船 #{host.craftId} 的端口 {relation.hostPortId} 已不存在（拆除/损毁？）。"; return false; }
+            if (vi == null) { reason = $"来船 #{visitor.craftId} 的端口 {relation.visitorPortId} 已不存在（拆除/损毁？）。"; return false; }
+            if (relation.mode == DockMode.Mechanical)
+            {
+                if (!hi.SupportsMechanical || !vi.SupportsMechanical) { reason = "机械关系引用的端口不支持机械对接。"; return false; }
+                if (host.mapId >= 0 && host.mapId == visitor.mapId) { reason = "机械对接关系的两船却共享地图。"; return false; }
+                if (relation.mapMode != DockingMapMode.SeparateMaps) { reason = "机械关系不应共享地图；请在模组内拒绝。"; return false; }
+                if ((relation.capabilities & DockTransferCapabilities.Crew) != 0) { reason = "机械对接不得授予跨图步行（Crew）。"; return false; }
+            }
+            else
+            {
+                if (!hi.SupportsTraversable || !vi.SupportsTraversable) { reason = "可通行关系引用的端口不支持可通行对接。"; return false; }
+                if (relation.mapId < 0 || host.mapId != relation.mapId || visitor.mapId != relation.mapId)
+                {
+                    reason = $"可通行关系记录的地图 {relation.mapId} 与双方实际地图（主 {host.mapId} / 客 {visitor.mapId}）不一致。";
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>按关系读取互通能力（机械关系永不含 Crew；Boarding = 容器人员交接）。</summary>
+        public static DockTransferCapabilities GetRelationCapabilities(CraftDockRelation? relation)
+        {
+            if (relation == null) return DockTransferCapabilities.None;
+            DockTransferCapabilities caps = relation.capabilities;
+            if (!string.IsNullOrEmpty(relation.hostPortId) && !string.IsNullOrEmpty(relation.visitorPortId))
+            {
+                CraftRegistry? registry = CraftRegistry.Instance;
+                CraftRecord? host = registry?.Get(relation.hostCraftId);
+                CraftRecord? visitor = registry?.Get(relation.visitorCraftId);
+                DockInterface? hi = host != null ? FindPort(host, relation.hostPortId) : null;
+                DockInterface? vi = visitor != null ? FindPort(visitor, relation.visitorPortId) : null;
+                if (hi != null && vi != null)
+                {
+                    caps = hi.Transfers & vi.Transfers;
+                    if (hi.SupportsMechanical && hi.SupportsTraversable && vi.SupportsMechanical && vi.SupportsTraversable)
+                        caps |= DockTransferCapabilities.Boarding;
+                }
+            }
+            if (relation.mode == DockMode.Mechanical) caps &= ~DockTransferCapabilities.Crew;
+            return caps;
+        }
+
+        /// <summary>端点解析：返回两船当前的真实口（校验失败返回 null 并给原因）。</summary>
+        public static bool TryResolveRelationPorts(CraftDockRelation relation, out DockInterface? hostInterface,
+            out DockInterface? visitorInterface, out string reason)
+        {
+            hostInterface = null;
+            visitorInterface = null;
+            reason = "";
+            if (relation == null) { reason = "关系为空。"; return false; }
+            CraftRegistry? registry = CraftRegistry.Instance;
+            CraftRecord? host = registry?.Get(relation.hostCraftId);
+            CraftRecord? visitor = registry?.Get(relation.visitorCraftId);
+            if (host == null || visitor == null) { reason = "关系引用的船籍不存在。"; return false; }
+            if (string.IsNullOrEmpty(relation.hostPortId) || string.IsNullOrEmpty(relation.visitorPortId))
+            {
+                reason = "关系缺少端口 ID（待解除/修复）。";
+                return false;
+            }
+            hostInterface = FindPort(host, relation.hostPortId);
+            visitorInterface = FindPort(visitor, relation.visitorPortId);
+            if (hostInterface == null || visitorInterface == null)
+            {
+                reason = "关系引用的端口已不存在（拆除/损毁）。";
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>T5 双端原子预留。同一 operationId 幂等；同口竞争只允许一方成功。</summary>
+        public static bool TryReservePorts(PortRef hostPort, PortRef visitorPort, string operationId,
+            out CraftDockPortReservation? reservation, out string reason)
+            => TryReservePorts(hostPort, visitorPort, operationId, DockMode.Mechanical, out reservation, out reason);
+
+        /// <summary>预留有效期（tick）；超时自动释放。0 tick（离线托管）不过期。</summary>
+        public const int ReservationTtlTicks = 600;
+
+        public static bool TryReservePorts(PortRef hostPort, PortRef visitorPort, string operationId, DockMode mode,
+            out CraftDockPortReservation? reservation, out string reason)
+        {
+            reservation = null;
+            reason = "";
+            CraftRegistry? registry = CraftRegistry.Instance;
+            CraftDockingLedger? ledger = CraftDockingLedger.Instance;
+            if (registry == null || ledger == null || Current.Game == null) { reason = "不在游戏内，无法预留端口。"; return false; }
+            if (string.IsNullOrWhiteSpace(operationId)) { reason = "缺少 operationId，无法预留端口。"; return false; }
+            if (!hostPort.IsValid || !visitorPort.IsValid) { reason = "端口引用无效（需 craftId + 稳定 portId）。"; return false; }
+            if (hostPort.craftId == visitorPort.craftId) { reason = "主船与来船不能是同一艘船。"; return false; }
+            ReleaseExpiredReservations();
+            CraftRecord? host = registry.Get(hostPort.craftId);
+            CraftRecord? visitor = registry.Get(visitorPort.craftId);
+            if (host == null || visitor == null) { reason = "主船/来船不存在。"; return false; }
+            CraftDockPortReservation? existing = ledger.FindReservation(operationId);
+            if (existing != null)
+            {
+                if (existing.HostPort == hostPort && existing.VisitorPort == visitorPort && existing.mode == mode)
+                {
+                    reservation = existing;
+                    return true;
+                }
+                reason = $"操作 {operationId} 已预留给其他端口对，拒绝混用。";
+                return false;
+            }
+            DockInterface? hi = FindPort(host, hostPort.portId);
+            DockInterface? vi = FindPort(visitor, visitorPort.portId);
+            if (hi == null) { reason = $"主船 #{host.craftId} 不存在端口 {hostPort.portId}。"; return false; }
+            if (vi == null) { reason = $"来船 #{visitor.craftId} 不存在端口 {visitorPort.portId}。"; return false; }
+            bool traversable = mode == DockMode.Traversable;
+            if (traversable && (!hi.SupportsTraversable || !vi.SupportsTraversable))
+            {
+                reason = $"端口对 {hostPort} ↔ {visitorPort} 不支持可通行对接；不会自动改成机械对接。";
+                return false;
+            }
+            if (!traversable && (!hi.SupportsMechanical || !vi.SupportsMechanical))
+            {
+                reason = $"端口对 {hostPort} ↔ {visitorPort} 不支持机械对接。";
+                return false;
+            }
+            if (ledger.IsPortOccupied(hostPort, out CraftDockRelation? hostOccupied)) { reason = DescribePortBlocked(hostPort, hostOccupied); return false; }
+            if (ledger.IsPortOccupied(visitorPort, out CraftDockRelation? visitorOccupied)) { reason = DescribePortBlocked(visitorPort, visitorOccupied); return false; }
+            if (ledger.FindAll(visitor.craftId).Count > 0)
+            {
+                reason = $"来船 #{visitor.craftId} 已有对接关系，请先分离后再对接。";
+                return false;
+            }
+            List<CraftDockRelation> hostRelations = ledger.FindAll(host.craftId);
+            if (hostRelations.Count > 0 &&
+                (!CraftCapabilityService.Has(host, CraftCapabilities.DockHost) || hostRelations.Any(r => r.visitorCraftId == host.craftId)))
+            {
+                reason = $"主船 #{host.craftId} 已有对接关系，请先分离后再对接（多口停靠需要停靠宿主能力）。";
+                return false;
+            }
+            if (ledger.IsPortReserved(hostPort, operationId, out CraftDockPortReservation? r1))
+            {
+                reason = $"端口 {hostPort} 已被操作 {r1!.operationId} 预留。";
+                return false;
+            }
+            if (ledger.IsPortReserved(visitorPort, operationId, out CraftDockPortReservation? r2))
+            {
+                reason = $"端口 {visitorPort} 已被操作 {r2!.operationId} 预留。";
+                return false;
+            }
+            int now = CurrentTickSafe();
+            reservation = new CraftDockPortReservation
+            {
+                operationId = operationId,
+                hostCraftId = hostPort.craftId,
+                visitorCraftId = visitorPort.craftId,
+                hostPortId = hostPort.portId,
+                visitorPortId = visitorPort.portId,
+                mode = mode,
+                createdTick = now,
+                expiresTick = now > 0 ? now + ReservationTtlTicks : 0
+            };
+            ledger.AddOrReplaceReservation(reservation);
+            return true;
+        }
+
+        public static bool ReleaseReservation(string operationId)
+            => CraftDockingLedger.Instance?.RemoveReservation(operationId) ?? false;
+
+        public static int ReleaseExpiredReservations()
+        {
+            int now = CurrentTickSafe();
+            return now > 0 ? CraftDockingLedger.Instance?.RemoveExpiredReservations(now) ?? 0 : 0;
+        }
+
+        private static string DescribePortBlocked(PortRef port, CraftDockRelation? relation)
+        {
+            if (relation == null) return $"端口 {port} 已被占用。";
+            bool legacy = relation.needsRepair || string.IsNullOrEmpty(port.portId) ||
+                          (relation.hostCraftId == port.craftId && string.IsNullOrEmpty(relation.hostPortId)) ||
+                          (relation.visitorCraftId == port.craftId && string.IsNullOrEmpty(relation.visitorPortId));
+            if (legacy)
+                return $"端口 {port} 的原对接关系缺少端口 ID，无法唯一推断：待解除或修复（不随机占位，也不会重复生成船）。";
+            int partner = relation.PartnerOf(port.craftId);
+            return $"端口 {port} 已被船 #{partner} 占用（关系 {(string.IsNullOrEmpty(relation.relationId) ? relation.operationId : relation.relationId)}）。";
+        }
+
+        // ── T5 建筑来源口：建成登记 / 拆除注销 / 稳定 ID ─────────────────────
+
+        /// <summary>玩家可建通用口建筑的稳定 ID 前缀（新建筑 = port:ThingID；与来源实例一一对应）。</summary>
+        public const string GeneratedPortPrefix = "port:";
+
+        /// <summary>
+        /// 建筑来源口登记：由建筑 ThingID 持久绑定到稳定 portId；首站核心外壁 Part 的两个旧口按外法线匹配时
+        /// 复用其 id（port-a/port-b），使地图建筑与 3D 表现对应同一个口；其余新建筑用 port:ThingID。
+        /// 同名 Part 口被船体登记口抑制（拆掉后不会复活；记录保留禁用墓碑继续抑制）。
+        /// </summary>
+        public static bool RegisterDockingPortFromBuilding(Building building, out string portId, out string reason,
+            float width = 2f, float height = 2f, float channelMinLength = 0.5f, float channelMaxLength = 8f,
+            bool supportsTraversable = true, bool supportsMechanical = true,
+            bool sharePower = true, bool shareFuel = true, bool shareCargo = true)
+        {
+            portId = "";
+            reason = "";
+            CraftRegistry? registry = CraftRegistry.Instance;
+            CraftDockingLedger? ledger = CraftDockingLedger.Instance;
+            if (registry == null || ledger == null || Current.Game == null) { reason = "不在游戏内，不能登记对接口。"; return false; }
+            if (building == null || building.Map == null || !building.Spawned) { reason = "对接口建筑不在已加载地图上。"; return false; }
+            Map map = building.Map;
+            CraftRecord? craft = registry.GetBaseCraft(map);
+            if (craft == null) { reason = "地图上没有基准船籍（站体尚未绑定），稍后重试。"; return false; }
+            if (building.thingIDNumber < 0) { reason = "对接口建筑缺少稳定 ThingID。"; return false; }
+            CraftDockPortBinding? existing = ledger.FindBinding(map.uniqueID, building.thingIDNumber);
+            if (existing != null && existing.active && !string.IsNullOrEmpty(existing.portId))
+                portId = existing.portId;
+
+            (int lx, int lz) = CraftMapMath.MapCellToLocal(craft, building.Position);
+            int dx = 0, dz = 0;
+            int rot = building.Rotation.AsInt;
+            if (rot == 1) { dx = 1; }
+            else if (rot == 2) { dz = -1; }
+            else if (rot == 3) { dx = -1; }
+            else
+            {
+                // 默认朝向：从船体原点指向建筑所在侧的外法线（首站 (1,3)/(5,3) 两口 → -X/+X；外壁新建口同理）。
+                if (lx != 0 && Math.Abs(lx) >= Math.Abs(lz)) dx = Math.Sign(lx);
+                else if (lz != 0) dz = Math.Sign(lz);
+                else dz = 1;
+            }
+            var normal = new System.Numerics.Vector3(dx, 0f, dz);
+
+            bool adopted = false;
+            string adoptedPartId = "";
+            if (string.IsNullOrEmpty(portId))
+            {
+                var usedPartIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (CraftDockPortBinding b in ledger.PortBindings)
+                    if (b != null && b.craftId == craft.craftId && b.adoptedFromPart && !string.IsNullOrEmpty(b.adoptedPartInterfaceId))
+                        usedPartIds.Add(b.adoptedPartInterfaceId);
+                CraftDesign? design = BuildDockingDesign(craft, out _);
+                if (design != null)
+                {
+                    foreach (PartPlacement p in design.ActiveParts)
+                    {
+                        if (p == null) continue;
+                        foreach (ResolvedInterface ri in ShipGeometry.EnumerateInterfaces(design, p.instanceId, CraftPartCatalog.TryLookup))
+                        {
+                            if (ri.definition == null || ri.definition.kind != CraftMountKind.Docking) continue;
+                            if (usedPartIds.Contains(ri.definition.id)) continue;
+                            if (System.Numerics.Vector3.Dot(ri.worldNormal, normal) < 0.9f) continue;
+                            if (System.Numerics.Vector3.Dot(ri.worldPosition, normal) < 0.5f) continue;
+                            adopted = true;
+                            adoptedPartId = ri.definition.id;
+                            portId = ri.definition.id;
+                            break;
+                        }
+                        if (adopted) break;
+                    }
+                }
+                if (string.IsNullOrEmpty(portId)) portId = GeneratedPortPrefix + building.thingIDNumber;
+            }
+
+            var binding = new CraftDockPortBinding
+            {
+                craftId = craft.craftId,
+                portId = portId,
+                mapId = map.uniqueID,
+                thingId = building.thingIDNumber,
+                cellX = building.Position.x,
+                cellZ = building.Position.z,
+                active = true,
+                adoptedFromPart = adopted || (existing?.adoptedFromPart ?? false),
+                adoptedPartInterfaceId = adopted ? adoptedPartId : existing?.adoptedPartInterfaceId ?? ""
+            };
+            ledger.AddOrReplaceBinding(binding);
+            UpsertCarriedPort(craft, portId, new System.Numerics.Vector3(lx, 0f, lz), normal,
+                width, height, channelMinLength, channelMaxLength, supportsTraversable, supportsMechanical,
+                sharePower, shareFuel, shareCargo);
+            return true;
+        }
+
+        private static void UpsertCarriedPort(CraftRecord craft, string portId, System.Numerics.Vector3 localPosition,
+            System.Numerics.Vector3 normal, float width, float height, float channelMinLength, float channelMaxLength,
+            bool supportsTraversable, bool supportsMechanical, bool sharePower, bool shareFuel, bool shareCargo)
+        {
+            if (craft.dockingInterfaces == null) craft.dockingInterfaces = new List<CraftPartInterfaceDef>();
+            craft.dockingInterfaces.RemoveAll(x => x == null || x.id == portId);
+            System.Numerics.Vector3 n = System.Numerics.Vector3.Normalize(normal);
+            System.Numerics.Vector3 u = System.Numerics.Vector3.UnitZ - n * System.Numerics.Vector3.Dot(System.Numerics.Vector3.UnitZ, n);
+            if (u.LengthSquared() < 1e-8f) u = System.Numerics.Vector3.UnitY;
+            u = System.Numerics.Vector3.Normalize(u);
+            craft.dockingInterfaces.Add(new CraftPartInterfaceDef
+            {
+                id = portId, kind = CraftMountKind.Docking,
+                x = localPosition.X, y = localPosition.Y, z = localPosition.Z,
+                normalX = n.X, normalY = n.Y, normalZ = n.Z,
+                upX = u.X, upY = u.Y, upZ = u.Z,
+                width = width, height = height,
+                channelMinLength = channelMinLength, channelMaxLength = channelMaxLength,
+                supportsTraversable = supportsTraversable, supportsMechanical = supportsMechanical,
+                sharePower = sharePower, shareFuel = shareFuel, shareCargo = shareCargo
+            });
+        }
+
+        /// <summary>建筑拆除/销毁后注销来源口：新生成口移除；复用 Part 旧 id 的口保留禁用墓碑（抑制 Part 口复活）。</summary>
+        public static bool UnregisterDockingPortFromBuilding(Building building, out string portId, out string reason, Map? fallbackMap = null)
+        {
+            portId = "";
+            reason = "";
+            CraftDockingLedger? ledger = CraftDockingLedger.Instance;
+            CraftRegistry? registry = CraftRegistry.Instance;
+            Map? map = building?.Map ?? fallbackMap;
+            if (ledger == null || registry == null || building == null || map == null) { reason = "不在游戏内，无法注销对接口。"; return false; }
+            CraftDockPortBinding? binding = ledger.FindBinding(map.uniqueID, building.thingIDNumber);
+            if (binding == null) { reason = "该建筑没有已登记的对接口绑定。"; return false; }
+            string resolvedPortId = binding.portId;
+            portId = resolvedPortId;
+            binding.active = false;
+            ledger.AddOrReplaceBinding(binding);
+            CraftRecord? craft = registry.Get(binding.craftId);
+            if (craft != null && craft.dockingInterfaces != null)
+            {
+                if (binding.adoptedFromPart)
+                {
+                    CraftPartInterfaceDef? iface = craft.dockingInterfaces.FirstOrDefault(x => x != null && x.id == resolvedPortId);
+                    if (iface == null)
+                        craft.dockingInterfaces.Add(new CraftPartInterfaceDef { id = resolvedPortId, kind = CraftMountKind.Docking });
+                    iface = craft.dockingInterfaces.FirstOrDefault(x => x != null && x.id == resolvedPortId);
+                    if (iface != null)
+                    {
+                        iface.supportsTraversable = false;
+                        iface.supportsMechanical = false;
+                        iface.sharePower = false;
+                        iface.shareFuel = false;
+                        iface.shareCargo = false;
+                    }
+                }
+                else
+                {
+                    craft.dockingInterfaces.RemoveAll(x => x == null || x.id == resolvedPortId);
+                }
+            }
+            return true;
+        }
+
+        /// <summary>读档/对账时核对建筑来源口：源建筑不存在则注销（无建筑的地图无法核对时跳过，不猜）。</summary>
+        public static int ReconcilePortBindings()
+        {
+            CraftDockingLedger? ledger = CraftDockingLedger.Instance;
+            CraftRegistry? registry = CraftRegistry.Instance;
+            if (ledger == null || registry == null) return 0;
+            int repaired = 0;
+            foreach (CraftDockPortBinding binding in ledger.PortBindings.ToList())
+            {
+                if (binding == null || !binding.active) continue;
+                Map? map = CraftRegistry.FindMap(binding.mapId);
+                if (map == null || map.thingGrid == null) continue;
+                bool found = false;
+                try
+                {
+                    var cell = new IntVec3(binding.cellX, 0, binding.cellZ);
+                    if (cell.InBounds(map))
+                    {
+                        foreach (Thing thing in map.thingGrid.ThingsListAt(cell))
+                        {
+                            if (thing != null && !thing.Destroyed && thing.thingIDNumber == binding.thingId && thing is Building)
+                            { found = true; break; }
+                        }
+                    }
+                }
+                catch { continue; }
+                if (found) continue;
+                binding.active = false;
+                ledger.AddOrReplaceBinding(binding);
+                CraftRecord? craft = registry.Get(binding.craftId);
+                if (craft?.dockingInterfaces != null)
+                {
+                    if (binding.adoptedFromPart)
+                    {
+                        CraftPartInterfaceDef? iface = craft.dockingInterfaces.FirstOrDefault(x => x != null && x.id == binding.portId);
+                        if (iface != null) { iface.supportsTraversable = false; iface.supportsMechanical = false; iface.sharePower = false; iface.shareFuel = false; iface.shareCargo = false; }
+                    }
+                    else craft.dockingInterfaces.RemoveAll(x => x == null || x.id == binding.portId);
+                }
+                repaired++;
+            }
+            return repaired;
+        }
+
+        // ── T5 停靠物理保持（相对位姿 + 接近校验）────────────────────────────
+
+        private static bool ValidateApproach(CraftRecord host, CraftRecord visitor, out float distanceKm,
+            out float relVelMps, out int captureTick, out string blocker)
+        {
+            distanceKm = -1f;
+            relVelMps = -1f;
+            captureTick = CurrentTickSafe();
+            blocker = "";
+            SpaceGameComp? sg = Current.Game?.GetComponent<SpaceGameComp>();
+            if (sg == null) return true; // 离线托管测试/无太空宿主：没有可漂移的旧轨道
+            SpaceEntityGroup? hg = host.groupId >= 0 ? sg.GetGroupById(host.groupId) : null;
+            SpaceEntityGroup? vg = visitor.groupId >= 0 ? sg.GetGroupById(visitor.groupId) : null;
+            if (hg == null && vg == null) return true; // 尚未建立实体/编组（例如地面阶段）
+            if (hg == null || vg == null) { blocker = "停靠被拒：一方没有可用轨道编组，无法校验接近与保持相对位姿（不会报告成功后把船留在旧轨道）。"; return false; }
+            if (!hg.IsActive || !vg.IsActive) { blocker = "停靠被拒：停靠双方至少一方编组不活跃，无法保持相对位姿。"; return false; }
+            if (hg.GroupId == vg.GroupId) { distanceKm = 0f; relVelMps = 0f; return true; }
+            if (hg.CelestialBodyId != vg.CelestialBodyId)
+            {
+                blocker = "停靠被拒：双方不在同一中心天体/参考系，无法保持相对位姿。";
+                return false;
+            }
+            DVector3 dp = vg.CurrentOrbit.positionSystem.v - hg.CurrentOrbit.positionSystem.v;
+            DVector3 dv = vg.CurrentOrbit.velocitySystem.v - hg.CurrentOrbit.velocitySystem.v;
+            distanceKm = (float)(dp.magnitude / 1000.0);
+            relVelMps = (float)dv.magnitude;
+            double maxDistMeters = Math.Min(hg.rendezvousArriveDist, vg.rendezvousArriveDist);
+            double maxRelVel = Math.Min(hg.rendezvousArriveRelVel, vg.rendezvousArriveRelVel);
+            if (!(maxDistMeters > 0.0) || !(maxRelVel > 0.0)) { blocker = "停靠被拒：编组交会到达阈值无效，无法校验接近。"; return false; }
+            if (distanceKm * 1000.0 > maxDistMeters)
+            {
+                blocker = $"停靠被拒：交会距离 {distanceKm:0.###} km 超过到达阈值 {maxDistMeters / 1000.0:0.###} km；请先完成交会再对接。";
+                return false;
+            }
+            if (relVelMps > maxRelVel)
+            {
+                blocker = $"停靠被拒：相对速度 {relVelMps:0.##} m/s 超过到达阈值 {maxRelVel:0.##} m/s；请先匹配速度再对接。";
+                return false;
+            }
+            return true;
+        }
+
+        private static bool TryComputeDockedVisitorOrbit(SpaceEntityGroup hostGroup, CraftDockRelation relation,
+            out OrbitState desired)
+        {
+            desired = default;
+            if (hostGroup == null || relation == null) return false;
+            DVector3 hostPos = hostGroup.CurrentOrbit.positionSystem.v;
+            DVector3 hostVel = hostGroup.CurrentOrbit.velocitySystem.v;
+            DQuaternion hostRot = hostGroup.CurrentOrbit.rotation;
+            System.Numerics.Vector3 localOffset = relation.RelativePosition;
+            var hostRotManaged = new System.Numerics.Quaternion((float)hostRot.x, (float)hostRot.y, (float)hostRot.z, (float)hostRot.w);
+            System.Numerics.Vector3 rotatedOffset = ShipMath.Rotate(localOffset, hostRotManaged);
+            DVector3 offsetSystem = new DVector3(rotatedOffset.X, rotatedOffset.Y, rotatedOffset.Z);
+            DVector3 visitorPos = hostPos + offsetSystem;
+            DVector3 visitorVel = hostVel + DVector3.Cross(hostGroup.angularVelocity, offsetSystem);
+            System.Numerics.Quaternion localRot = relation.RelativeRotation;
+            var localRotNative = new DQuaternion(localRot.X, localRot.Y, localRot.Z, localRot.W);
+            DQuaternion visitorRot = hostRot * localRotNative;
+            desired = new OrbitState
+            {
+                positionSystem = (SystemVec3)visitorPos,
+                velocitySystem = (SystemVec3)visitorVel,
+                rotation = visitorRot
+            };
+            return true;
+        }
+
+        private static bool ApplyCouplingNow(CraftDockRelation relation, CraftRecord host, CraftRecord visitor, out string blocker)
+        {
+            blocker = "";
+            SpaceGameComp? sg = Current.Game?.GetComponent<SpaceGameComp>();
+            if (sg == null)
+            {
+                relation.physicalCoupled = true; // 离线/无太空宿主：没有旧轨道可留下；真实物理保持需游戏内验证
+                return true;
+            }
+            SpaceEntityGroup? hg = host.groupId >= 0 ? sg.GetGroupById(host.groupId) : null;
+            SpaceEntityGroup? vg = visitor.groupId >= 0 ? sg.GetGroupById(visitor.groupId) : null;
+            if (hg == null && vg == null) { relation.physicalCoupled = true; return true; }
+            if (hg == null || vg == null) { blocker = "停靠被拒：一方没有可用轨道编组，无法保持相对位姿。"; return false; }
+            if (!hg.IsActive || !vg.IsActive) { blocker = "停靠被拒：停靠双方至少一方编组不活跃。"; return false; }
+            if (hg.GroupId == vg.GroupId) { relation.physicalCoupled = true; return true; }
+            if (hg.CelestialBodyId != vg.CelestialBodyId) { blocker = "停靠被拒：双方不在同一中心天体/参考系。"; return false; }
+            if (!TryComputeDockedVisitorOrbit(hg, relation, out OrbitState desired)) { blocker = "停靠被拒：无法计算停靠相对位姿。"; return false; }
+            sg.UpdateGroupOrbit(visitor.groupId, desired);
+            relation.physicalCoupled = true;
+            return true;
+        }
+
+        /// <summary>
+        /// 每 tick 约束更新：把已耦合的来船编队拉到“主机位姿 + 关系相对位姿”，复用 SpaceGameComp.UpdateGroupOrbit。
+        /// 返回本 tick 实际执行耦合的关系数。真实解析圆轨/机动下的表现需游戏内验收（托管测试只验状态运算）。
+        /// </summary>
+        public static int TickPhysicalCoupling()
+        {
+            CraftDockingLedger? ledger = CraftDockingLedger.Instance;
+            CraftRegistry? registry = CraftRegistry.Instance;
+            SpaceGameComp? sg = Current.Game?.GetComponent<SpaceGameComp>();
+            if (ledger == null || registry == null || sg == null) return 0;
+            int applied = 0;
+            foreach (CraftDockRelation relation in ledger.Relations.ToList())
+            {
+                if (relation == null || relation.needsRepair || !relation.physicalCoupled) continue;
+                CraftRecord? host = registry.Get(relation.hostCraftId);
+                CraftRecord? visitor = registry.Get(relation.visitorCraftId);
+                if (host == null || visitor == null) continue;
+                SpaceEntityGroup? hg = host.groupId >= 0 ? sg.GetGroupById(host.groupId) : null;
+                SpaceEntityGroup? vg = visitor.groupId >= 0 ? sg.GetGroupById(visitor.groupId) : null;
+                if (hg == null || vg == null || hg.GroupId == vg.GroupId) continue;
+                if (!hg.IsActive || !vg.IsActive) continue;
+                if (hg.CelestialBodyId != vg.CelestialBodyId) continue;
+                if (!TryComputeDockedVisitorOrbit(hg, relation, out OrbitState desired)) continue;
+                sg.UpdateGroupOrbit(visitor.groupId, desired);
+                applied++;
+            }
+            return applied;
+        }
+
         // ── 规划 ────────────────────────────────────────────────────────────
+
+        private static List<DockCandidate> FilterAvailableCandidates(CraftRecord host, CraftRecord visitor,
+            List<DockCandidate> candidates, string? operationId, out string blockedReason)
+        {
+            blockedReason = "";
+            var usable = new List<DockCandidate>();
+            CraftDockingLedger? ledger = CraftDockingLedger.Instance;
+            if (ledger == null) { usable.AddRange(candidates); return usable; }
+            CraftDockPortReservation? ownReservation = string.IsNullOrEmpty(operationId) ? null : ledger.FindReservation(operationId);
+            if (ownReservation != null &&
+                (ownReservation.hostCraftId != host.craftId || ownReservation.visitorCraftId != visitor.craftId))
+            {
+                blockedReason = $"操作 {operationId} 的预留属于其他船对，拒绝混用。";
+                return usable;
+            }
+            foreach (DockCandidate cand in candidates)
+            {
+                if (cand?.hostInterface == null || cand.visitorInterface == null) continue;
+                var hp = new PortRef(host.craftId, cand.hostInterface.portId);
+                var vp = new PortRef(visitor.craftId, cand.visitorInterface.portId);
+                if (ownReservation != null && (ownReservation.HostPort != hp || ownReservation.VisitorPort != vp)) continue;
+                bool blocked = false;
+                if (ledger.IsPortOccupied(hp, out CraftDockRelation? hostOccupied))
+                {
+                    blocked = true;
+                    blockedReason = DescribePortBlocked(hp, hostOccupied);
+                }
+                else if (ledger.IsPortOccupied(vp, out CraftDockRelation? visitorOccupied))
+                {
+                    blocked = true;
+                    blockedReason = DescribePortBlocked(vp, visitorOccupied);
+                }
+                else if (ledger.IsPortReserved(hp, operationId, out CraftDockPortReservation? hostReserved))
+                {
+                    blocked = true;
+                    blockedReason = $"端口 {hp} 已被操作 {hostReserved!.operationId} 预留。";
+                }
+                else if (ledger.IsPortReserved(vp, operationId, out CraftDockPortReservation? visitorReserved))
+                {
+                    blocked = true;
+                    blockedReason = $"端口 {vp} 已被操作 {visitorReserved!.operationId} 预留。";
+                }
+                if (!blocked) usable.Add(cand);
+            }
+            if (usable.Count == 0 && string.IsNullOrEmpty(blockedReason) && ownReservation != null)
+                blockedReason = $"操作 {operationId} 预留的端口 {ownReservation.HostPort} ↔ {ownReservation.VisitorPort} 与当前几何候选不匹配（船位/朝向已变化）。";
+            return usable;
+        }
 
         /// <summary>
         /// 规划对接（可能为确保目标图归属组件而初始化基准船籍，但不迁移任何船/格）。
         /// request.mode=Traversable 且只有机械可行时：除非 request.allowMechanicalFallback，否则返回失败并带机械可行提示。
+        /// operationId：可选，用于忽略本次操作自己的端口预留并阻塞其他操作的预留/占用。
         /// </summary>
         public static CraftDockingPlan PlanDock(CraftRecord host, CraftRecord visitor, DockRequest? request = null,
-            bool allowJointMap = false, CraftPartShapeLookup? lookup = null)
+            bool allowJointMap = false, CraftPartShapeLookup? lookup = null, string? operationId = null)
         {
             var plan = new CraftDockingPlan { host = host, visitor = visitor };
             var registry = CraftRegistry.Instance;
@@ -406,6 +1463,23 @@ namespace PioneerFramework.Ships
             }
             request ??= new DockRequest { mode = DockMode.Traversable };
             plan.mode = request.mode;
+            ReleaseExpiredReservations();
+            CraftDockingLedger? ledger = CraftDockingLedger.Instance;
+            if (ledger != null)
+            {
+                if (ledger.FindAll(visitor.craftId).Count > 0)
+                {
+                    plan.message = $"来船 #{visitor.craftId} 已有对接关系，请先分离后再对接。";
+                    return plan;
+                }
+                List<CraftDockRelation> hostRelations = ledger.FindAll(host.craftId);
+                if (hostRelations.Count > 0 &&
+                    (!CraftCapabilityService.Has(host, CraftCapabilities.DockHost) || hostRelations.Any(x => x.visitorCraftId == host.craftId)))
+                {
+                    plan.message = $"主船 #{host.craftId} 已有对接关系，请先分离后再对接（多口停靠需要停靠宿主能力）。";
+                    return plan;
+                }
+            }
             CraftDockingSearchResult search = Search(host, visitor, request, lookup ?? CraftPartCatalog.TryLookup);
             plan.failures = search.search.failures;
             plan.mechanicalAlternativeAvailable = search.search.mechanicalAlternativeAvailable;
@@ -417,7 +1491,15 @@ namespace PioneerFramework.Ships
                     : search.message;
                 return plan;
             }
-            DockCandidate candidate = search.best;
+            List<DockCandidate> usable = FilterAvailableCandidates(host, visitor, search.search.candidates, operationId, out string blockedReason);
+            if (usable.Count == 0)
+            {
+                plan.message = string.IsNullOrEmpty(blockedReason)
+                    ? "没有空闲且兼容的端口（已占用/已预留）；不随机占位。"
+                    : blockedReason;
+                return plan;
+            }
+            DockCandidate candidate = usable[0];
             if (request.mode == DockMode.Traversable && !candidate.traversable && !search.search.usedMechanicalFallback)
             {
                 // 理论上 Search 已在可通行成功时清掉机械候选；这里防御：玩家要求通行就不能给机械方案。
@@ -442,7 +1524,10 @@ namespace PioneerFramework.Ships
             Map? visitorMap = CraftRegistry.FindMap(visitor.mapId);
             if (hostMap == null || visitorMap == null)
             {
-                plan.message = "可通行对接需要主船与来船都在已加载的地图上。";
+                if (visitorMap == null)
+                    plan.message = $"来船 #{visitor.craftId} 的地图 {visitor.mapId} 未加载/已封存：可通行对接需先恢复来船地图（取档）；失败时给出原因，不会自动改机械、吞并来船或重建站图。";
+                else
+                    plan.message = $"主船 #{host.craftId} 的地图 {host.mapId} 未加载/已封存：可通行对接需先恢复主船地图（取档）；不会自动改机械、吞并来船或重建站图。";
                 return plan;
             }
             if (hostMap == visitorMap)
@@ -458,7 +1543,7 @@ namespace PioneerFramework.Ships
 
             var failureBag = new List<DockFailure>();
             // 依次尝试候选（按物理搜索得分序）：优先满足主图优先级，再试其他接口/姿态。
-            foreach (DockCandidate cand in search.search.candidates)
+            foreach (DockCandidate cand in usable)
             {
                 if (!cand.traversable) continue;
                 // 1) 保留主船图（站优先 / 普通船先主船图）。若来船是站而主船不是，则不能占来船站图，跳过。
@@ -754,64 +1839,119 @@ namespace PioneerFramework.Ships
                 result.message = "主船/来船不存在或为同一艘船。";
                 return result;
             }
-            if (host.dockedWithCraftId == visitor.craftId && visitor.dockedWithCraftId == host.craftId)
+            CraftDockingLedger ledger = CraftDockingLedger.Require();
+            ReleaseExpiredReservations();
+            // 幂等：以关系表为准（多口主船的 dockedWithCraftId 只指第一艘，不能再拿它判重）。
+            CraftDockRelation? existingPair = ledger.FindAll(hostCraftId)
+                .FirstOrDefault(r => r.visitorCraftId == visitorCraftId || r.hostCraftId == visitorCraftId);
+            if (existingPair != null)
             {
                 result.status = CraftDockStatus.AlreadyDocked;
                 result.success = true;
-                result.message = host.mapId == visitor.mapId
-                    ? "两船已经共享地图并对接，无需重复执行。"
-                    : "两船已有机械对接关系，无需重复执行。";
+                result.operationId = existingPair.operationId;
+                result.relationId = existingPair.relationId;
+                result.hostPortId = existingPair.hostPortId;
+                result.visitorPortId = existingPair.visitorPortId;
+                result.mode = existingPair.mode;
+                result.mapMode = existingPair.mapMode;
+                result.relation = existingPair;
+                result.message = existingPair.mode == DockMode.Mechanical
+                    ? "两船已有机械对接关系，无需重复执行。"
+                    : "两船已经共享地图并对接，无需重复执行。";
                 return result;
             }
-            if (visitor.dockedWithCraftId >= 0)
+            if (ledger.FindAll(visitorCraftId).Count > 0)
             {
                 result.message = "来船已有对接关系，请先分离后再对接。";
                 return result;
             }
-            if (host.dockedWithCraftId >= 0)
+            List<CraftDockRelation> hostRelations = ledger.FindAll(hostCraftId);
+            if (hostRelations.Count > 0 &&
+                (!CraftCapabilityService.Has(host, CraftCapabilities.DockHost) || hostRelations.Any(r => r.visitorCraftId == hostCraftId)))
             {
-                // 主船记录只能记一个 dockedWithCraftId；站可以同时停靠多艘（关系表逐条记录），
-                // 但普通船/已被占用且对象不在地图上时要求先分离，避免关系歧义。
-                CraftRecord? existing = registry.Get(host.dockedWithCraftId);
-                bool hostCanHostMore = CraftCapabilityService.Has(host, CraftCapabilities.DockHost) && existing != null &&
-                                       existing.craftId != visitor.craftId && existing.mapId == host.mapId;
-                if (!hostCanHostMore)
-                {
-                    result.message = "主船已有对接关系，请先分离后再对接。";
-                    return result;
-                }
+                result.message = "主船已有对接关系，请先分离后再对接（多口停靠需要停靠宿主能力）。";
+                return result;
             }
-            CraftDockingPlan plan = PlanDock(host, visitor, request, allowJointMap, CraftPartCatalog.TryLookup);
+            request ??= new DockRequest { mode = DockMode.Traversable };
+            string op = !string.IsNullOrWhiteSpace(operationId)
+                ? operationId!
+                : request.mode == DockMode.Traversable ? BuildOperationId(host, visitor) : BuildMechanicalOperationId(host, visitor, request);
+            result.operationId = op;
+            CraftDockingPlan plan = PlanDock(host, visitor, request, allowJointMap, CraftPartCatalog.TryLookup, op);
             result.failures = plan.failures;
             result.mechanicalAlternativeAvailable = plan.mechanicalAlternativeAvailable;
             result.mode = plan.mode;
             result.mapMode = plan.mapMode;
-            result.capabilities = GetTransferCapabilities(plan.candidate);
+            result.capabilities = plan.candidate != null
+                ? GetRelationCapabilities(host, visitor, plan.candidate, plan.mode)
+                : DockTransferCapabilities.None;
             if (!plan.success || plan.candidate == null)
             {
+                ReleaseReservation(op); // 对接被拒释放本次预约（只释放本操作 id）
                 result.message = plan.message;
+                result.blocker = plan.message;
+                return result;
+            }
+            DockCandidate candidate = plan.candidate;
+            var hostPort = new PortRef(host.craftId, candidate.hostInterface.portId);
+            var visitorPort = new PortRef(visitor.craftId, candidate.visitorInterface.portId);
+            result.hostPortId = hostPort.portId;
+            result.visitorPortId = visitorPort.portId;
+            result.capabilities = GetRelationCapabilities(host, visitor, candidate, plan.mode);
+
+            // 双端原子预约：已由调用方预约则校验一致；否则由本次 Dock 原子预约，任何失败都释放。
+            CraftDockPortReservation? preReserved = ledger.FindReservation(op);
+            if (preReserved != null)
+            {
+                if (preReserved.HostPort != hostPort || preReserved.VisitorPort != visitorPort || preReserved.mode != plan.mode)
+                {
+                    ReleaseReservation(op);
+                    result.message = $"操作 {op} 预留的端口/模式与本次对接不一致（预留 {preReserved.HostPort} ↔ {preReserved.VisitorPort} / {preReserved.mode}；本次 {hostPort} ↔ {visitorPort} / {plan.mode}）。";
+                    result.blocker = result.message;
+                    return result;
+                }
+            }
+            else if (!TryReservePorts(hostPort, visitorPort, op, plan.mode, out _, out string reserveWhy))
+            {
+                result.message = reserveWhy;
+                result.blocker = reserveWhy;
+                return result;
+            }
+
+            if (!ValidateApproach(host, visitor, out float approachKm, out float approachVel, out int captureTick, out string approachBlocker))
+            {
+                ReleaseReservation(op);
+                result.message = approachBlocker;
+                result.blocker = approachBlocker;
                 return result;
             }
 
             if (plan.mapMode == DockingMapMode.SeparateMaps)
             {
-                // 机械对接：不迁移、不共享地图；只记录关系/模式。若两船已有实体则保持不动。
-                string mechOp = string.IsNullOrWhiteSpace(operationId)
-                    ? "dock-mech:" + hostCraftId + ">" + visitorCraftId
-                    : operationId;
-                CraftDockRelation relation = BuildRelation(mechOp, host, visitor, null, DockMode.Mechanical,
-                    DockingMapMode.SeparateMaps, null, null);
+                // 机械对接：不迁移、不共享地图；记录关系/两端端口/模式/相对位姿与接近证据，并立即按相对位姿耦合。
+                CraftDockRelation relation = BuildRelation(op, host, visitor, null, DockMode.Mechanical,
+                    DockingMapMode.SeparateMaps, null, null, candidate, approachKm, approachVel, captureTick, approachVerified: approachKm >= 0f);
                 ApplyDockRelation(host, visitor, relation, DockMode.Mechanical);
+                if (!ApplyCouplingNow(relation, host, visitor, out string coupleBlocker))
+                {
+                    ledger.RemoveRelation(relation);
+                    RebuildCraftDockSummary(host.craftId);
+                    RebuildCraftDockSummary(visitor.craftId);
+                    ReleaseReservation(op);
+                    result.status = CraftDockStatus.Rejected;
+                    result.message = coupleBlocker;
+                    result.blocker = coupleBlocker;
+                    return result;
+                }
+                ReleaseReservation(op);
                 result.status = CraftDockStatus.Completed;
                 result.success = true;
-                result.operationId = mechOp;
-                result.message = plan.message + " 已记录 dockedWithCraftId/dockMode；未迁移、未共享地图、未开放跨图步行。";
+                result.relation = relation;
+                result.relationId = relation.relationId;
+                result.physicalCoupled = relation.physicalCoupled;
+                result.message = plan.message + " 已记录两端端口/关系 ID/相对位姿；未迁移、未共享地图、未开放跨图步行。";
                 return result;
             }
-
-            string op = string.IsNullOrWhiteSpace(operationId) ? BuildOperationId(host, visitor) : operationId!;
-            CraftDockingLedger ledger = CraftDockingLedger.Require();
-            result.operationId = op;
 
             try
             {
@@ -825,6 +1965,7 @@ namespace PioneerFramework.Ships
                     TerrainDef? channelTerrain = PickChannelTerrain(keeperMap, keeper.craftId) ?? PickChannelTerrain(moverMap, mover.craftId);
                     if (channelTerrain == null)
                     {
+                        ReleaseReservation(op);
                         result.message = "找不到可用作对接通道的甲板地形，未执行迁移。";
                         return result;
                     }
@@ -845,18 +1986,34 @@ namespace PioneerFramework.Ships
                     CraftMoveBatchResult batch = CraftMapMigration.TryMoveMany(new[] { spec }, op, finalizer);
                     if (batch.status != CraftMoveBatchStatus.Completed && batch.status != CraftMoveBatchStatus.AlreadyCompleted)
                     {
+                        ReleaseReservation(op);
                         result.migrationFailures.AddRange(batch.failures);
                         result.message = batch.message;
                         return result;
                     }
                     bool alreadyCompleted = batch.status == CraftMoveBatchStatus.AlreadyCompleted;
                     CraftDockRelation relation = BuildRelation(op, host, visitor, keeper, DockMode.Traversable,
-                        DockingMapMode.ReuseExistingMap, keeperMap, mover);
+                        DockingMapMode.ReuseExistingMap, keeperMap, mover, candidate, approachKm, approachVel, captureTick, approachKm >= 0f);
                     foreach (DockCell cell in plan.channelCells)
                         if (finalizer.CreatedCells.Any(c => c.x == cell.x && c.z == cell.z))
                             relation.createdChannelCells.Add(new IntVec3(cell.x, 0, cell.z));
                     relation.channelTerrainDefName = channelTerrain.defName;
                     ApplyDockRelation(host, visitor, relation, DockMode.Traversable);
+                    if (!ApplyCouplingNow(relation, host, visitor, out string coupleBlocker))
+                    {
+                        ledger.RemoveRelation(relation);
+                        RebuildCraftDockSummary(host.craftId);
+                        RebuildCraftDockSummary(visitor.craftId);
+                        ReleaseReservation(op);
+                        result.status = CraftDockStatus.Rejected;
+                        result.message = coupleBlocker;
+                        result.blocker = coupleBlocker;
+                        return result;
+                    }
+                    ReleaseReservation(op);
+                    result.relation = relation;
+                    result.relationId = relation.relationId;
+                    result.physicalCoupled = relation.physicalCoupled;
                     result.status = CraftDockStatus.Completed;
                     result.success = true;
                     result.message = (alreadyCompleted ? "迁移步骤此前已完成，补记对接关系：" : plan.message + " ") +
@@ -871,6 +2028,7 @@ namespace PioneerFramework.Ships
                     CraftMapMigration.JointMapTagPrefix + hostCraftId + "-" + visitorCraftId);
                 if (jointMap == null)
                 {
+                    ReleaseReservation(op);
                     result.message = "创建联合地图失败（生成器/锚点地图不可用），未迁移。";
                     return result;
                 }
@@ -881,6 +2039,7 @@ namespace PioneerFramework.Ships
                 {
                     CraftMapMigration.DestroyTrackedMap(jointMap);
                     result.createdMapId = -1;
+                    ReleaseReservation(op);
                     result.message = "找不到可用作对接通道的甲板地形，联合图已销毁。";
                     return result;
                 }
@@ -907,15 +2066,31 @@ namespace PioneerFramework.Ships
                     if (jointBatch.status == CraftMoveBatchStatus.Rejected) CraftMapMigration.DestroyTrackedMap(jointMap);
                     result.createdMapId = jointMap.uniqueID;
                     result.migrationFailures.AddRange(jointBatch.failures);
+                    ReleaseReservation(op);
                     result.message = jointBatch.message;
                     return result;
                 }
                 CraftDockRelation jointRelation = BuildRelation(op, host, visitor, host, DockMode.Traversable,
-                    DockingMapMode.NewJointMap, jointMap, visitor);
+                    DockingMapMode.NewJointMap, jointMap, visitor, candidate, approachKm, approachVel, captureTick, approachKm >= 0f);
                 foreach (IntVec3 cell in jointFinalizer.CreatedCells)
                     jointRelation.createdChannelCells.Add(cell);
                 jointRelation.channelTerrainDefName = channelTerrainJoint.defName;
                 ApplyDockRelation(host, visitor, jointRelation, DockMode.Traversable);
+                if (!ApplyCouplingNow(jointRelation, host, visitor, out string jointCoupleBlocker))
+                {
+                    ledger.RemoveRelation(jointRelation);
+                    RebuildCraftDockSummary(host.craftId);
+                    RebuildCraftDockSummary(visitor.craftId);
+                    ReleaseReservation(op);
+                    result.status = CraftDockStatus.Rejected;
+                    result.message = jointCoupleBlocker;
+                    result.blocker = jointCoupleBlocker;
+                    return result;
+                }
+                ReleaseReservation(op);
+                result.relation = jointRelation;
+                result.relationId = jointRelation.relationId;
+                result.physicalCoupled = jointRelation.physicalCoupled;
                 result.status = CraftDockStatus.Completed;
                 result.success = true;
                 result.message = plan.message + $" 通道 {jointRelation.createdChannelCells.Count} 格（地形 {channelTerrainJoint.defName}），互通能力：{result.capabilities}。";
@@ -923,6 +2098,7 @@ namespace PioneerFramework.Ships
             }
             catch (Exception e)
             {
+                ReleaseReservation(op);
                 result.message = "对接执行异常：" + e.Message;
                 return result;
             }
@@ -932,37 +2108,90 @@ namespace PioneerFramework.Ships
             => "dock:" + host.craftId + ">" + visitor.craftId + ":" + host.mapId + "(" + host.originX + "," + host.originZ + "):" +
                visitor.mapId + "(" + visitor.originX + "," + visitor.originZ + "," + visitor.yawSteps + ")";
 
-        private static CraftDockRelation BuildRelation(string op, CraftRecord host, CraftRecord visitor, CraftRecord? keeper,
-            DockMode mode, DockingMapMode mapMode, Map? map, CraftRecord? mover)
+        private static string BuildMechanicalOperationId(CraftRecord host, CraftRecord visitor, DockRequest request)
         {
+            string op = "dock-mech:" + host.craftId + ">" + visitor.craftId;
+            if (request.hostPort is { IsValid: true } hp) op += "@" + hp.portId;
+            if (request.visitorPort is { IsValid: true } vp) op += ">" + vp.portId;
+            return op;
+        }
+
+        /// <summary>关系稳定 ID（按 operationId + 两端端口 ID 计算，确定性、可重放；不做随机占位）。</summary>
+        public static string BuildRelationId(string operationId, string hostPortId, string visitorPortId)
+            => "rel:" + (operationId ?? "") + "|" + (hostPortId ?? "") + "|" + (visitorPortId ?? "");
+
+        private static CraftDockRelation BuildRelation(string op, CraftRecord host, CraftRecord visitor, CraftRecord? keeper,
+            DockMode mode, DockingMapMode mapMode, Map? map, CraftRecord? mover, DockCandidate? candidate = null,
+            float approachDistanceKm = -1f, float approachRelVelMps = -1f, int captureTick = -1, bool approachVerified = false)
+        {
+            string hostPortId = candidate?.hostInterface?.portId ?? "";
+            string visitorPortId = candidate?.visitorInterface?.portId ?? "";
             return new CraftDockRelation
             {
                 operationId = op,
+                relationId = BuildRelationId(op, hostPortId, visitorPortId),
                 hostCraftId = host.craftId,
                 visitorCraftId = visitor.craftId,
+                hostPortId = hostPortId,
+                visitorPortId = visitorPortId,
                 keeperCraftId = keeper?.craftId ?? -1,
                 mode = mode,
                 mapMode = mapMode,
                 mapId = map?.uniqueID ?? -1,
                 visitorOriginX = mover?.originX ?? visitor.originX,
                 visitorOriginZ = mover?.originZ ?? visitor.originZ,
-                visitorYawSteps = mover?.yawSteps ?? visitor.yawSteps
+                visitorYawSteps = mover?.yawSteps ?? visitor.yawSteps,
+                capabilities = candidate != null ? GetRelationCapabilities(host, visitor, candidate, mode) : DockTransferCapabilities.None,
+                RelativePosition = candidate?.visitorPosition ?? default,
+                RelativeRotation = candidate?.visitorRotation ?? System.Numerics.Quaternion.Identity,
+                approachDistanceKm = approachDistanceKm,
+                approachRelVelMps = approachRelVelMps,
+                captureTick = captureTick,
+                approachVerified = approachVerified
             };
         }
 
-        /// <summary>写入关系台账 + 双向 dockedWithCraftId/dockMode + Docked 状态（不迁移地图）。</summary>
+        /// <summary>按关系表重建某船的兼容摘要（dockedWithCraftId/dockMode/state）；多口主船只保留一个兼容读数。</summary>
+        public static void RebuildCraftDockSummary(int craftId)
+        {
+            CraftRegistry? registry = CraftRegistry.Instance;
+            CraftDockingLedger? ledger = CraftDockingLedger.Instance;
+            CraftRecord? craft = registry?.Get(craftId);
+            if (craft == null || ledger == null) return;
+            List<CraftDockRelation> rels = ledger.FindAll(craftId);
+            CraftDockRelation? asVisitor = rels.FirstOrDefault(r => r.visitorCraftId == craftId);
+            CraftDockRelation? asHost = rels.FirstOrDefault(r => r.hostCraftId == craftId);
+            if (asVisitor != null)
+            {
+                craft.dockedWithCraftId = asVisitor.hostCraftId;
+                craft.dockMode = asVisitor.mode;
+            }
+            else if (asHost != null)
+            {
+                craft.dockedWithCraftId = asHost.visitorCraftId;
+                craft.dockMode = asHost.mode;
+            }
+            else
+            {
+                craft.dockedWithCraftId = -1;
+                craft.dockMode = DockMode.Mechanical;
+            }
+            if (asVisitor != null)
+            {
+                if (craft.state != CraftState.Destroyed) craft.state = CraftState.Docked;
+            }
+            else if (craft.state == CraftState.Docked)
+            {
+                craft.state = CraftState.Ready;
+            }
+        }
+
+        /// <summary>写入关系台账 + 按剩余关系重建双方 dockedWithCraftId/dockMode/state 兼容摘要（不迁移地图）。</summary>
         private static void ApplyDockRelation(CraftRecord host, CraftRecord visitor, CraftDockRelation relation, DockMode mode)
         {
             CraftDockingLedger.Require().AddOrReplace(relation);
-            visitor.dockedWithCraftId = host.craftId;
-            visitor.dockMode = mode;
-            // 主船记录只保存一个对象（核心字段限制）：已有其他来船时保持指向第一艘，完整关系以 CraftDockingLedger 为准。
-            if (host.dockedWithCraftId < 0 || host.dockedWithCraftId == visitor.craftId)
-            {
-                host.dockedWithCraftId = visitor.craftId;
-                host.dockMode = mode;
-            }
-            if (visitor.state != CraftState.Destroyed) visitor.state = CraftState.Docked;
+            RebuildCraftDockSummary(host.craftId);
+            RebuildCraftDockSummary(visitor.craftId);
         }
 
         // ── 分离/离坞 ────────────────────────────────────────────────────────
@@ -983,22 +2212,27 @@ namespace PioneerFramework.Ships
             if (craft == null) { result.message = "船籍不存在。"; return result; }
             CraftDockingLedger ledger = CraftDockingLedger.Require();
             List<CraftDockRelation> relations = ledger.FindAll(craftId);
-            List<CraftDockRelation> mechanical = relations.Where(r => r.mode == DockMode.Mechanical).ToList();
-            foreach (CraftDockRelation rel in mechanical) ClearOneRelation(rel, craft);
-            if (mechanical.Count > 0 && relations.Count == mechanical.Count)
+            List<CraftDockRelation> asVisitor = relations.Where(r => r != null && r.visitorCraftId == craftId).ToList();
+            if (asVisitor.Count == 1) return UndockRelation(asVisitor[0].relationId, craftId, operationId);
+            if (asVisitor.Count > 1)
             {
-                result.status = CraftDockStatus.Completed;
-                result.success = true;
-                result.mode = DockMode.Mechanical;
-                result.mapMode = DockingMapMode.SeparateMaps;
-                result.message = "机械分离：已解除对接关系，两船各自保留地图（未迁移、未开放跨图步行）。";
+                result.message = "该船有多条来访关系，请用 UndockRelation(relationId) 逐条释放（不批量清空其他关系）。";
+                return result;
+            }
+            if (relations.Count > 0)
+            {
+                // 只剩“作为主船”的来访关系：按关系分离应由来访船一端发起，不能把主船的全部来访关系一起清掉。
+                var names = string.Join("、", relations.Select(r =>
+                {
+                    CraftRecord? p = registry.Get(r.PartnerOf(craftId));
+                    return p != null ? p.name + " #" + p.craftId : "#" + r.PartnerOf(craftId);
+                }));
+                result.message = $"主船 {craft.name} 不能通过 Undock 清除来访关系；请对具体来访船调用 UndockRelation(relationId)（当前来访：{names}）。";
                 return result;
             }
             Map? map = CraftRegistry.FindMap(craft.mapId);
             if (map == null)
             {
-                // 不在图上（仅实体）：只能清关系。
-                foreach (CraftDockRelation rel in relations) ClearOneRelation(rel, craft);
                 craft.dockedWithCraftId = -1;
                 if (craft.state == CraftState.Docked) craft.state = CraftState.Ready;
                 result.status = CraftDockStatus.Completed;
@@ -1189,6 +2423,204 @@ namespace PioneerFramework.Ships
             }
         }
 
+        /// <summary>
+        /// T5 按关系离站：由来访船一端发起，只解除指定 relationId 的关系与通道，并据剩余关系重建双方摘要。
+        /// operationId 不是关系筛选器；旧关系缺 relationId 时按唯一 operationId 兜底。
+        /// </summary>
+        public static CraftDockResult UndockRelation(string relationId, int initiatorCraftId = -1, string? operationId = null)
+        {
+            var result = new CraftDockResult();
+            var registry = CraftRegistry.Instance;
+            if (registry == null || Current.Game == null) { result.message = "不在游戏内，无法按关系分离。"; return result; }
+            CraftDockingLedger ledger = CraftDockingLedger.Require();
+            CraftDockRelation? relation = ledger.FindByRelationId(relationId);
+            if (relation == null && !string.IsNullOrWhiteSpace(relationId))
+            {
+                List<CraftDockRelation> byOp = ledger.Relations.Where(r => r != null && string.Equals(r.operationId, relationId, StringComparison.Ordinal)).ToList();
+                if (byOp.Count == 1) relation = byOp[0];
+            }
+            if (relation == null)
+            {
+                result.message = $"找不到对接关系 {relationId}（operationId 不等同于 relationId；请使用关系 ID 或具体来访船 craftId）。";
+                return result;
+            }
+            result.hostCraftId = relation.hostCraftId;
+            result.visitorCraftId = relation.visitorCraftId;
+            result.relationId = relation.relationId;
+            result.operationId = relation.operationId;
+            result.mode = relation.mode;
+            result.mapMode = relation.mapMode;
+            result.hostPortId = relation.hostPortId;
+            result.visitorPortId = relation.visitorPortId;
+            result.relation = relation;
+            if (initiatorCraftId >= 0 && initiatorCraftId != relation.visitorCraftId)
+            {
+                result.message = "按关系分离只能由来访船一端发起（主船/站不能代拆关系；请对具体来访船操作）。";
+                return result;
+            }
+            CraftRecord? host = registry.Get(relation.hostCraftId);
+            CraftRecord? visitor = registry.Get(relation.visitorCraftId);
+            if (host == null || visitor == null)
+            {
+                result.message = "对接关系引用了不存在的船籍，无法按关系分离；可用 ReconcileAndRepair 清理失效关系。";
+                return result;
+            }
+            if (relation.mode == DockMode.Mechanical)
+            {
+                ledger.RemoveRelation(relation);
+                RebuildCraftDockSummary(relation.hostCraftId);
+                RebuildCraftDockSummary(relation.visitorCraftId);
+                result.status = CraftDockStatus.Completed;
+                result.success = true;
+                result.mode = DockMode.Mechanical;
+                result.mapMode = DockingMapMode.SeparateMaps;
+                result.message = $"机械分离：已解除关系 {relation.relationId}（端口 {relation.hostPortId} ↔ {relation.visitorPortId}）；两船各自保留地图（未迁移、未开放跨图步行）。";
+                return result;
+            }
+
+            // 可通行关系：只能从共享图把来访船提取到新的独立图；源站图与其他来船关系保持不动。
+            Map? map = CraftRegistry.FindMap(visitor.mapId);
+            if (map == null)
+            {
+                ledger.RemoveRelation(relation);
+                RebuildCraftDockSummary(relation.hostCraftId);
+                RebuildCraftDockSummary(relation.visitorCraftId);
+                result.status = CraftDockStatus.Completed;
+                result.success = true;
+                result.message = $"来访船 {visitor.name} 不在已加载地图上：已解除关系 {relation.relationId}（无地图可迁移）。";
+                return result;
+            }
+            CraftRecord? keeper = registry.GetBaseCraft(map);
+            if (keeper != null && keeper.craftId == visitor.craftId)
+            {
+                result.message = "按关系分离的来访船不能是主图基准船；请对其他来访船操作或先移交基准身份。";
+                return result;
+            }
+            MapComponent_CraftOwnership? sourceComp = map.GetComponent<MapComponent_CraftOwnership>();
+            if (sourceComp != null) sourceComp.EnsureInitialized();
+            if (sourceComp == null)
+            {
+                result.message = "源图没有归属组件，无法按归属提取。";
+                return result;
+            }
+            IntVec3[] owned = sourceComp.GetCells(visitor.craftId);
+            if (owned.Length == 0)
+            {
+                result.message = $"船 {visitor.name} 在当前图上没有归属甲板格，无法提取为独立图。";
+                return result;
+            }
+            foreach (PendingDeckOrder pending in sourceComp.PendingOrders)
+            {
+                if (pending != null && pending.craftId == visitor.craftId)
+                {
+                    result.message = $"船 {visitor.name} 仍有待完工的甲板订单（格 {pending.cell}），请先取消蓝图或完成施工。";
+                    return result;
+                }
+            }
+            int minX = int.MaxValue, minZ = int.MaxValue, maxX = int.MinValue, maxZ = int.MinValue;
+            foreach (IntVec3 c in owned)
+            {
+                (int lx, int lz) = CraftMapMath.InverseRotateCell(c.x - visitor.originX, c.z - visitor.originZ, visitor.yawSteps);
+                if (lx < minX) minX = lx;
+                if (lz < minZ) minZ = lz;
+                if (lx > maxX) maxX = lx;
+                if (lz > maxZ) maxZ = lz;
+            }
+            int width = maxX - minX + 1 + CraftMapMigration.DefaultExtractMargin * 2;
+            int height = maxZ - minZ + 1 + CraftMapMigration.DefaultExtractMargin * 2;
+            width = Math.Max(width, CraftMapMigration.MinIndependentMapSize);
+            height = Math.Max(height, CraftMapMigration.MinIndependentMapSize);
+            if (width > MaxMapSide || height > MaxMapSide)
+            {
+                result.message = $"船 {visitor.name} 的甲板范围对应 {width}x{height} 地图，超过上限 {MaxMapSide}，未自动拆分/缩放。";
+                return result;
+            }
+            int targetOriginX = CraftMapMigration.DefaultExtractMargin - minX;
+            int targetOriginZ = CraftMapMigration.DefaultExtractMargin - minZ;
+            string op = string.IsNullOrWhiteSpace(operationId)
+                ? "undockrel:" + relation.relationId + ":" + map.uniqueID + ":" + visitor.originX + "," + visitor.originZ + "," + visitor.yawSteps
+                : operationId!;
+            result.operationId = op;
+            Map? newMap = CraftMapMigration.CreateIndependentMap(width, height,
+                CraftMapMigration.IndependentMapTagPrefix + visitor.craftId + "-" + map.uniqueID);
+            if (newMap == null)
+            {
+                result.message = "创建独立地图失败（生成器/锚点地图不可用），未提取。";
+                return result;
+            }
+            result.createdMapId = newMap.uniqueID;
+            MapComponent_CraftOwnership? newComp = newMap.GetComponent<MapComponent_CraftOwnership>();
+            if (newComp == null)
+            {
+                newComp = new MapComponent_CraftOwnership(newMap);
+                newMap.components.Add(newComp);
+            }
+            try
+            {
+                // 只清理本关系的通道格；其他关系占用的通道/甲板不动。
+                var cleanupCells = new List<IntVec3>();
+                TerrainDef? channelTerrain = null;
+                if (relation.mapId == map.uniqueID && relation.createdChannelCells.Count > 0)
+                {
+                    if (!string.IsNullOrEmpty(relation.channelTerrainDefName))
+                        channelTerrain = DefDatabase<TerrainDef>.GetNamedSilentFail(relation.channelTerrainDefName);
+                    var otherChannel = new HashSet<IntVec3>();
+                    foreach (CraftDockRelation other in ledger.FindAll(visitor.craftId))
+                        if (other != null && !ReferenceEquals(other, relation))
+                            foreach (IntVec3 c in other.createdChannelCells) otherChannel.Add(c);
+                    foreach (IntVec3 c in relation.createdChannelCells)
+                        if (!owned.Contains(c) && !otherChannel.Contains(c) && !cleanupCells.Contains(c)) cleanupCells.Add(c);
+                }
+                var cleanupFinalizer = channelTerrain != null && cleanupCells.Count > 0
+                    ? new CraftChannelCleanupFinalizer(map, cleanupCells, channelTerrain,
+                        new[] { keeper?.craftId ?? -1, visitor.craftId })
+                    : null;
+                var spec = new CraftMoveSpec
+                {
+                    craftId = visitor.craftId,
+                    targetMap = newMap,
+                    targetOriginX = targetOriginX,
+                    targetOriginZ = targetOriginZ,
+                    targetYawSteps = 0,
+                    ownsTargetMap = true,
+                    keepSourceMap = true,
+                    baseCraftId = visitor.craftId
+                };
+                CraftMoveBatchResult batch = CraftMapMigration.TryMoveMany(new[] { spec }, op, cleanupFinalizer);
+                result.mapMode = DockingMapMode.ReuseExistingMap;
+                if (batch.status == CraftMoveBatchStatus.AlreadyCompleted)
+                {
+                    CraftMapMigration.DestroyTrackedMap(newMap);
+                    result.createdMapId = -1;
+                }
+                if (batch.status != CraftMoveBatchStatus.Completed && batch.status != CraftMoveBatchStatus.AlreadyCompleted)
+                {
+                    if (batch.status == CraftMoveBatchStatus.Rejected) CraftMapMigration.DestroyTrackedMap(newMap);
+                    result.createdMapId = batch.status == CraftMoveBatchStatus.Rejected ? -1 : newMap.uniqueID;
+                    result.migrationFailures.AddRange(batch.failures);
+                    result.message = batch.message;
+                    return result;
+                }
+                ledger.RemoveRelation(relation);
+                RebuildCraftDockSummary(relation.hostCraftId);
+                RebuildCraftDockSummary(relation.visitorCraftId);
+                result.status = CraftDockStatus.Completed;
+                result.success = true;
+                string outcomeNote = batch.outcomes.Count > 0 ? batch.outcomes[0].note : "";
+                string targetIdText = batch.status == CraftMoveBatchStatus.AlreadyCompleted ? visitor.mapId.ToString() : newMap.uniqueID.ToString();
+                result.message = $"按关系分离完成：{visitor.name} 已提取到独立图 {targetIdText}（{width}x{height}），" +
+                                 $"源图 {map.uniqueID} 保留；只解除关系 {relation.relationId}，其他停靠关系不变" +
+                                 $"（{(channelTerrain != null ? cleanupCells.Count + " 个通道格已清理" : "无通道残留")}）。" +
+                                 (string.IsNullOrEmpty(outcomeNote) ? "" : " " + outcomeNote);
+                return result;
+            }
+            catch (Exception e)
+            {
+                result.message = "按关系分离异常：" + e.Message;
+                return result;
+            }
+        }
+
         /// <summary>离坞 = 分离的别名（站上刚建好的船按当前归属提取到独立图）。</summary>
         public static CraftDockResult LeaveDock(int craftId, string? operationId = null) => Undock(craftId, operationId);
 
@@ -1211,7 +2643,47 @@ namespace PioneerFramework.Ships
 
         // ── 对账 ─────────────────────────────────────────────────────────────
 
-        /// <summary>只读核对：地图/原点/朝向/归属/对接关系是否自洽。</summary>
+        private static bool TryInferLegacyPorts(CraftDockRelation rel, CraftRecord host, CraftRecord visitor,
+            out string hostPortId, out string visitorPortId, out DockTransferCapabilities capabilities)
+        {
+            hostPortId = "";
+            visitorPortId = "";
+            capabilities = DockTransferCapabilities.None;
+            if (rel == null || host == null || visitor == null) return false;
+            var request = new DockRequest { mode = rel.mode, allowMechanicalFallback = false };
+            CraftDockingSearchResult search = Search(host, visitor, request);
+            if (!search.success) return false;
+            var pairs = new HashSet<string>(StringComparer.Ordinal);
+            string pickedHost = "", pickedVisitor = "";
+            DockTransferCapabilities pickedCaps = DockTransferCapabilities.None;
+            foreach (DockCandidate cand in search.search.candidates)
+            {
+                string h = cand.hostInterface?.portId ?? "";
+                string v = cand.visitorInterface?.portId ?? "";
+                if (string.IsNullOrEmpty(h) || string.IsNullOrEmpty(v)) continue;
+                if (!pairs.Add(h + "\u0001" + v)) continue;
+                pickedHost = h;
+                pickedVisitor = v;
+                pickedCaps = GetTransferCapabilities(cand);
+            }
+            if (pairs.Count != 1) return false;
+            hostPortId = pickedHost;
+            visitorPortId = pickedVisitor;
+            capabilities = pickedCaps;
+            return true;
+        }
+
+        private static string LegacyRelationId(CraftDockRelation rel)
+        {
+            string op = string.IsNullOrWhiteSpace(rel.operationId)
+                ? "legacy:" + rel.hostCraftId + ">" + rel.visitorCraftId
+                : rel.operationId;
+            string hp = rel.hostPortId ?? "";
+            string vp = rel.visitorPortId ?? "";
+            return BuildRelationId(op, hp, vp);
+        }
+
+        /// <summary>只读核对：地图/原点/朝向/归属/对接关系/端口是否自洽（多来访主船不误报不对称）。</summary>
         public static CraftReconcileReport Reconcile()
         {
             var report = new CraftReconcileReport();
@@ -1247,53 +2719,96 @@ namespace PioneerFramework.Ships
                 {
                     CraftRecord? partner = registry.Get(craft.dockedWithCraftId);
                     if (partner == null) report.issues.Add($"船 {craft.name}(#{craft.craftId}) 的对接对象 #{craft.dockedWithCraftId} 不存在（可清理）。");
-                    else if (partner.dockedWithCraftId != craft.craftId && craft.dockMode == DockMode.Mechanical)
-                        report.issues.Add($"机械对接关系不对称：{craft.name}(#{craft.craftId}) ↔ {partner.name}(#{partner.craftId})。");
+                    else if (ledger != null && !ledger.FindAll(craft.craftId).Any(r => r != null && r.PartnerOf(craft.craftId) == partner.craftId))
+                        report.issues.Add($"船 {craft.name}(#{craft.craftId}) 的兼容读数 dockedWithCraftId=#{partner.craftId} 没有对应关系记录（可清理/重建摘要）。");
                 }
                 seen.Add(craft.craftId);
             }
             if (ledger != null)
             {
+                var usedHostPorts = new HashSet<string>(StringComparer.Ordinal);
+                var usedVisitorPorts = new HashSet<string>(StringComparer.Ordinal);
                 foreach (CraftDockRelation rel in ledger.Relations)
                 {
                     if (rel == null) continue;
                     report.relationsChecked++;
+                    string rid = string.IsNullOrEmpty(rel.relationId) ? rel.operationId : rel.relationId;
                     CraftRecord? host = registry.Get(rel.hostCraftId);
                     CraftRecord? visitor = registry.Get(rel.visitorCraftId);
                     if (host == null || visitor == null)
                     {
-                        report.issues.Add($"对接关系 {rel.operationId} 引用了不存在的船（host {rel.hostCraftId} / visitor {rel.visitorCraftId}）。");
+                        report.issues.Add($"对接关系 {rid} 引用了不存在的船（host {rel.hostCraftId} / visitor {rel.visitorCraftId}）。");
                         continue;
+                    }
+                    bool hasHostPort = !string.IsNullOrEmpty(rel.hostPortId);
+                    bool hasVisitorPort = !string.IsNullOrEmpty(rel.visitorPortId);
+                    if (!hasHostPort || !hasVisitorPort)
+                    {
+                        if (!TryInferLegacyPorts(rel, host, visitor, out string inferredHost, out string inferredVisitor, out _))
+                        {
+                            report.issues.Add($"原对接关系 {rid} 缺少端口 ID，无法唯一推断：待解除或修复（不随机占位、不重复生成船）。");
+                        }
+                        else
+                        {
+                            hasHostPort = !string.IsNullOrEmpty(inferredHost);
+                            hasVisitorPort = !string.IsNullOrEmpty(inferredVisitor);
+                            // read-only 报告：可唯一推断视为可修复，不占位错误。
+                        }
+                        if (!hasHostPort || !hasVisitorPort) continue;
+                    }
+                    if (rel.needsRepair)
+                    {
+                        report.issues.Add($"原对接关系 {rid} 标记为待解除或修复（缺端口/端口失效）。");
+                    }
+                    if (hasHostPort)
+                    {
+                        var hp = new PortRef(rel.hostCraftId, rel.hostPortId);
+                        if (FindPort(host, rel.hostPortId) == null)
+                            report.issues.Add($"对接关系 {rid} 引用的主船端口 {rel.hostPortId} 已不存在（拆除/损毁？）；待解除或修复。");
+                        else if (!usedHostPorts.Add(hp.ToString()))
+                            report.issues.Add($"多条对接关系占用同一主船端口 {hp}；待解除或修复。");
+                    }
+                    if (hasVisitorPort)
+                    {
+                        var vp = new PortRef(rel.visitorCraftId, rel.visitorPortId);
+                        if (FindPort(visitor, rel.visitorPortId) == null)
+                            report.issues.Add($"对接关系 {rid} 引用的来船端口 {rel.visitorPortId} 已不存在（拆除/损毁？）；待解除或修复。");
+                        else if (!usedVisitorPorts.Add(vp.ToString()))
+                            report.issues.Add($"多条对接关系占用同一来船端口 {vp}；待解除或修复。");
                     }
                     if (rel.mode == DockMode.Mechanical)
                     {
-                        if (host.mapId == visitor.mapId)
-                            report.issues.Add($"机械对接关系 {rel.operationId} 的两船却在同一张图上（地图 {host.mapId}）。");
+                        if (host.mapId >= 0 && host.mapId == visitor.mapId)
+                            report.issues.Add($"机械对接关系 {rid} 的两船却在同一张图上（地图 {host.mapId}）。");
+                        if ((GetRelationCapabilities(rel) & DockTransferCapabilities.Crew) != 0)
+                            report.issues.Add($"机械对接关系 {rid} 授予了跨图步行 Crew（不允许）。");
                         continue;
                     }
                     if (host.mapId != rel.mapId || visitor.mapId != rel.mapId)
-                        report.issues.Add($"共享地图对接关系 {rel.operationId} 与船的实际地图不一致（关系图 {rel.mapId}，主 {host.mapId}，客 {visitor.mapId}）。");
+                        report.issues.Add($"共享地图对接关系 {rid} 与船的实际地图不一致（关系图 {rel.mapId}，主 {host.mapId}，客 {visitor.mapId}）。");
                     if (rel.keeperCraftId >= 0)
                     {
                         Map? map = CraftRegistry.FindMap(rel.mapId);
                         CraftRecord? keeper = registry.Get(rel.keeperCraftId);
                         CraftRecord? baseCraft = map != null ? registry.GetBaseCraft(map) : null;
                         if (map != null && baseCraft != null && baseCraft.craftId != rel.keeperCraftId)
-                            report.issues.Add($"对接关系 {rel.operationId} 记录的基准船 #{rel.keeperCraftId} 与地图 {rel.mapId} 的基准船 #{baseCraft.craftId} 不一致。");
-                        if (keeper == null) report.issues.Add($"对接关系 {rel.operationId} 的基准船 #{rel.keeperCraftId} 不存在。");
+                            report.issues.Add($"对接关系 {rid} 记录的基准船 #{rel.keeperCraftId} 与地图 {rel.mapId} 的基准船 #{baseCraft.craftId} 不一致。");
+                        if (keeper == null) report.issues.Add($"对接关系 {rid} 的基准船 #{rel.keeperCraftId} 不存在。");
                     }
                 }
             }
             return report;
         }
 
-        /// <summary>核对并修复明显失效的关系（船不存在 / 已不在同一图 / 机械关系却同图）；不迁移、不改归属。</summary>
+        /// <summary>
+        /// 核对并修复失效关系：船不存在 / 机械关系却同图 / 共享图不一致的清理；旧档缺端口 ID 只在唯一可推断时回填，
+        /// 否则保留关系并标记待解除/修复（不随机占位、不重复生成船）；按关系表重建全部兼容摘要。
+        /// </summary>
         public static CraftReconcileReport ReconcileAndRepair()
         {
-            CraftReconcileReport report = Reconcile();
             var ledger = CraftDockingLedger.Instance;
             var registry = CraftRegistry.Instance;
-            if (ledger == null || registry == null) return report;
+            if (ledger == null || registry == null) return Reconcile();
             int repaired = 0;
             foreach (CraftDockRelation rel in ledger.Relations.ToList())
             {
@@ -1302,29 +2817,62 @@ namespace PioneerFramework.Ships
                 CraftRecord? visitor = registry.Get(rel.visitorCraftId);
                 bool bad = host == null || visitor == null;
                 if (!bad && rel.mode == DockMode.Mechanical)
-                    bad = host!.mapId == visitor!.mapId;
+                    bad = host!.mapId >= 0 && host.mapId == visitor!.mapId;
                 if (!bad && rel.mode == DockMode.Traversable)
                     bad = host!.mapId != rel.mapId || visitor!.mapId != rel.mapId;
-                if (!bad) continue;
-                ledger.RemoveRelation(rel);
-                if (host != null && host.dockedWithCraftId == rel.visitorCraftId) { host.dockedWithCraftId = -1; host.dockMode = DockMode.Mechanical; if (host.state == CraftState.Docked) host.state = CraftState.Ready; }
-                if (visitor != null && visitor.dockedWithCraftId == rel.hostCraftId) { visitor.dockedWithCraftId = -1; visitor.dockMode = DockMode.Mechanical; if (visitor.state == CraftState.Docked) visitor.state = CraftState.Ready; }
-                repaired++;
-            }
-            // 清理指向不存在/不匹配对象的 dockedWithCraftId。
-            foreach (CraftRecord craft in registry.Crafts)
-            {
-                if (craft == null || craft.dockedWithCraftId < 0) continue;
-                CraftRecord? partner = registry.Get(craft.dockedWithCraftId);
-                if (partner == null)
+                if (bad)
                 {
-                    craft.dockedWithCraftId = -1;
-                    if (craft.state == CraftState.Docked) craft.state = CraftState.Ready;
+                    ledger.RemoveRelation(rel);
                     repaired++;
+                    continue;
                 }
+                bool changed = false;
+                if (string.IsNullOrEmpty(rel.relationId))
+                {
+                    rel.relationId = LegacyRelationId(rel);
+                    changed = true;
+                }
+                if (string.IsNullOrEmpty(rel.hostPortId) || string.IsNullOrEmpty(rel.visitorPortId))
+                {
+                    if (TryInferLegacyPorts(rel, host!, visitor!, out string hp, out string vp, out DockTransferCapabilities caps))
+                    {
+                        rel.hostPortId = hp;
+                        rel.visitorPortId = vp;
+                        rel.capabilities = caps;
+                        rel.needsRepair = false;
+                        if (string.IsNullOrEmpty(rel.relationId) || rel.relationId == LegacyRelationId(rel))
+                            rel.relationId = BuildRelationId(rel.operationId, hp, vp);
+                        changed = true;
+                    }
+                    else
+                    {
+                        if (!rel.needsRepair) { rel.needsRepair = true; changed = true; }
+                    }
+                }
+                else
+                {
+                    DockInterface? hi = FindPort(host!, rel.hostPortId);
+                    DockInterface? vi = FindPort(visitor!, rel.visitorPortId);
+                    if (hi == null || vi == null)
+                    {
+                        if (!rel.needsRepair) { rel.needsRepair = true; changed = true; }
+                    }
+                    else
+                    {
+                        DockTransferCapabilities caps = hi.Transfers & vi.Transfers;
+                        if (rel.mode == DockMode.Mechanical) caps &= ~DockTransferCapabilities.Crew;
+                        if (rel.capabilities != caps) { rel.capabilities = caps; changed = true; }
+                        if (rel.needsRepair) { rel.needsRepair = false; changed = true; }
+                    }
+                }
+                if (changed) repaired++;
             }
+            repaired += ReconcilePortBindings();
+            foreach (CraftRecord craft in registry.Crafts)
+                if (craft != null) RebuildCraftDockSummary(craft.craftId);
+            CraftReconcileReport report = Reconcile();
             report.staleRelationsRepaired = repaired;
-            if (repaired > 0) report.issues.Add($"已清理 {repaired} 条失效对接关系/引用。");
+            if (repaired > 0) report.issues.Add($"已修复/清理 {repaired} 条对接记录/端口/摘要。");
             return report;
         }
 

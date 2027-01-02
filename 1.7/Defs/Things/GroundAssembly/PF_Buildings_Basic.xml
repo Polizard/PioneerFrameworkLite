@@ -54,7 +54,7 @@
         <plumeSegmentScale>0.55</plumeSegmentScale>
         <minDensity>0.2</minDensity>
         <flameWidthMultiplier>1.2</flameWidthMultiplier>
-        <initialLateralPhasePct>0.234375</initialLateralPhasePct>
+        <initialLateralPhasePct>0.125</initialLateralPhasePct>
         <secondStageFlameRampPct>0.1875</secondStageFlameRampPct>
         <secondStageFlameMinScaleMultiplier>0.5</secondStageFlameMinScaleMultiplier>
         <secondStageFlameMinLengthMultiplier>0.5</secondStageFlameMinLengthMultiplier>

@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -33,6 +34,38 @@ namespace PioneerFramework
         /// <summary>各参数的编辑缓冲（按 `sel` 变化重建，避免每帧格式化把玩家正在敲的字冲掉）。</summary>
         private readonly List<string> buffers = new();
         private int buffersFor = -1;
+        private float measuredParams;
+        private string leadText = "";
+        public Action? OnPreviewCleared;
+
+        public static bool TryNumber(string text, out double value) =>
+            double.TryParse(text, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.CurrentCulture, out value) && double.IsFinite(value);
+
+        public void RestorePreview()
+        {
+            var plan = hohmannMode ? hohmannNodes : nodes;
+            if (plan is { Count: > 0 }) OnPlanPreview?.Invoke(plannedFrom, plan);
+            else OnPreviewCleared?.Invoke();
+        }
+
+        private void ClearPreview()
+        {
+            nodes = null;
+            hohmannNodes = null;
+            status = "";
+            hohmannStatus = "";
+            regime = null;
+            OnPreviewCleared?.Invoke();
+        }
+
+        public static bool Choice(Rect r, string label, bool selected)
+        {
+            bool clicked = Widgets.ButtonText(r, label.Truncate(r.width - 12));
+            if (selected) Widgets.DrawBoxSolid(new Rect(r.x, r.yMax - 3, r.width, 3), SelectedBg);
+            TooltipHandler.TipRegion(r, label);
+            return clicked;
+        }
 
         private List<PlanNode>? nodes;
 
@@ -57,7 +90,7 @@ namespace PioneerFramework
 
         private static readonly Color PanelBg = new(0.09f, 0.12f, 0.16f, 0.92f);
         private static readonly Color PanelBgAlt = new(0.115f, 0.145f, 0.185f, 0.92f);
-        private static readonly Color SelectedBg = new(0.18f, 0.42f, 0.55f, 0.85f);
+        private static readonly Color SelectedBg = new(0.25f, 0.9f, 1f);
 
         public PlanEditorView(int targetGroupId)
         {
@@ -74,8 +107,9 @@ namespace PioneerFramework
             if (ops.Length == 0) return;
             foreach (PlanParam p in Sel.GetParams())
                 buffers.Add($"{p.Get():0.###}");
-            nodes = null;
-            status = "";
+            leadText = Sel.GetTimeSelector()?.LeadTime.Val.ToString("0.###") ?? "";
+            paramScroll = default;
+            ClearPreview();
         }
 
         /// <summary>
@@ -114,8 +148,11 @@ namespace PioneerFramework
             bool hasOrbit = PhysicsQueries.TryToOrbitView(groupId, tick, out OrbitView ov);
 
             float y = Pad;
-            Widgets.Label(new Rect(Pad, y, inRect.width - 2 * Pad, 24f), $"规划机动 · G{groupId}");
-            y += 24f;
+            if (!WorldGroupAccess.CanCommand(groupId))
+            {
+                Widgets.Label(inRect, "PFW_Unavailable".Translate());
+                return;
+            }
 
             if (!hasOrbit)
             {
@@ -140,12 +177,13 @@ namespace PioneerFramework
 
             // 第 0 行：转移到目标编队（霍曼）——用户 2026-11-20 要求把它挂进规划页签
             var hoRect = new Rect(0f, 0f, listView.width, RowH - 2f);
-            if (hohmannMode) Widgets.DrawBoxSolid(hoRect, SelectedBg);
-            if (Widgets.ButtonText(hoRect, "转移到目标编队"))
+            if (Choice(hoRect, "PFW_HohmannTarget".Translate(), hohmannMode))
             {
                 if (!hohmannMode)
                 {
                     hohmannMode = true;
+                    paramScroll = default;
+                    ClearPreview();
                     RefreshHohmannTargets();
                 }
             }
@@ -153,9 +191,9 @@ namespace PioneerFramework
             for (int i = 0; i < ops.Length; i++)
             {
                 var r = new Rect(0f, (i + 1) * RowH, listView.width, RowH - 2f);
-                if (!hohmannMode && i == sel) Widgets.DrawBoxSolid(r, SelectedBg);
-                if (Widgets.ButtonText(r, ops[i].GetName()) && (i != sel || hohmannMode))
+                if (Choice(r, ops[i].GetName(), !hohmannMode && i == sel) && (i != sel || hohmannMode))
                 {
+                    if (hohmannMode) { ClearPreview(); paramScroll = default; }
                     hohmannMode = false;
                     sel = i;
                     SyncBuffers();
@@ -171,10 +209,11 @@ namespace PioneerFramework
             SyncBuffers();
 
             Rect inner = rightRect.ContractedBy(8f);
-            var content = new Rect(0f, 0f, inner.width - 16f, 640f);
+            var content = new Rect(0f, 0f, inner.width - 16f, Mathf.Max(inner.height, measuredParams));
             Widgets.BeginScrollView(inner, ref paramScroll, content);
             float cy = 0f;
 
+            bool validInput = true;
             TimeSelector? ts = Sel.GetTimeSelector();
             if (hohmannMode)
             {
@@ -182,153 +221,160 @@ namespace PioneerFramework
             }
             else
             {
-            if (ts != null)
-            {
-                Widgets.Label(new Rect(0f, cy, content.width, 20f), "点火时刻");
-                cy += 22f;
-                int n = ts.TimeRefNames.Length;
-                float bw = Mathf.Min(120f, (content.width - 4f * (n - 1)) / Mathf.Max(1, n));
-                for (int i = 0; i < n; i++)
+                if (ts != null)
                 {
-                    var br = new Rect(i * (bw + 4f), cy, bw, 26f);
-                    if (i == ts._currentTimeRef) Widgets.DrawBoxSolid(br, SelectedBg);
-                    if (Widgets.ButtonText(br, ts.TimeRefNames[i]) && i != ts._currentTimeRef)
+                    Widgets.Label(new Rect(0f, cy, content.width, 20f), "PFW_WhenBurn".Translate());
+                    cy += 22f;
+                    int n = ts.TimeRefNames.Length;
+                    float bw = Mathf.Min(120f, (content.width - 4f * (n - 1)) / Mathf.Max(1, n));
+                    for (int i = 0; i < n; i++)
                     {
-                        ts._currentTimeRef = i;
-                        nodes = null;
-                    }
-                }
-                cy += 30f;
-
-                Widgets.Label(new Rect(0f, cy, 120f, 22f), "提前（秒）");
-                string lead = $"{ts.LeadTime.Val:0.###}";
-                string leadNew = Widgets.TextField(new Rect(124f, cy, 110f, 22f), lead);
-                if (leadNew != lead && double.TryParse(leadNew, out double lv))
-                {
-                    ts.LeadTime.Val = lv;
-                    nodes = null;
-                }
-                cy += 28f;
-            }
-
-            IReadOnlyList<PlanParam> ps = Sel.GetParams();
-            for (int i = 0; i < ps.Count && i < buffers.Count; i++)
-            {
-                PlanParam p = ps[i];
-                Widgets.Label(new Rect(0f, cy, 150f, 22f), p.Label);
-                string cur = buffers[i];
-                string nw = Widgets.TextField(new Rect(154f, cy, 110f, 22f), cur);
-                if (nw != cur)
-                {
-                    buffers[i] = nw;
-                    if (double.TryParse(nw, out double v))
-                    {
-                        p.Set(v);
-                        nodes = null;
-                    }
-                }
-                if (!string.IsNullOrEmpty(p.Unit)) Widgets.Label(new Rect(268f, cy, 60f, 22f), p.Unit);
-                cy += 26f;
-            }
-
-            cy += 8f;
-
-            if (Sel.RequiresTarget)
-            {
-                Widgets.Label(new Rect(0f, cy, content.width, 44f),
-                    "这个操作需要一个「目标」才能规划，而目标选择还没接进这个界面 ⇒ 暂时不可用。");
-                cy += 48f;
-            }
-            else
-            {
-                if (Widgets.ButtonText(new Rect(0f, cy, 150f, 30f), "计算计划"))
-                {
-                    nodes = Sel.MakeNodes(ov, tick, new FixedTargetView(ov));
-                    plannedFrom = ov;
-                    regime = ComputeRegime(nodes, ov, tick);
-                    status = nodes == null ? "规划失败。" : "";
-                    if (nodes != null) OnPlanPreview?.Invoke(ov, nodes);
-                }
-
-                if (Widgets.ButtonText(new Rect(158f, cy, 150f, 30f), "送入机动队列"))
-                {
-                    if (nodes == null)
-                        status = "先点「计算计划」。";
-                    else
-                    {
-                        // 带上"意图"：P2 里它是活重解的输入（参数走的是描述层 ⇒ 界面改什么就存什么）
-                        // §2.4：玩家在这个窗口里排的 = **手动**条目（会夺走引导）
-                        // B2.2：把预计燃烧时长写进计划（执行层照它居中；对准可行性也靠它）
-                        double burnSec = regime?.burnSeconds ?? 0.0;
-                        for (int k = 0; k < nodes.Count; k++)
-                            nodes[k] = new PlanNode(nodes[k].dV, nodes[k].ut, PlanOwner.Manual, burnSec);
-
-                        // B2.2 的对准可行性：**排队时**就告警（而不是等到点火时才发现转不过来）
-                        if (burnSec > 0.0 && PhysicsApi.TryGetSpacecraft(groupId, out var alignSnap)
-                            && PhysicsQueries.TryGetMainThrustAxis(groupId, out DVector3 mainAxis))
+                        var br = new Rect(i * (bw + 4f), cy, bw, 26f);
+                        if (Choice(br, ts.TimeRefNames[i], i == ts._currentTimeRef) && i != ts._currentTimeRef)
                         {
-                            if (mainAxis.sqrMagnitude > 1e-12)
-                            {
-                                double angDeg = Math.Acos(Math.Max(-1.0, Math.Min(1.0,
-                                    DVector3.Dot(mainAxis.normalized, nodes[0].dV.normalized))))   // 两系同轴（P4）⇒ 直传
-                                    * 180.0 / Math.PI;
-                                double leadSeconds = nodes[0].ut - tick;
-                                if (!AlignFeasibility.IsFeasible(angDeg, alignSnap.MaxAngularRateRad * 180.0 / Math.PI,
-                                        leadSeconds, burnSec, out string alignWhy))
-                                    status = "⚠ " + alignWhy;
-                            }
+                            ts._currentTimeRef = i;
+                            ClearPreview();
                         }
+                    }
+                    cy += 30f;
 
-                        PlanIntent intent = PlanIntent.Capture(Sel, absoluteTick: nodes[0].ut);
-                        if (PhysicsCommands.QueuePlan(groupId, plannedFrom, nodes, intent, out string reason, out string summary))
-                            status = "已入队：" + summary + "｜意图：" + intent.DescribeSelf();
+                    Widgets.Label(new Rect(0f, cy, 120f, 22f), "PFW_Lead".Translate());
+                    string leadNew = Widgets.TextField(new Rect(124f, cy, 110f, 22f), leadText);
+                    bool changed = leadNew != leadText;
+                    if (changed) { leadText = leadNew; ClearPreview(); }
+                    if (!TryNumber(leadText, out double lv)) validInput = false;
+                    else if (changed) ts.LeadTime.Val = lv;
+                    cy += 28f;
+                }
+
+                IReadOnlyList<PlanParam> ps = Sel.GetParams();
+                for (int i = 0; i < ps.Count && i < buffers.Count; i++)
+                {
+                    PlanParam p = ps[i];
+                    Widgets.Label(new Rect(0f, cy, 150f, 22f), p.Label);
+                    string cur = buffers[i];
+                    string nw = Widgets.TextField(new Rect(154f, cy, 110f, 22f), cur);
+                    if (nw != cur) { buffers[i] = nw; ClearPreview(); }
+                    if (!TryNumber(nw, out double v)) validInput = false;
+                    else if (nw != cur) p.Set(v);
+                    if (!string.IsNullOrEmpty(p.Unit)) Widgets.Label(new Rect(268f, cy, 60f, 22f), p.Unit);
+                    cy += 26f;
+                }
+
+                cy += 8f;
+
+                if (!validInput)
+                {
+                    Widgets.Label(new Rect(0, cy, content.width, 44), "PFW_InvalidNumber".Translate());
+                    cy += 48;
+                }
+                else if (Sel.RequiresTarget)
+                {
+                    Widgets.Label(new Rect(0f, cy, content.width, 44f),
+                        "这个操作需要一个「目标」才能规划，而目标选择还没接进这个界面 ⇒ 暂时不可用。");
+                    cy += 48f;
+                }
+                else
+                {
+                    if (Widgets.ButtonText(new Rect(0f, cy, 150f, 30f), "PFW_Calculate".Translate()))
+                    {
+                        ClearPreview();
+                        nodes = Sel.MakeNodes(ov, tick, new FixedTargetView(ov));
+                        plannedFrom = ov;
+                        regime = ComputeRegime(nodes, ov, tick);
+                        status = nodes == null ? "PFW_FailedPlan".Translate().ToString() : "";
+                        if (nodes != null) OnPlanPreview?.Invoke(ov, nodes);
+                    }
+
+                    if (Widgets.ButtonText(new Rect(158f, cy, 150f, 30f), "PFW_Enqueue".Translate()))
+                    {
+                        if (nodes == null || nodes.Count == 0)
+                            status = "PFW_CalculateFirst".Translate();
                         else
-                            status = "入队失败：" + reason;
+                        {
+                            // 带上"意图"：P2 里它是活重解的输入（参数走的是描述层 ⇒ 界面改什么就存什么）
+                            // §2.4：玩家在这个窗口里排的 = **手动**条目（会夺走引导）
+                            // B2.2：把预计燃烧时长写进计划（执行层照它居中；对准可行性也靠它）
+                            string warning = "";
+                            double burnSec = regime?.burnSeconds ?? 0.0;
+                            for (int k = 0; k < nodes.Count; k++)
+                                nodes[k] = new PlanNode(nodes[k].dV, nodes[k].ut, PlanOwner.Manual, burnSec);
+
+                            // B2.2 的对准可行性：**排队时**就告警（而不是等到点火时才发现转不过来）
+                            if (burnSec > 0.0 && PhysicsApi.TryGetSpacecraft(groupId, out var alignSnap)
+                                && PhysicsQueries.TryGetMainThrustAxis(groupId, out DVector3 mainAxis))
+                            {
+                                if (mainAxis.sqrMagnitude > 1e-12)
+                                {
+                                    double angDeg = Math.Acos(Math.Max(-1.0, Math.Min(1.0,
+                                        DVector3.Dot(mainAxis.normalized, nodes[0].dV.normalized))))   // 两系同轴（P4）⇒ 直传
+                                        * 180.0 / Math.PI;
+                                    double leadSeconds = nodes[0].ut - tick;
+                                    if (!AlignFeasibility.IsFeasible(angDeg, alignSnap.MaxAngularRateRad * 180.0 / Math.PI,
+                                            leadSeconds, burnSec, out string alignWhy))
+                                        warning = "\n⚠ " + alignWhy;
+                                }
+                            }
+
+                            PlanIntent intent = PlanIntent.Capture(Sel, absoluteTick: nodes[0].ut);
+                            if (PhysicsCommands.QueuePlan(groupId, plannedFrom, nodes, intent, out string reason, out string summary))
+                            {
+                                ClearPreview();
+                                status = "PFW_QueuedPlan".Translate(summary) + warning;
+                            }
+                            else
+                                status = "入队失败：" + reason;
+                        }
+                    }
+                    cy += 36f;
+
+                    if (nodes != null)
+                    {
+                        var sb = new StringBuilder();
+                        sb.Append("计划 ").Append(nodes.Count).Append(" 条");
+                        for (int i = 0; i < nodes.Count && i < 4; i++)
+                            sb.Append("\n  #").Append(i + 1)
+                              .Append("  t=").Append(System.Globalization.CultureInfo.CurrentCulture, $"{nodes[i].ut:F0}").Append('s')
+                              .Append("  |Δv|=").Append(System.Globalization.CultureInfo.CurrentCulture, $"{nodes[i].dV.magnitude:F2}").Append(" m/s");
+                        if (regime.HasValue) sb.Append("\n  区制：").Append(regime.Value.Describe());
+                        Widgets.Label(new Rect(0f, cy, content.width, 100f), sb.ToString());
+                        cy += 104f;
                     }
                 }
-                cy += 36f;
-
-                if (nodes != null)
-                {
-                    var sb = new StringBuilder();
-                    sb.Append("计划 ").Append(nodes.Count).Append(" 条");
-                    for (int i = 0; i < nodes.Count && i < 4; i++)
-                        sb.Append("\n  #").Append(i + 1)
-                          .Append("  t=").Append(System.Globalization.CultureInfo.CurrentCulture, $"{nodes[i].ut:F0}").Append('s')
-                          .Append("  |Δv|=").Append(System.Globalization.CultureInfo.CurrentCulture, $"{nodes[i].dV.magnitude:F2}").Append(" m/s");
-                    if (regime.HasValue) sb.Append("\n  区制：").Append(regime.Value.Describe());
-                    Widgets.Label(new Rect(0f, cy, content.width, 100f), sb.ToString());
-                    cy += 104f;
-                }
-            }
             }
 
-            string err = Sel.GetErrorMessage() ?? "";
+            string err = hohmannMode ? "" : Sel.GetErrorMessage() ?? "";
             if (!string.IsNullOrEmpty(err))
             {
                 Widgets.Label(new Rect(0f, cy, content.width, 44f), "提示：" + err);
                 cy += 48f;
             }
 
-            if (!string.IsNullOrEmpty(status)) Widgets.Label(new Rect(0f, cy, content.width, 44f), status);
+            if (!hohmannMode && !string.IsNullOrEmpty(status))
+            {
+                float height = Mathf.Max(44, Text.CalcHeight(status, content.width));
+                Widgets.Label(new Rect(0f, cy, content.width, height), status);
+                cy += height;
+            }
 
             Widgets.EndScrollView();
+            measuredParams = cy + 8;
+            paramScroll.y = Mathf.Clamp(paramScroll.y, 0, Mathf.Max(0, measuredParams - inner.height));
         }
 
         /// <summary>同中心天体下的其它编队（霍曼目标候选）。</summary>
         private void RefreshHohmannTargets()
         {
+            ClearPreview();
             hohmannTargets.Clear();
             hohmannSel = -1;
-            hohmannNodes = null;
-            hohmannStatus = "";
             var sg = SpaceGameComp.GetCached();
             var self = sg?.GetGroupById(groupId);
             if (sg == null || self == null) return;
             foreach (var g in sg.GetAllGroups())
             {
                 if (g == null || g.GroupId == groupId) continue;
-                if (g.CelestialBodyId != self.CelestialBodyId) continue;
+                if (!WorldGroupAccess.TargetAllowed(self, g)) continue;
                 hohmannTargets.Add(g);
             }
         }
@@ -339,14 +385,18 @@ namespace PioneerFramework
         /// </summary>
         private void DrawHohmann(Rect content, ref float cy, OrbitView ov, int tick)
         {
-            Widgets.Label(new Rect(0f, cy, content.width, 22f), "转移到目标编队（霍曼：两发 + 相位窗口）");
+            Widgets.Label(new Rect(0f, cy, content.width, 22f), "PFW_HohmannGuide".Translate());
             cy += 26f;
 
+            var current = SpaceGameComp.GetCached()?.GetGroupById(groupId);
+            if (current == null) return;
+            if (hohmannTargets.Any(g => !WorldGroupAccess.TargetAllowed(current, g) ||
+                    !ReferenceEquals(SpaceGameComp.GetCached()?.GetGroupById(g.GroupId), g))) RefreshHohmannTargets();
             if (hohmannTargets.Count == 0)
             {
-                Widgets.Label(new Rect(0f, cy, content.width, 22f), "同一中心天体下没有其它编队可选。");
+                Widgets.Label(new Rect(0f, cy, content.width, 22f), "PFW_NoTarget".Translate());
                 cy += 26f;
-                if (Widgets.ButtonText(new Rect(0f, cy, 120f, 26f), "刷新列表")) RefreshHohmannTargets();
+                if (Widgets.ButtonText(new Rect(0f, cy, 120f, 26f), "PFW_ReloadTargets".Translate())) RefreshHohmannTargets();
                 cy += 32f;
                 return;
             }
@@ -355,23 +405,21 @@ namespace PioneerFramework
             {
                 var g = hohmannTargets[i];
                 var r = new Rect(0f, cy, content.width, 24f);
-                if (i == hohmannSel) Widgets.DrawBoxSolid(r, SelectedBg);
-                if (Widgets.ButtonText(r, $"G{g.GroupId}（中心天体 {g.CelestialBodyId}）"))
+                string distance = PFViewUiObjectListCore.FormatDistance((g.positionBody - current.positionBody).magnitude);
+                if (Choice(r, $"G{g.GroupId}  ·  {distance}", i == hohmannSel))
                 {
                     hohmannSel = i;
-                    hohmannNodes = null;
-                    hohmannStatus = "";
+                    ClearPreview();
                 }
                 cy += 26f;
             }
 
             cy += 6f;
-            if (Widgets.ButtonText(new Rect(0f, cy, 120f, 28f), "刷新列表")) RefreshHohmannTargets();
-            if (Widgets.ButtonText(new Rect(128f, cy, 150f, 28f), "计算两发"))
+            if (Widgets.ButtonText(new Rect(0f, cy, 120f, 28f), "PFW_ReloadTargets".Translate())) RefreshHohmannTargets();
+            if (Widgets.ButtonText(new Rect(128f, cy, 150f, 28f), "PFW_CalculatePair".Translate()))
             {
-                hohmannNodes = null;
-                hohmannStatus = "";
-                if (hohmannSel < 0) hohmannStatus = "先选目标编队。";
+                ClearPreview();
+                if (hohmannSel < 0) hohmannStatus = "PFW_SelectValid".Translate();
                 else
                 {
                     var self = SpaceGameComp.GetCached()?.GetGroupById(groupId);
@@ -380,6 +428,7 @@ namespace PioneerFramework
                     if (self == null || tgt == null) hohmannStatus = "编队不存在。";
                     else if (OrbitAdapter.TryPlanHohmannTransfer(self, tgt, mgr, tick, out var nodes, out string why))
                     {
+                        plannedFrom = ov;
                         hohmannNodes = nodes;
                         hohmannStatus = "相位窗口：" + why;
                         if (nodes != null) OnPlanPreview?.Invoke(ov, nodes);
@@ -400,10 +449,13 @@ namespace PioneerFramework
                 Widgets.Label(new Rect(0f, cy, content.width, 80f), sb.ToString());
                 cy += 84f;
 
-                if (Widgets.ButtonText(new Rect(0f, cy, 150f, 28f), "送入机动队列"))
+                if (Widgets.ButtonText(new Rect(0f, cy, 150f, 28f), "PFW_Enqueue".Translate()))
                 {
                     if (PhysicsCommands.QueuePlan(groupId, ov, hohmannNodes, null, out string reason, out string summary))
-                        hohmannStatus = "已入队：" + summary;
+                    {
+                        ClearPreview();
+                        hohmannStatus = "PFW_QueuedPlan".Translate(summary);
+                    }
                     else hohmannStatus = "入队失败：" + reason;
                 }
                 cy += 34f;
@@ -411,8 +463,9 @@ namespace PioneerFramework
 
             if (!string.IsNullOrEmpty(hohmannStatus))
             {
-                Widgets.Label(new Rect(0f, cy, content.width, 44f), hohmannStatus);
-                cy += 48f;
+                float height = Mathf.Max(44, Text.CalcHeight(hohmannStatus, content.width));
+                Widgets.Label(new Rect(0f, cy, content.width, height), hohmannStatus);
+                cy += height + 4;
             }
         }
     }

@@ -15,7 +15,7 @@
   <DMSNF_ASP_OrbitalSensingScience.label>Remote Sensing Satellite Constellation</DMSNF_ASP_OrbitalSensingScience.label>
   <DMSNF_ASP_OrbitalSensingScience.description>Unlock the remote sensing payload recipe. Send a science payload into orbit to earn the calibration record.</DMSNF_ASP_OrbitalSensingScience.description>
   <DMSNF_ASP_OrbitalLogisticsHabitation.label>LEO Habitation Infrastructure</DMSNF_ASP_OrbitalLogisticsHabitation.label>
-  <DMSNF_ASP_OrbitalLogisticsHabitation.description>Study life support systems and spacesuits for orbital habitats.</DMSNF_ASP_OrbitalLogisticsHabitation.description>
+  <DMSNF_ASP_OrbitalLogisticsHabitation.description>Study station life support systems and spacesuits, and unlock the manufacturing license for the fixed first-station core module. Docking test vehicles become available with General Satellite Platform and can earn the in-orbit docking record before any station is built; this project does not require a deployed station or Shipyard Engineering.</DMSNF_ASP_OrbitalLogisticsHabitation.description>
   <DMSNF_ASP_ElectricPropulsion.label>Ion Electric Propulsion Systems</DMSNF_ASP_ElectricPropulsion.label>
   <DMSNF_ASP_ElectricPropulsion.description>Study ion propulsion. Run an electric propulsion test at an engine test stand.</DMSNF_ASP_ElectricPropulsion.description>
   <DMSNF_ASP_KineticWeapons.label>Kinetic Projectile Weapons</DMSNF_ASP_KineticWeapons.label>

@@ -966,9 +966,11 @@ namespace PioneerFramework.GroundAssembly
                 RemoveNativeSite(DestroyMode.Cancel);
                 AdvanceOrder();
                 ResetCancelledAssembly();
+                ClearProductRequest();
                 return;
             }
             CancelMaterialOrder();
+            ClearProductRequest();
         }
 
         // ── 发射（2026-10-28 第二步）────────────────────────────────
@@ -1291,6 +1293,13 @@ namespace PioneerFramework.GroundAssembly
             state = AssemblerState.Complete;
             AdvanceOrder();
             ClearSettledMaterials();
+            // T1：独立成品走交付去向（登记唯一 CraftRecord + 可见待装物 + 释放工位）；
+            // 普通整箭/试验单保持既有 Complete 等待发射行为。
+            if (productRequest != null)
+            {
+                TryFinalizeProductBuild();
+                return;
+            }
             if (parent?.Spawned == true)
             {
                 Messages.Message($"{parent.LabelShort}：火箭组装完成"
@@ -1304,6 +1313,12 @@ namespace PioneerFramework.GroundAssembly
             base.CompTick();
             if (parent == null) return;
             ReconcileNativeSite();
+            // 独立成品已完工但当时没有合法待装位：玩家腾空后按游戏秒级重试摆位，仍走同一完工键。
+            if (state == AssemblerState.Complete && productRequest != null && parent.Spawned && parent.IsHashIntervalTick(60))
+            {
+                TryFinalizeProductBuild();
+                if (state == AssemblerState.Idle) return;
+            }
             if ((assemblyEffect != null || assemblyProgress != null)
                 && (parent.Map != Find.CurrentMap || Find.TickManager.TicksGame - lastAssemblyWorkTick > 1))
                 ClearAssemblyVisuals();
@@ -1390,6 +1405,7 @@ namespace PioneerFramework.GroundAssembly
             if (design == null) design = new RocketDesignSpec();
             ExposeNativeConstruction();
             ExposeMaterialOrder();
+            ExposeProductBuild();
         }
     }
 }

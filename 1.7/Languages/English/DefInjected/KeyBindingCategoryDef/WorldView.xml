@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PFW_World.label>Pioneer · World map</PFW_World.label>
+  <PFW_World.description>Active on the world map for the selected group. Existing bindings take precedence.</PFW_World.description>
+</LanguageData>

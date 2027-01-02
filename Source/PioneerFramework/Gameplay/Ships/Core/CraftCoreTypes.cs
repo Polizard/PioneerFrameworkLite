@@ -210,6 +210,12 @@ namespace PioneerFramework.Ships
         /// <summary>地表整箭/火箭组装沿用的分级元数据（自由船设计可留 0/-1）。</summary>
         public int stageId;
         public int blockId = -1;
+        /// <summary>实物结构 HP（0..100；设计草稿默认 100；独立成品/分离后按真实部件回写）。</summary>
+        public float hp = 100f;
+        /// <summary>维护值（0..1，与 SpacePart.condition 同口径）。</summary>
+        public float condition = 1f;
+        /// <summary>是否已损毁（终态；分离/战斗后按真实部件回写）。</summary>
+        public bool isDestroyed;
 
         public bool IsRoot => string.IsNullOrEmpty(parentPartId);
     }

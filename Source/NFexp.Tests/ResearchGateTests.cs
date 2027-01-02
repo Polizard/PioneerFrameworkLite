@@ -167,8 +167,9 @@ namespace NFexp.Tests
         public void ActivityTable_MatchesHandoffSpec()
         {
             var activities = TestDefs.Activities();
-            Assert.Equal(9, activities.Count);
-            Assert.Equal(9, activities.Select(a => a.DefName).Distinct().Count());
+            // T9 轨道科研 A 新增第 10 项活动（A10 在轨科学实验）；原 9 项不变。
+            Assert.Equal(10, activities.Count);
+            Assert.Equal(10, activities.Select(a => a.DefName).Distinct().Count());
             var expected = new Dictionary<string, (string evt, string mission, string test, bool sci, double data, bool rec, string open)>
             {
                 [AerospaceConstants.ActivityChemicalEngineTest] = ("EngineTestComplete", "EngineTest", "Chemical", false, 60, true, AerospaceConstants.ResearchRocketPropulsion),
@@ -180,6 +181,7 @@ namespace NFexp.Tests
                 [AerospaceConstants.ActivityElectricPropulsionTest] = ("EngineTestComplete", "EngineTest", "Electric", false, 180, true, AerospaceConstants.ResearchCommsNavigation),
                 [AerospaceConstants.ActivityRoutineSpaceOperation] = ("RoutineSpaceOperation", "Routine", "", false, 20, false, AerospaceConstants.ResearchOrbitalLaunch),
                 [AerospaceConstants.ActivityShuttleFlight] = ("ShuttleFlight", "Shuttle", "", false, 30, false, AerospaceConstants.ResearchSuborbitalSounding),
+                [AerospaceConstants.ActivityOrbitalExperiment] = ("OrbitalExperiment", "OrbitalExperiment", "", false, 40, false, AerospaceConstants.ResearchLogisticsHabitation),
             };
             foreach (var a in activities)
             {
@@ -200,9 +202,9 @@ namespace NFexp.Tests
             var world = new World();
             List<string> blocked = Simulate(world, Array.Empty<string>());
             Assert.Empty(blocked);
-            // 全活动一次：60+150+100+100+180+120+180+20+30 = 940
-            Assert.Equal(940.0, world.Data, 9);
-            Assert.Equal(9, world.DoneActivities.Count);
+            // 全活动一次：60+150+100+100+180+120+180+20+30+40 = 980（T9 新增 A10 轨道实验 +40，不生成专项记录）
+            Assert.Equal(980.0, world.Data, 9);
+            Assert.Equal(10, world.DoneActivities.Count);
             Assert.Equal(7, world.Records.Count);
             Assert.All(new[] { AerospaceConstants.ActivityRoutineSpaceOperation, AerospaceConstants.ActivityShuttleFlight },
                 a => Assert.DoesNotContain(a, world.Records));
@@ -215,6 +217,7 @@ namespace NFexp.Tests
         [InlineData("DMSNF_Activity_ElectricPropulsionTest", 1)]
         [InlineData("DMSNF_Activity_RoutineSpaceOperation", 0)]
         [InlineData("DMSNF_Activity_ShuttleFlight", 0)]
+        [InlineData("DMSNF_Activity_OrbitalExperiment", 0)]
         public void RemovingOneActivity_BlocksExpectedResearchCount(string activity, int expectedBlocked)
         {
             var world = new World();

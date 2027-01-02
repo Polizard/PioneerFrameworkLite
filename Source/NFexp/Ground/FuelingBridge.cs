@@ -54,7 +54,7 @@ namespace NFexp.Ground
             foreach (CompPropellantStore s in MapCompCache.StoresOnMap(map))
             {
                 if (s == null || s.parent == null || s.parent.Destroyed) continue;
-                if (s.InRange(padPos)) list.Add(s);
+                if (s.InRange(padPos) && s.parent.Faction == Faction.OfPlayer && !s.parent.IsForbidden(Faction.OfPlayer)) list.Add(s);
             }
             list.Sort((a, b) =>
             {
@@ -69,53 +69,6 @@ namespace NFexp.Ground
             float sum = 0f;
             foreach (CompPropellantStore s in stores) if (s != null) sum += s.StoredKg;
             return sum;
-        }
-
-        /// <summary>储罐从半径内化合燃料堆自动收货（按完整单位搬运；每单位 +100 kg）。</summary>
-        public static int CollectStores(Map? map, float seconds)
-        {
-            if (map?.listerThings == null) return 0;
-            int totalUnits = 0;
-            foreach (CompPropellantStore store in MapCompCache.StoresOnMap(map))
-            {
-                if (store == null || store.parent == null || store.parent.Destroyed) continue;
-                if (!store.intakeEnabled || store.parent.Faction != Faction.OfPlayer) continue;
-                float free = store.FreeKg;
-                if (free < (float)NfFuelingCore.ChemfuelKgPerUnit - 1e-3f) continue;
-                float budgetKg = Math.Max(0f, store.Props.intakeKgPerSecond * Math.Max(0f, seconds));
-                int maxUnits = (int)Math.Floor(Math.Min(free, budgetKg) / NfFuelingCore.ChemfuelKgPerUnit + 1e-6);
-                if (maxUnits <= 0) continue;
-                IntVec3 pos = store.parent.Position;
-                float radius = store.Props.serviceRadius;
-                var candidates = new List<Thing>();
-                foreach (Thing t in map.listerThings.ThingsOfDef(ThingDefOf.Chemfuel))
-                {
-                    if (t == null || t.Destroyed || !t.Spawned || t.stackCount <= 0) continue;
-                    if (!store.CanCollect(t.IsForbidden(Faction.OfPlayer))) continue;
-                    if ((t.Position - pos).LengthHorizontal > radius + 0.001f) continue;
-                    candidates.Add(t);
-                }
-                candidates.Sort((a, b) =>
-                {
-                    int c = (a.Position - pos).LengthHorizontalSquared.CompareTo((b.Position - pos).LengthHorizontalSquared);
-                    return c != 0 ? c : a.thingIDNumber.CompareTo(b.thingIDNumber);
-                });
-                int taken = 0;
-                foreach (Thing t in candidates)
-                {
-                    int take = Math.Min(t.stackCount, maxUnits - taken);
-                    if (take <= 0) break;
-                    Thing part = t.SplitOff(take);
-                    if (part != null) part.Destroy(DestroyMode.Vanish);
-                    taken += take;
-                }
-                if (taken > 0)
-                {
-                    store.AddKg((float)(taken * NfFuelingCore.ChemfuelKgPerUnit));
-                    totalUnits += taken;
-                }
-            }
-            return totalUnits;
         }
 
         /// <summary>为订单的成品注册逐罐燃料账本（空罐初值 0；容量取 Def）。幂等：已有罐则直接成功。</summary>
@@ -180,12 +133,15 @@ namespace NFexp.Ground
         /// 先按 plan 预留，再用 PFL AddFuel 的实际接受量提交两端账目；拒绝/中断释放预留。
         /// 返回实际加注 kg。
         /// </summary>
-        public static float PumpFuel(Map? map, GroundOrderRecord order, IntVec3 padPos, float maxKg)
+        public static float PumpFuel(Map? map, GroundOrderRecord order, IntVec3 padPos, float maxKg, CompPropellantStore? connected = null)
         {
             if (map == null || order == null || order.craftId < 0 || !(maxKg > 0f)) return 0f;
             CraftFuelingService? fuel = CraftFuelingService.Instance;
             if (fuel == null) return 0f;
-            List<CompPropellantStore> stores = StoresForPad(map, padPos);
+            // Multi-store instant transfers are reserved for explicit development fixtures.
+            if (connected == null && !Prefs.DevMode) return 0f;
+            if (connected != null && !order.HoseReady(map, padPos, connected)) return 0f;
+            List<CompPropellantStore> stores = connected != null ? new() { connected } : StoresForPad(map, padPos);
             if (stores.Count == 0) return 0f;
             FuelSummary summary = fuel.GetActualFuel(order.craftId);
             if (summary.tanks.Count == 0) return 0f;
@@ -242,12 +198,15 @@ namespace NFexp.Ground
         }
 
         /// <summary>回输：把箭内最多 kg 抽回范围内储罐（受剩余库容约束；只移动实际剩余工质，不刷物品）。</summary>
-        public static float DrainToStores(Map? map, GroundOrderRecord order, IntVec3 padPos, float kg)
+        public static float DrainToStores(Map? map, GroundOrderRecord order, IntVec3 padPos, float kg, CompPropellantStore? connected = null)
         {
             if (map == null || order == null || order.craftId < 0 || !(kg > 0f)) return 0f;
             CraftFuelingService? fuel = CraftFuelingService.Instance;
             if (fuel == null) return 0f;
-            List<CompPropellantStore> stores = StoresForPad(map, padPos);
+            // Multi-store instant transfers are reserved for explicit development fixtures.
+            if (connected == null && !Prefs.DevMode) return 0f;
+            if (connected != null && !order.HoseReady(map, padPos, connected)) return 0f;
+            List<CompPropellantStore> stores = connected != null ? new() { connected } : StoresForPad(map, padPos);
             if (stores.Count == 0) return 0f;
             FuelSummary summary = fuel.GetActualFuel(order.craftId);
             if (summary.tanks.Count == 0) return 0f;

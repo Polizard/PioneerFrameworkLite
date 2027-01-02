@@ -29,6 +29,8 @@ namespace NFexp.Research
         public const string ActivityElectricPropulsionTest = "DMSNF_Activity_ElectricPropulsionTest";
         public const string ActivityRoutineSpaceOperation = "DMSNF_Activity_RoutineSpaceOperation";
         public const string ActivityShuttleFlight = "DMSNF_Activity_ShuttleFlight";
+        /// <summary>T9 轨道科研 A：站上基础实验设备完成一次普通工作（不要求科学载荷、不生成专项记录）。</summary>
+        public const string ActivityOrbitalExperiment = "DMSNF_Activity_OrbitalExperiment";
 
         // ── 归一化事件名 ──
         public const string EventEngineTestComplete = "EngineTestComplete";
@@ -38,6 +40,8 @@ namespace NFexp.Research
         public const string EventRendezvousDockingComplete = "RendezvousDockingComplete";
         public const string EventRoutineSpaceOperation = "RoutineSpaceOperation";
         public const string EventShuttleFlight = "ShuttleFlight";
+        /// <summary>T9 轨道科研事件：站上实验设备在真实在轨、通电条件下完成一次工作。</summary>
+        public const string EventOrbitalExperiment = "OrbitalExperiment";
 
         // ── 任务种类 ──
         public const string MissionEngineTest = "EngineTest";
@@ -47,6 +51,8 @@ namespace NFexp.Research
         public const string MissionDocking = "Docking";
         public const string MissionRoutine = "Routine";
         public const string MissionShuttle = "Shuttle";
+        /// <summary>T9 轨道科研任务种类（与试验/穿梭任务分离，不改旧活动匹配）。</summary>
+        public const string MissionOrbitalExperiment = "OrbitalExperiment";
 
         // ── 试车子类 ──
         public const string TestKindChemical = "Chemical";

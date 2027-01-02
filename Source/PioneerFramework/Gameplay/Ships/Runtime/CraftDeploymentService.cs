@@ -23,6 +23,11 @@ namespace PioneerFramework.Ships
         public int hostCraftId = -1;
         public int deployedTick = -1;
         public List<string> notes = new();
+        /// <summary>绑定/部署时的模块布局版本（0 = 旧存档/未声明）。</summary>
+        public int layoutVersion;
+        /// <summary>已部署站图的结构挂图件失效、尚未换挂/修复（保图策略登记；不删除原图）。</summary>
+        public bool mapPartFailurePending;
+        public int failedMapPartId = -1;
 
         private CraftLayoutSnapshot? layoutCache;
 
@@ -47,7 +52,7 @@ namespace PioneerFramework.Ships
             craftId = craftId, moduleDefName = moduleDefName, category = category, moduleInstanceId = moduleInstanceId,
             layoutJson = layoutJson, crewCapacity = crewCapacity, fuelCapacityKg = fuelCapacityKg,
             propellantDefName = propellantDefName, deployed = deployed, deployedMapId = deployedMapId,
-            hostCraftId = hostCraftId, deployedTick = deployedTick, notes = new List<string>(notes)
+            layoutVersion = layoutVersion, hostCraftId = hostCraftId, deployedTick = deployedTick, notes = new List<string>(notes)
         };
 
         public void ExposeData()
@@ -62,6 +67,9 @@ namespace PioneerFramework.Ships
             Scribe_Values.Look(ref crewCapacity, "crewCapacity", 0f);
             Scribe_Values.Look(ref fuelCapacityKg, "fuelCapacityKg", 0f);
             Scribe_Values.Look(ref propellantDefName, "propellantDefName", "");
+            Scribe_Values.Look(ref layoutVersion, "layoutVersion", 0);
+            Scribe_Values.Look(ref mapPartFailurePending, "mapPartFailurePending", false);
+            Scribe_Values.Look(ref failedMapPartId, "failedMapPartId", -1);
             Scribe_Values.Look(ref deployed, "deployed", false);
             Scribe_Values.Look(ref deployedMapId, "deployedMapId", -1);
             Scribe_Values.Look(ref hostCraftId, "hostCraftId", -1);
@@ -94,6 +102,10 @@ namespace PioneerFramework.Ships
         public string propellantDefName = "";
         /// <summary>可选：预绑定扩建宿主（也可在 DeployExpansion 时再指定）。</summary>
         public int hostCraftId = -1;
+        /// <summary>模块布局快照版本（制造/绑定/部署对账用；0 = 旧存档/未声明）。</summary>
+        public int layoutVersion;
+        /// <summary>true = 保留既有 craft.hullBounds（独立成品完工时已有真实外包尺寸）；false = 按布局尺寸写。</summary>
+        public bool preserveCraftBounds;
     }
 
     /// <summary>创建/绑定载荷的结果。</summary>
@@ -184,6 +196,95 @@ namespace PioneerFramework.Ships
         }
 
         /// <summary>某宿主上已部署的扩建载荷（按 craftId 升序）。</summary>
+
+        /// <summary>
+        /// T3 保图：把被策略保留的已部署站图重绑到替换结构件（replacementPartId &lt; 0 时自动挑：优先同型，其次任一完好未挂图件），
+        /// 清掉失效件的图引用并交给 <see cref="SpaceMapGenerator.LinkEntityToMap"/> 重算结构质量。
+        /// 地图当前未加载/已封存时明确失败，要求先取出地图；不伪造绑定。
+        /// </summary>
+        public bool TryRebindRetainedMap(int craftId, int replacementPartId, out string message)
+        {
+            message = "";
+            CraftModulePayload? payload = FindPayload(craftId);
+            if (payload == null || !payload.deployed || payload.deployedMapId < 0)
+            {
+                message = $"船籍 #{craftId} 没有已部署的站图记录。";
+                return false;
+            }
+            if (!payload.mapPartFailurePending)
+            {
+                message = $"船籍 #{craftId} 的站图没有待修复的挂图结构件。";
+                return false;
+            }
+            CraftRecord? craft = CraftRegistry.Instance?.Get(craftId);
+            if (craft == null || craft.entityId < 0)
+            {
+                message = $"找不到核心舱船籍 #{craftId} 或其真实实体；不能重绑。";
+                return false;
+            }
+            SpaceGameComp? sg = Current.Game?.GetComponent<SpaceGameComp>();
+            SpaceEntity? entity = sg?.GetEntityById(craft.entityId);
+            if (entity == null)
+            {
+                message = $"船籍 #{craftId} 的真实实体 E{craft.entityId} 不存在；不能重绑。";
+                return false;
+            }
+            if (entity.GroupId != craft.groupId)
+            {
+                message = $"实体 E{entity.EntityId} 与船籍 #{craftId} 的编队不一致；不能重绑。";
+                return false;
+            }
+            Map? map = CraftRegistry.FindMap(payload.deployedMapId);
+            if (map == null)
+            {
+                message = $"站图 #{payload.deployedMapId} 当前未加载（可能已封存）；请先取出地图再重绑。";
+                return false;
+            }
+            SpacePart? failed = payload.failedMapPartId >= 0 ? entity.GetPartById(payload.failedMapPartId) : null;
+            if (replacementPartId < 0)
+            {
+                SpacePart? candidate = null;
+                foreach (SpacePart p in entity.Parts)
+                {
+                    if (p == null || p.isDestroyed || p.linkedMapId >= 0) continue;
+                    if (failed != null && string.Equals(p.defName, failed.defName, StringComparison.Ordinal)) { candidate = p; break; }
+                    if (candidate == null) candidate = p;
+                }
+                if (candidate == null)
+                {
+                    message = "船上没有完好且未挂图的替代结构件；请先装一个可挂图的结构件。";
+                    return false;
+                }
+                replacementPartId = candidate.partId;
+            }
+            SpacePart? replacement = entity.GetPartById(replacementPartId);
+            if (replacement == null || replacement.isDestroyed)
+            {
+                message = $"替换结构件 P{replacementPartId} 不存在或已损毁。";
+                return false;
+            }
+            if (failed != null && replacement.partId == failed.partId)
+            {
+                message = "替换结构件不能是失效件本身。";
+                return false;
+            }
+            if (replacement.linkedMapId >= 0 && replacement.linkedMapId != payload.deployedMapId)
+            {
+                message = $"替换结构件 P{replacement.partId} 已挂到其他地图 #{replacement.linkedMapId}。";
+                return false;
+            }
+            if (failed != null) failed.linkedMapId = -1;
+            SpaceMapGenerator.LinkEntityToMap(entity, map, replacement.partId);
+            payload.mapPartFailurePending = false;
+            payload.failedMapPartId = -1;
+            payload.notes.Add($"站图 #{payload.deployedMapId} 已重绑到结构件 P{replacement.partId} 并重算结构质量。");
+            message = $"站图 #{payload.deployedMapId} 已重绑到结构件 P{replacement.partId}，结构质量已重算。";
+            return true;
+        }
+
+        /// <summary>T3 保图：站图待修复时自动挑一个可用的替换结构件并重绑（无合适件时明确失败）。</summary>
+        public bool TryRebindRetainedMap(int craftId, out string message) => TryRebindRetainedMap(craftId, -1, out message);
+
         public List<CraftModulePayload> DeployedExpansionsOnHost(int hostCraftId)
         {
             var list = new List<CraftModulePayload>();
@@ -311,6 +412,7 @@ namespace PioneerFramework.Ships
                 payload.crewCapacity = crew;
                 payload.fuelCapacityKg = fuel;
                 payload.propellantDefName = propellant;
+                payload.layoutVersion = Math.Max(0, request.layoutVersion);
                 payload.hostCraftId = request.hostCraftId >= 0 ? request.hostCraftId : payload.hostCraftId;
                 payload.SetLayout(layout);
                 payload.notes.Clear();
@@ -321,7 +423,8 @@ namespace PioneerFramework.Ships
                 craft.state = CraftState.Ready;
                 craft.mapId = -1;
                 craft.isBaseCraft = false;
-                craft.hullBounds = new Vector3(Math.Max(1f, layout!.EffectiveWidth), 4f, Math.Max(1f, layout.EffectiveHeight));
+                if (!request.preserveCraftBounds || craft.hullBounds.LengthSquared() < 1e-8f)
+                    craft.hullBounds = new Vector3(Math.Max(1f, layout!.EffectiveWidth), 4f, Math.Max(1f, layout.EffectiveHeight));
                 if (!string.IsNullOrWhiteSpace(request.designId)) craft.designId = request.designId;
                 if (craft.name != name && (!created && string.IsNullOrWhiteSpace(craft.name))) craft.name = name;
                 if (created && !string.IsNullOrWhiteSpace(name)) craft.name = name;
@@ -443,6 +546,8 @@ namespace PioneerFramework.Ships
                 craftCapabilities = CraftCapabilityService.Get(craft),
                 craftPayloadBound = existingPayload != null,
                 craftAlreadyDeployed = existingPayload?.deployed ?? false,
+                craftFactionId = craft.factionId,
+                playerFactionId = Find.World != null ? (Faction.OfPlayer?.loadID ?? -1) : -1,
                 payloadCrewCapacity = existingPayload?.crewCapacity ?? spec?.crewCapacity ?? request.crewCapacity ?? 0f,
                 payloadOccupantCount = occupantCount,
                 hostCraftId = hostId
@@ -531,12 +636,16 @@ namespace PioneerFramework.Ships
                 MapComponent_CraftOwnership? comp;
                 if (category == CraftModuleCategory.Core)
                 {
+                    if (DefDatabase<TerrainDef>.GetNamedSilentFail("Space") == null)
+                        return ModuleDeploymentResult.Fail(ModuleDeploymentCodes.WorldUnavailable, "缺少 Space 地形 Def；不能生成真空站图。");
+                    if (DefDatabase<BiomeDef>.GetNamedSilentFail("Orbit") == null)
+                        return ModuleDeploymentResult.Fail(ModuleDeploymentCodes.WorldUnavailable, "缺少 Orbit 生物群系 Def；不能生成真空站图。");
                     // 标签使用 CraftMapMigration 的独立图前缀，便于地图识别/清理/对接逻辑把这张图当作独立航天器图。
                     map = CraftMapMigration.CreateIndependentMap(mapWidth, mapHeight,
-                        CraftMapMigration.IndependentMapTagPrefix + craft.craftId + "-module");
+                        CraftMapMigration.IndependentMapTagPrefix + craft.craftId + "-module", "PFL_EmptyVacuumPocket");
                     if (map == null)
                         return ModuleDeploymentResult.Fail(ModuleDeploymentCodes.WorldUnavailable,
-                            "独立地图生成失败：缺少锚点地图，或 PF_SpacePocket 生成器/口袋地图属性不可用。");
+                            "独立地图生成失败：缺少锚点地图，或 PFL_EmptyVacuumPocket 生成器/口袋地图属性不可用。");
                     createdMap = true;
                     craft.mapId = map.uniqueID;
                     craft.originX = originX;
@@ -582,8 +691,17 @@ namespace PioneerFramework.Ships
                 try { map.GetComponent<SpaceMapComp>()?.RecomputeStructureMass(); } catch (Exception e) { result.notes.Add("结构质量重算失败（不影响布局/归属）：" + e.Message); }
                 try { map.fogGrid?.ClearAllFog(); } catch { }
 
-                // 实体绑定：best-effort；失败只记说明，不让地图/归属成功回滚（实体可由入轨流程补绑）。
-                if (request.bindEntity) BindEntityBestEffort(craft, isCore ? null : host, map, isCore, result.notes);
+                // 实体绑定：核心舱正式路径必须严格绑定到既有独立实体；失败回滚（不留无实体/幽灵挂图）。
+                // 扩建仍走既有 best-effort 路径。
+                if (request.bindEntity)
+                {
+                    if (isCore)
+                    {
+                        if (!TryBindCoreEntityStrict(craft, map, result.notes, out string bindError))
+                            throw new LayoutRejectedException("核心舱挂图失败：" + bindError);
+                    }
+                    else BindEntityBestEffort(craft, host, map, false, result.notes);
+                }
 
                 // 6) 载荷记录持久化 + 标记已部署。
                 candidate.deployed = true;
@@ -957,6 +1075,73 @@ namespace PioneerFramework.Ships
                 error = e.Message;
                 return false;
             }
+        }
+
+        /// <summary>
+        /// T3 核心舱严格挂图：必须已有真实独立实体/编队（T2 分离产物），用真实未挂图 part 绑定新图，
+        /// 验证实体/船籍/地图/owner 双向一致并把 SpacecraftMapParent 标为已入轨；任一不符即回滚失败。
+        /// </summary>
+        private static bool TryBindCoreEntityStrict(CraftRecord craft, Map map, List<string> notes, out string error)
+        {
+            error = "";
+            if (craft == null || map == null) { error = "缺少船籍或地图。"; return false; }
+            SpaceGameComp? sg = Current.Game?.GetComponent<SpaceGameComp>();
+            if (sg == null) { error = "缺少 SpaceGameComp，无法验证真实独立实体。"; return false; }
+            if (craft.entityId < 0 || craft.groupId < 0) { error = "核心舱没有独立的真实实体/编队；请先完成发射分离，不能从地面/无实体对象直接部署。"; return false; }
+            SpaceEntity? entity = sg.GetEntityById(craft.entityId);
+            if (entity == null) { error = $"核心舱船籍 #{craft.craftId} 指向的实体 E{craft.entityId} 不存在。"; return false; }
+            SpaceEntityGroup? group = sg.GetGroupById(craft.groupId);
+            if (group == null || !group.IsActive) { error = $"核心舱编队 G{craft.groupId} 不存在或已失活。"; return false; }
+            if (entity.GroupId != group.GroupId) { error = $"实体 E{entity.EntityId} 不属于编队 G{group.GroupId}。"; return false; }
+            if (entity.HasMap || entity.MapId >= 0) { error = "实体已挂载其他地图；不能重复部署。"; return false; }
+            if (craft.mapId != map.uniqueID) { error = "船籍地图指针与本次新图不一致。"; return false; }
+            if (map.Parent is not SpacecraftMapParent parent) { error = "新图缺少 SpacecraftMapParent（不是独立航天器图）。"; return false; }
+            SpaceMapComp? mapComp = map.GetComponent<SpaceMapComp>();
+            if (mapComp == null) { error = "新图缺少 SpaceMapComp。"; return false; }
+            if (mapComp.ownerEntityId >= 0 && mapComp.ownerEntityId != entity.EntityId)
+            {
+                error = $"新图已绑定其他实体 E{mapComp.ownerEntityId}。";
+                return false;
+            }
+            SpacePart? part = null;
+            IReadOnlyList<SpacePart> parts = entity.PartsList;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                SpacePart p = parts[i];
+                if (p != null && !p.isDestroyed && p.linkedMapId < 0) { part = p; break; }
+            }
+            if (part == null) { error = "实体没有可挂图的存活 part。"; return false; }
+            int partId = part.partId;
+            SpaceMapGenerator.LinkEntityToMap(entity, map, partId);
+            bool ok = part.linkedMapId == map.uniqueID
+                && entity.MapId == map.uniqueID
+                && entity.HasMap
+                && mapComp.ownerEntityId == entity.EntityId
+                && mapComp.ownerPartId == partId
+                && craft.mapId == map.uniqueID
+                && craft.isBaseCraft
+                && craft.entityId == entity.EntityId
+                && craft.groupId == group.GroupId;
+            if (!ok)
+            {
+                // 撤销本次挂图指针（新图随后由外层事务销毁）。
+                part.linkedMapId = -1;
+                if (entity.MapId == map.uniqueID) entity.MapId = -1;
+                entity.HasMap = entity.PartsList.Any(p => p != null && p.linkedMapId >= 0);
+                entity.NotifyMapLinksChanged();
+                mapComp.ownerEntityId = -1;
+                mapComp.ownerPartId = -1;
+                error = "挂图后双向校验失败（part/entity/map/owner/craft 任一项不一致）。";
+                return false;
+            }
+            parent.MarkLaunched();
+            if (parent.state != SpacecraftState.InSpace)
+            {
+                error = "SpacecraftMapParent 未进入在轨状态。";
+                return false;
+            }
+            notes.Add($"核心舱已绑定真实实体 E{entity.EntityId}/G{group.GroupId} → 地图 #{map.uniqueID}（part {partId}，已标记在轨）。");
+            return true;
         }
 
         private static void BindEntityBestEffort(CraftRecord craft, CraftRecord? host, Map map, bool isCore, List<string> notes)

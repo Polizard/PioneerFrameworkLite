@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_CraftModule_Core_Station.label>Fixed First-Station Core Module</DMSNF_CraftModule_Core_Station.label>
+  <DMSNF_CraftModule_Core_Station.description>Fixed-configuration first-station core module. It carries no passengers before deployment; after orbital separation it deploys into an independent station map. The interior keeps only a steel shell, two universal docking ports and open space for expansion; beds, tables, research benches and storage are left for the player to build later. Life support, power and thermal control come from real equipment built on the deployed station.</DMSNF_CraftModule_Core_Station.description>
+</LanguageData>

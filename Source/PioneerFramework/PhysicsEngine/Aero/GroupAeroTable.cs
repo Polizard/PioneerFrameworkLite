@@ -1086,7 +1086,8 @@ namespace PioneerFramework
         /// 热路径评估（2026-12-25 全精确元素）：世界系速度→本体系→精确盒/面/翼/操纵面求和→
         /// 隐式阻力→世界系加速度（已含 /m）与本体系力矩（关于 `comBody`）。
         /// `controlActual` 分量顺序 = (pitch, roll, yaw)，归一化 [-1,1]。
-        /// 无几何/真空/零速度 ⇒ 合法零（true）；质量/音速缺失、Mach 超表、翼型越界 ⇒ false。
+        /// 无几何/真空/零速度 ⇒ 合法零（true）；质量/音速缺失 ⇒ false；有翼型几何的 Mach 超表 / 翼型越界 ⇒ false。
+        /// 纯盒/体素面几何的 Cd 与 Mach 无关，不检查 Mach 表界（高 Mach 再入仍须产生阻力）。
         /// </summary>
         internal bool TryEvaluate(in DVector3 vAirWorld, DQuaternion rotation, double rho, double soundSpeed,
             double mass, double dtSeconds, in DVector3 comBody, in DVector3 controlActual,
@@ -1102,11 +1103,11 @@ namespace PioneerFramework
             double speed = body.magnitude;
             if (!(speed > 0.0)) return true;
             DVector3 u = body / speed;
-            double mach = speed / soundSpeed;
-            if (!(mach >= MachGrid[0] && mach <= MachGrid[MachCount - 1])) return false;
             double q = 0.5 * rho * speed * speed;
 
             // 纯盒/面（无翼/无控）保持标量快速路径（力恒沿 -u；隐式修正=整体缩放 q/(1+x)）。
+            // 2026-12-30：Mach 表界只约束翼型的 Mach 索引数据；纯盒/面的 Cd 与 Mach 无关，
+            // 不得以 MachOutOfRange 拒绝高 Mach 再入（R3 再入试验箭纯盒 Mach 17 曾被拒 ⇒ 零气动）。
             if (exactWings == null)
             {
                 DVector3 fqExact = DVector3.zero, mqExact = DVector3.zero;
@@ -1140,6 +1141,8 @@ namespace PioneerFramework
             }
 
             // 含翼面/操纵面：精确逐元素求和（组合角不再走 α/β 解耦混合）。
+            double mach = speed / soundSpeed;
+            if (!(mach >= MachGrid[0] && mach <= MachGrid[MachCount - 1])) return false;
             DVector3 fq = DVector3.zero, mq = DVector3.zero;
             if (exactBoxes != null)
             {

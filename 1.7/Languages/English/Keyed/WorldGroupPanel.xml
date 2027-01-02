@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <PFW_Abort>Abort burn</PFW_Abort>
+  <PFW_AbortTip>Stop the burn immediately. Spent propellant cannot be recovered. Plans and guidance remain active.</PFW_AbortTip>
+  <PFW_Active>Active</PFW_Active>
+  <PFW_AddClose>Add and close</PFW_AddClose>
+  <PFW_AddContinue>Add and keep planning</PFW_AddContinue>
+  <PFW_Added>Maneuver added to G{0}. Queue length {1}.</PFW_Added>
+  <PFW_All>All propellant networks</PFW_All>
+  <PFW_Approach>Approach</PFW_Approach>
+  <PFW_ApproachQuestion>Start approach from G{0} to G{1} at {2}? Guidance starts immediately. Cost varies with the flight path.</PFW_ApproachQuestion>
+  <PFW_ApproachTip>Choose an identified group within 1,000 km orbiting the same body. Confirm to begin.</PFW_ApproachTip>
+  <PFW_Approaching>Approaching G{0}</PFW_Approaching>
+  <PFW_Archive>Archive map</PFW_Archive>
+  <PFW_ArchiveQuestion>Archive map {1} of G{0}? Restore it before entering again.</PFW_ArchiveQuestion>
+  <PFW_Archiving>Archiving {0}</PFW_Archiving>
+  <PFW_BackTo>Back to {0}</PFW_BackTo>
+  <PFW_Beam>Beam half-angle {0}° · Range {1} km</PFW_Beam>
+  <PFW_Burning>Burning · {0} m/s left</PFW_Burning>
+  <PFW_CancelTail>Remove node {1} and all later nodes from G{0}? Total to remove — {2}.</PFW_CancelTail>
+  <PFW_Center>Orbiting {0} · Radius {1} km</PFW_Center>
+  <PFW_ChooseTarget>Select an identified group orbiting the same body</PFW_ChooseTarget>
+  <PFW_Circular>Circular orbit</PFW_Circular>
+  <PFW_CircularQuestion>Circularize G{0} around {1} here? The burn may start immediately and consume propellant. Cost has not been estimated.</PFW_CircularQuestion>
+  <PFW_Circularize>Circularize here</PFW_Circularize>
+  <PFW_Clear>Clear queue</PFW_Clear>
+  <PFW_ClearMenu>Clear queue…</PFW_ClearMenu>
+  <PFW_ClearQuestion>Clear the queue for G{0} and cancel pre-alignment? This will permanently remove all queued maneuvers ({1}).</PFW_ClearQuestion>
+  <PFW_Close>Close</PFW_Close>
+  <PFW_Collapse>Hide orbit and sensors</PFW_Collapse>
+  <PFW_Conflict>Conflict</PFW_Conflict>
+  <PFW_CurrentBody>{0} (current body)</PFW_CurrentBody>
+  <PFW_Details>Orbit and sensors</PFW_Details>
+  <PFW_DvTip>Δv is the remaining change in velocity available. Propellant capacity is {0} kg.</PFW_DvTip>
+  <PFW_Empty>No maneuvers queued. Open the planner or select a rendezvous target from the group panel.</PFW_Empty>
+  <PFW_EndGuidance>This also ends guidance toward G{0}.</PFW_EndGuidance>
+  <PFW_Enter>Enter map</PFW_Enter>
+  <PFW_ExitCircular>Leave circular orbit</PFW_ExitCircular>
+  <PFW_Extensions>Station and extensions</PFW_Extensions>
+  <PFW_Focus>Focus</PFW_Focus>
+  <PFW_FocusTip>Double-click a group or label to focus once and end continuous follow.</PFW_FocusTip>
+  <PFW_Follow>Follow</PFW_Follow>
+  <PFW_FollowNotice>Following G{0} · Stop following</PFW_FollowNotice>
+  <PFW_FollowTip>Follow this group even when inspecting other groups.</PFW_FollowTip>
+  <PFW_Free>Free flight</PFW_Free>
+  <PFW_Fuel>Δv {0} / {1} m/s · Propellant {2} kg</PFW_Fuel>
+  <PFW_Gestures>Click to inspect, double-click to focus, Shift-click to pin a group. Scroll to zoom and middle-drag to rotate. In celestial navigation, right-click for options or hold Shift and drag with right or middle mouse to pan. Cancel goes back one step. Rebind in Controls. Existing keys take priority.</PFW_Gestures>
+  <PFW_GuideInfo>Arrival tolerance {0} m. Braking distance {1} m. Guidance adjusts in flight and propellant cost varies.</PFW_GuideInfo>
+  <PFW_GuideTitle>Rendezvous · G{0}</PFW_GuideTitle>
+  <PFW_Guiding>Rendezvous with G{0}</PFW_Guiding>
+  <PFW_Help>Controls and shortcuts</PFW_Help>
+  <PFW_Idle>Standing by</PFW_Idle>
+  <PFW_Jam>Interference {0}</PFW_Jam>
+  <PFW_Manage>Manage maps</PFW_Manage>
+  <PFW_NativeOnly>Continuous follow is available on the surface view. Use Focus here.</PFW_NativeOnly>
+  <PFW_NetworkHelp>New maneuvers use the selected propellant network.</PFW_NetworkHelp>
+  <PFW_NoApproach>No identified groups within 1,000 km around this body. Try rendezvous.</PFW_NoApproach>
+  <PFW_NoControl>Control core offline · No orders</PFW_NoControl>
+  <PFW_NoOrbit>Orbit unavailable. Your inputs have been preserved.</PFW_NoOrbit>
+  <PFW_NoTarget>No other identified groups orbit this body.</PFW_NoTarget>
+  <PFW_Occupied>The map is occupied and cannot be archived.</PFW_Occupied>
+  <PFW_Operations>Plan maneuver</PFW_Operations>
+  <PFW_Orbit>Orbit actions</PFW_Orbit>
+  <PFW_Passive>Passive</PFW_Passive>
+  <PFW_Pending>Queued maneuvers ({0})</PFW_Pending>
+  <PFW_Phase>Phase {0}° · Semi-major axis difference {1} km</PFW_Phase>
+  <PFW_Pin>Pin</PFW_Pin>
+  <PFW_PinTip>Shift-click to pin or unpin without changing selection.</PFW_PinTip>
+  <PFW_Plan>Plan</PFW_Plan>
+  <PFW_PlannerTitle>Plan maneuvers · G{0}</PFW_PlannerTitle>
+  <PFW_Progress>Applied Δv {0} / {1} m/s · Spent {2} kg</PFW_Progress>
+  <PFW_Queue>Queue ({0})</PFW_Queue>
+  <PFW_ReadOnly>Read only</PFW_ReadOnly>
+  <PFW_Relative>G{0} · Range {1} · Relative speed {2}</PFW_Relative>
+  <PFW_Remove>Remove maneuvers</PFW_Remove>
+  <PFW_Rendezvous>Rendezvous</PFW_Rendezvous>
+  <PFW_ResetSystem>Reset system view</PFW_ResetSystem>
+  <PFW_Resistance>Jamming resistance {0} · Deception resistance {1}</PFW_Resistance>
+  <PFW_Restore>Restore map</PFW_Restore>
+  <PFW_Restoring>Restoring {0}</PFW_Restoring>
+  <PFW_SelectValid>Choose a target with a predictable orbit.</PFW_SelectValid>
+  <PFW_Sensor>{0} · Sensitivity {1} km · Signal {2}</PFW_Sensor>
+  <PFW_Sliders>Manual</PFW_Sliders>
+  <PFW_StartApproach>Start approach</PFW_StartApproach>
+  <PFW_StartGuide>Start rendezvous</PFW_StartGuide>
+  <PFW_StopApproach>Stop approach</PFW_StopApproach>
+  <PFW_StopFollow>Unfollow</PFW_StopFollow>
+  <PFW_StopGuide>Stop rendezvous</PFW_StopGuide>
+  <PFW_TargetInfo>G{0} · Range {1} km · Relative speed {2} m/s · Phase {3}°</PFW_TargetInfo>
+  <PFW_Transfer>Transfer to circular orbit</PFW_Transfer>
+  <PFW_Unavailable>The group or command permissions changed. Please select again.</PFW_Unavailable>
+  <PFW_Unknown>Unidentified contact</PFW_Unknown>
+  <PFW_Unpin>Unpin</PFW_Unpin>
+  <PFW_Unpredictable>G{0} · Orbit currently unavailable</PFW_Unpredictable>
+  <PFW_Velocity>Relative speed {0} · {1}</PFW_Velocity>
+  <PFW_ViewOptions>View options</PFW_ViewOptions>
+  <PFW_Age>{0} s ago</PFW_Age>
+  <PFW_Star>Star</PFW_Star>
+  <PFW_Planet>Planet</PFW_Planet>
+  <PFW_Moon>Moon</PFW_Moon>
+  <PFW_QueueTitle>Maneuver queue · G{0}</PFW_QueueTitle>
+  <PFW_Queued>Queued maneuvers ({0})</PFW_Queued>
+  <PFW_Ready>Pending</PFW_Ready>
+  <PFW_Cancelled>Canceled</PFW_Cancelled>
+  <PFW_BurnNow>Burn in progress</PFW_BurnNow>
+  <PFW_BurnCost>Applied Δv {0} / {1} m/s ({2})</PFW_BurnCost>
+  <PFW_Spent>Spent propellant {0} kg</PFW_Spent>
+  <PFW_NoRefund>Spent propellant cannot be recovered.</PFW_NoRefund>
+  <PFW_Network>Propellant network</PFW_Network>
+  <PFW_NoEngine>A working engine and propellant network are required.</PFW_NoEngine>
+  <PFW_Ignition>Burn T−{0} s</PFW_Ignition>
+  <PFW_Imminent>Starting now</PFW_Imminent>
+  <PFW_Due>Due</PFW_Due>
+  <PFW_Intent>Goal — {0}. Direction and Δv will be recalculated at execution.</PFW_Intent>
+  <PFW_RemoveFrom>Remove from here…</PFW_RemoveFrom>
+  <PFW_Components>Radial {0} · Tangential {1} · Normal {2} m/s</PFW_Components>
+  <PFW_Reserve>Reserve {0} {1} kg</PFW_Reserve>
+  <PFW_Quote>Needs {0} kg · Burn {1} s · Max Δv {2} m/s</PFW_Quote>
+  <PFW_Short>Insufficient {0}. Need {1} kg, have {2} kg.</PFW_Short>
+  <PFW_ShortTotal>Insufficient propellant. Need {0} kg, maximum Δv {1} m/s.</PFW_ShortTotal>
+  <PFW_Delay>Maneuver in {0} s</PFW_Delay>
+  <PFW_Forecast>Preview duration  {0} s</PFW_Forecast>
+  <PFW_Perturbed>Preview · Perturbed</PFW_Perturbed>
+  <PFW_Kepler>Preview · Kepler</PFW_Kepler>
+  <PFW_Radial>Radial Δv (R)  {0} m/s</PFW_Radial>
+  <PFW_Tangential>Tangential Δv (T)  {0} m/s</PFW_Tangential>
+  <PFW_Normal>Normal Δv (N)  {0} m/s</PFW_Normal>
+  <PFW_Before>Now · Pe {0} km · Ap {1} km · Incl. {2}°</PFW_Before>
+  <PFW_After>After · Pe {0} km · Ap {1} km · Δv {2} m/s</PFW_After>
+  <PFW_Refused>Not queued. {0}</PFW_Refused>
+  <PFW_Zero>Set a nonzero change in velocity first.</PFW_Zero>
+  <PFW_HohmannTarget>Transfer to group</PFW_HohmannTarget>
+  <PFW_InvalidNumber>Enter a valid number in each field.</PFW_InvalidNumber>
+  <PFW_CalculateFirst>Calculate and review your plan before adding it to the queue.</PFW_CalculateFirst>
+  <PFW_QueuedPlan>Added to queue. {0}</PFW_QueuedPlan>
+  <PFW_WhenBurn>Burn timing</PFW_WhenBurn>
+  <PFW_Lead>Lead time (s)</PFW_Lead>
+  <PFW_Calculate>Calculate</PFW_Calculate>
+  <PFW_Enqueue>Add to queue</PFW_Enqueue>
+  <PFW_ReloadTargets>Refresh</PFW_ReloadTargets>
+  <PFW_CalculatePair>Calculate burns</PFW_CalculatePair>
+  <PFW_HohmannGuide>Hohmann transfer · Choose a target and calculate both burns.</PFW_HohmannGuide>
+  <PFW_FailedPlan>Unable to plan. Check the inputs.</PFW_FailedPlan>
+  <PFW_TransferTitle>Circular orbit transfer · G{0}</PFW_TransferTitle>
+  <PFW_InvalidOrbit>Enter a positive orbital radius and a valid orientation.</PFW_InvalidOrbit>
+  <PFW_ComputeTransfer>Calculate transfer</PFW_ComputeTransfer>
+  <PFW_TransferQuote>Departure Δv {0} m/s · Arrival Δv {1} m/s · Total {2} m/s</PFW_TransferQuote>
+  <PFW_TransferDuration>Transfer time {0} s · Inclination change {1}°</PFW_TransferDuration>
+  <PFW_ConfirmTransfer>Confirm and queue</PFW_ConfirmTransfer>
+  <PFW_Radius>Target orbital radius (km)</PFW_Radius>
+  <PFW_NormalX>Orbit normal X</PFW_NormalX>
+  <PFW_NormalY>Orbit normal Y</PFW_NormalY>
+  <PFW_NormalZ>Orbit normal Z</PFW_NormalZ>
+  <PFW_Inclination>Inclination (°)</PFW_Inclination>
+  <PFW_Lan>Ascending node longitude (°)</PFW_Lan>
+  <PFW_ToAngles>Use inclination and node longitude</PFW_ToAngles>
+  <PFW_ToNormal>Use orbit normal vector</PFW_ToNormal>
+</LanguageData>

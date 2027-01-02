@@ -36,6 +36,10 @@ namespace NFexp.Launch
         public double lastAltitudeMeters;
         public double lastRadialSpeed;
         public double lastFuelKg;
+        public bool brakingStarted;
+        public double nextReturnTrim;
+        public double crashSpeedMps = -1;
+        public string crashReason = "";
         public string note = "";
 
         public void ExposeData()
@@ -58,6 +62,10 @@ namespace NFexp.Launch
             Scribe_Values.Look(ref lastAltitudeMeters, "nfSndLastAlt", 0.0);
             Scribe_Values.Look(ref lastRadialSpeed, "nfSndLastVRad", 0.0);
             Scribe_Values.Look(ref lastFuelKg, "nfSndLastFuel", 0.0);
+            Scribe_Values.Look(ref nextReturnTrim, "nfSndNextReturnTrim", 0d);
+            Scribe_Values.Look(ref brakingStarted, "nfSndBrakingStarted", false);
+            Scribe_Values.Look(ref crashSpeedMps, "nfSndCrashSpeed", -1.0);
+            Scribe_Values.Look(ref crashReason, "nfSndCrashReason", "");
             Scribe_Values.Look(ref note, "nfSndNote", "");
             if (Scribe.mode == LoadSaveMode.PostLoadInit) note ??= "";
         }
@@ -83,7 +91,7 @@ namespace NFexp.Launch
     ///   为什么单件：PFL CheckPlanetCollision 对多 part 无图编队触地一律残骸；单件则走
     ///   “接地速度 ≤ 100 m/s → LandGroup(landed=true)”的 PFL 权威安全着陆分支。
     /// · 物理 = 完全由 PFL SpaceGameComp 积分（重力/质量/推进剂/推力/轨迹），NFexp 只像
-    ///   RocketLaunchController 一样给制导：垂直上升（闭环远地点）→ 滑行 → 恒定减速剖面的着陆制动。
+    ///   RocketLaunchController 一样给制导：垂直上升（闭环远地点）→ 滑行 → 考虑一步冲量延迟的着陆制动。
     /// · 成功判据：PFL 置 group.landed=true（真实落地，非 NFexp 伪造）且本发曾达到
     ///   ≥ 大气顶 + 1 km（真实出大气层历史）；随后载荷实物经 CompPayloadManifest 放回地图，
     ///   再以 LaunchSuccess/Sounding 提交 A2（sourceInstanceId=launch:<launchId>，重放键稳定）。
@@ -93,14 +101,9 @@ namespace NFexp.Launch
     public sealed class SoundingFlightService : GameComponent
     {
         private List<SoundingFlightState> flights = new();
-        // 探空飞行期间保持 1 倍速：着陆制动是 2 s 物理步上的闭环，Superfast 的 dt=6~16 s 会破坏接地速度剖面。
-        // 玩家原速度在全部探空结束后恢复（暂停仍由玩家控制；不序列化，读档后不恢复旧速度）。
-        private TimeSpeed savedSpeed = TimeSpeed.Normal;
-        private bool speedSaved;
-
         /// <summary>着陆制动目标垂直速度（m/s）：远小于 PFL 安全阈值 100 m/s，留足离散步长余量。</summary>
         public const double TouchdownVerticalSpeedMps = 12.0;
-        /// <summary>着陆制动设计净减速度（m/s²）：限制在 60 以内，使 2 s 物理步（Normal）下的速度剖面稳定。</summary>
+        /// <summary>着陆制动设计净减速度（m/s²）：限制在 60 以内，使常规 2 s 物理步下的速度剖面稳定。</summary>
         public const double BrakeDesignNetAccelMps2 = 60.0;
         /// <summary>
         /// 上升段关机用的“无阻力预测远地点”超出大气顶的余量（m）。
@@ -293,14 +296,13 @@ namespace NFexp.Launch
                 phase = 0, startedTick = nowTick, lastTick = nowTick,
                 lastAltitudeMeters = Math.Max(0.0, posBody.magnitude - surfaceRadius),
                 lastFuelKg = (float)propMass,
-                note = $"spawn alt={SpawnAltitudeMeters:0} m, fuel={fuelKg:0.#} kg, atmTop={atmTop:0} m, targetApo={surfaceRadius + atmTop + ApogeeMarginMeters:0} m"
+                note = $"spawn alt={SpawnAltitudeMeters:0} m, fuel={fuelKg:0.#} kg, atmTop={atmTop:0} m, targetApoAltitude={atmTop + ApogeeMarginMeters:0} m"
             };
             flights.Add(flight);
+            ObserveCrashes(sg);
 
             // 立即点火（上升控制随后每 tick 复核远地点并提前关机）。
             group.StartBurn(upLocal * AscentBurnDvBudget);
-            // 探空飞行期间保持 Normal（见字段注释）；记录玩家原速度。
-            LimitSpeed();
 
             outcome.groupId = groupId;
             outcome.entityId = entityId;
@@ -322,40 +324,42 @@ namespace NFexp.Launch
 
         // ── 每游戏 tick：探空制导 + 落地/失败收束（物理积分在 PFL 物理步）────────────────
 
-        public void LimitSpeed()
+        private SpaceGameComp? observedSpace;
+
+        private void ObserveCrashes(SpaceGameComp? space)
         {
-            var ticks = Find.TickManager;
-            if (ticks == null || ticks.CurTimeSpeed is not (TimeSpeed.Fast or TimeSpeed.Superfast or TimeSpeed.Ultrafast)) return;
-            if (!speedSaved) Messages.Message(UI.FlightDesk.T("FlightSpeed"), MessageTypeDefOf.NeutralEvent, false);
-            savedSpeed = ticks.CurTimeSpeed;
-            speedSaved = true;
-            TimeScaleManager? manager = Current.Game?.GetComponent<TimeScaleManager>();
-            if (manager != null) manager.SetGameSpeed(TimeSpeed.Normal);
-            else ticks.CurTimeSpeed = TimeSpeed.Normal;
+            if (ReferenceEquals(observedSpace, space)) return;
+            if (observedSpace != null) observedSpace.GroupCrashed -= RecordCrash;
+            observedSpace = space;
+            if (space != null) space.GroupCrashed += RecordCrash;
+        }
+
+        // 此时物理系统仍在处理碰撞。只保留证据，下一次控制循环再结束任务。
+        private void RecordCrash(GroupLandingEvent impact)
+        {
+            foreach (var flight in flights)
+            {
+                if (flight.groupId != impact.groupId || flight.bodyId != impact.bodyId) continue;
+                flight.crashSpeedMps = impact.groundSpeedMps;
+                flight.crashReason = impact.reason;
+                flight.maxAltitudeMeters = Math.Max(flight.maxAltitudeMeters, impact.maxAltitudeMeters);
+            }
         }
 
         public override void GameComponentTick()
         {
             base.GameComponentTick();
             if (Current.Game == null) return;
+            // 气动精度由 PFL 调整物理步长。飞行和回收均保留玩家选择的殖民地速度。
             if (flights.Count == 0)
             {
-                if (speedSaved)
-                {
-                    speedSaved = false;
-                    TimeScaleManager? tsmRestore = Current.Game.GetComponent<TimeScaleManager>();
-                    if (Find.TickManager is { CurTimeSpeed: TimeSpeed.Normal } ticks)
-                    {
-                        if (tsmRestore != null) tsmRestore.SetGameSpeed(savedSpeed);
-                        else ticks.CurTimeSpeed = savedSpeed;
-                    }
-                }
+                ObserveCrashes(null);
                 return;
             }
-            LimitSpeed();
+            SpaceGameComp? sg = Current.Game.GetComponent<SpaceGameComp>();
+            ObserveCrashes(flights.Exists(f => f != null && f.phase < 3) ? sg : null);
             AerospaceGroundService? service = AerospaceGroundService.Instance;
             if (service == null) return;
-            SpaceGameComp? sg = Current.Game.GetComponent<SpaceGameComp>();
             for (int i = flights.Count - 1; i >= 0; i--)
             {
                 SoundingFlightState f = flights[i];
@@ -383,6 +387,13 @@ namespace NFexp.Launch
                 service.forcedFlightFailure = false;
                 service.forcedFlightFailureReason = "";
                 Fail(service, rec, f, why, payloadLost: true);
+                return;
+            }
+            if (f.crashSpeedMps >= 0)
+            {
+                rec.crashSpeedMps = f.crashSpeedMps;
+                string limit = f.crashReason == "impact-speed" ? $"，安全上限 {SpaceConstants.MaxSafeLandingSpeedMps:0} m/s" : "";
+                Fail(service, rec, f, $"探空火箭坠毁，接地速度 {f.crashSpeedMps:0.0} m/s{limit}。", payloadLost: true);
                 return;
             }
             SpaceEntityGroup? group = sg.GetGroupById(f.groupId);
@@ -413,6 +424,11 @@ namespace NFexp.Launch
             // PFL 权威落地判据：LandGroup 已把编队置 landed=true（仅单件且接地速度 ≤ 100 m/s 会走到这里）。
             if (group.landed)
             {
+                if (!RocketReturn.CheckContact(rec, group))
+                {
+                    Fail(service, rec, f, $"未在殖民地着陆（目标 {rec.homeTileId}，实际 {rec.contactTileId}），无法在原工位回收。", payloadLost: true);
+                    return;
+                }
                 OnLanded(service, rec, f, sg, group, alt, tick);
                 return;
             }
@@ -431,7 +447,6 @@ namespace NFexp.Launch
             var src = sg.GetGroupPropulsionSource(group);
             double fuel = src != null ? src.TotalPropellantMass : 0.0;
             f.lastFuelKg = fuel;
-            PhysicsStepContext ctx = ReadPhysicsStep();
 
             if (f.phase == 0)
             {
@@ -439,26 +454,19 @@ namespace NFexp.Launch
                 double gm = sg.GetBodyGM(f.bodyId);
                 double apo = ApoapsisRadius(pos, vel, gm);
                 bool fuelLeft = fuel > 0.01;
-                if (group.HasActiveBurn && (apo >= f.targetApogeeRadius || !fuelLeft))
+                if (apo >= f.targetApogeeRadius || !fuelLeft)
                 {
-                    group.EndBurn();
+                    if (group.HasActiveBurn) group.EndBurn();
                     f.phase = 1;
-                    f.note += $"; ascent cutoff at alt={alt / 1000.0:0.0} km, apo≈{apo / 1000.0:0.0} km, fuel={fuel:0.#} kg";
+                    f.note += $"; ascent cutoff at alt={alt / 1000.0:0.0} km, apoAltitude≈{(apo - f.surfaceRadius) / 1000.0:0.0} km, fuel={fuel:0.#} kg";
                     group.exemptPlanetCollision = false;
                     group.aeroAlignToAirflow = false;
-                    Log.Message($"[NFexp·探空] L{f.launchId} 上升关机：alt={alt / 1000.0:0.0} km, 预测远地点≈{apo / 1000.0:0.0} km（目标 {(f.targetApogeeRadius - f.surfaceRadius) / 1000.0:0.0} km），余油 {fuel:0.#} kg。");
+                    Log.Message($"[NFexp·探空] L{f.launchId} 上升关机：alt={alt / 1000.0:0.0} km, 预测远地点高度≈{(apo - f.surfaceRadius) / 1000.0:0.0} km（目标 {(f.targetApogeeRadius - f.surfaceRadius) / 1000.0:0.0} km），余油 {fuel:0.#} kg。");
                 }
                 else if (!group.HasActiveBurn && fuelLeft && apo < f.targetApogeeRadius)
                 {
                     // 尚未点火/中途熄灭且仍在上升：重新点火（预算远大于所需，靠远地点闭环关机）。
                     group.StartBurn(up * AscentBurnDvBudget);
-                }
-                else if (!group.HasActiveBurn && !fuelLeft)
-                {
-                    f.phase = 1;
-                    f.note += "; ascent ended with fuel exhausted";
-                    group.exemptPlanetCollision = false;
-                    group.aeroAlignToAirflow = false;
                 }
                 return;
             }
@@ -472,44 +480,28 @@ namespace NFexp.Launch
 
             if (f.phase == 2)
             {
-                // ── 下降/着陆制动：跟踪“当前高度下还能安全停住”的速度剖面 ──
-                // aNet = 当前净减速度（推力/质量 − 当地重力）；vSafe(alt) = sqrt(vt² + 2·aBrake·(alt−余量))。
-                double gm = sg.GetBodyGM(f.bodyId);
-                double g = gm / (r * r);
-                double thrust = 0.0;
-                if (src != null)
-                    for (int n = 0; n < src.Networks.Count; n++) thrust += src.Networks[n].Thrust;
-                double dryPlusFuel = 0.0;
-                foreach (int eid in group.GetEntityIds())
+                var bodies = Current.Game?.GetComponent<CelestialBodyManager>();
+                // 探空弹道不经过圆轨。在下降初段消除地球自转造成的横向漂移，随后保留原末段制动。
+                if (alt > f.atmosphereTopMeters && vRad < 0)
                 {
-                    SpaceEntity? e = sg.GetEntityById(eid);
-                    if (e != null) dryPlusFuel += e.TotalMass;
-                }
-                double mass = dryPlusFuel + fuel;
-                double aNet = mass > 1.0 ? thrust / mass - g : 0.0;
-                if (!(aNet > 1.0) || fuel <= 0.01)
-                {
-                    if (group.HasActiveBurn) group.EndBurn();
+                    if (group.HasActiveBurn || tick < f.nextReturnTrim) return;
+                    f.nextReturnTrim = tick + 30;
+                    if (RocketReturn.PlanFor(sg, group, rec, bodies, src, tick, out var planner, out double available))
+                    {
+                        var dv = planner.Trim(pos, vel, Math.Min(60, available - 350), out _);
+                        if (dv.magnitude > 0.1) group.StartBurn(dv);
+                    }
                     return;
                 }
-                double aBrake = Math.Min(aNet * 0.8, BrakeDesignNetAccelMps2);
-                if (aBrake < 1.0) aBrake = Math.Min(aNet, 1.0);
-                double vt = TouchdownVerticalSpeedMps;
-                double vSafe = SafeDescentSpeed(alt, aBrake, vt);
-                if (vRad < -vSafe)
+                DVector3 relative = vel - GetSurfaceState.CoRotationVelocity(bodies, f.bodyId, pos, tick);
+                bool braking = LandingGuidance.Command(sg, group, src, alt, up, relative,
+                    sg.GetBodyGM(f.bodyId) / (r * r), BrakeDesignNetAccelMps2, TouchdownVerticalSpeedMps);
+                RocketReturn.Track(service, rec, alt, vRad, braking, group);
+                if (braking && !f.brakingStarted)
                 {
-                    // 需要减速：以“剖面速度 + 误差/dt”为命令减速度（限制在可用净减速度内），
-                    // 由 PFL BurnStep 按 burnCommandAccel 实际节流并扣除工质；不施加任何免费冲量。
-                    double dt = Math.Max(ctx.DtSeconds, 1.0 / 30.0);
-                    double aCmd = BrakeAccel(vRad, vSafe, aNet, aBrake, dt);
-                    double dvThisStep = aCmd * dt;
-                    group.SetBurnCommand(up * dvThisStep, aCmd);
+                    f.brakingStarted = true;
+                    Log.Message($"[NFexp·探空] L{f.launchId} 返回制动：高度 {alt:0} m，地表相对速度 {relative.magnitude:0.0} m/s，余油 {fuel:0.#} kg。");
                 }
-                else if (group.HasActiveBurn)
-                {
-                    group.EndBurn();
-                }
-                return;
             }
         }
 
@@ -551,34 +543,18 @@ namespace NFexp.Launch
             return aCmd;
         }
 
-        private readonly struct PhysicsStepContext
-        {
-            public readonly double DtSeconds;
-            public PhysicsStepContext(double dt) { DtSeconds = dt; }
-        }
-
-        private static PhysicsStepContext ReadPhysicsStep()
-        {
-            TimeScaleManager? tsm = Current.Game?.GetComponent<TimeScaleManager>();
-            float mult = tsm != null ? tsm.PhysicsSpeedMultiplier : 1f;
-            // 与 PFL SpaceGameComp 同口径：dt = UPDATE_INTERVAL_TICKS(2) × 物理流速。仅用于把命令减速度换算成
-            // 本步 Δv 预算；实际积分/时间基完全由 PFL 决定。
-            double dt = Math.Max(1.0 / 30.0, 2.0 * Math.Max(1.0 / 60.0, mult));
-            return new PhysicsStepContext(dt);
-        }
-
         // ── 落地收束：回收载荷 → 结算 A2 → 清理编队 ──────────────────────────────
 
         private void OnLanded(AerospaceGroundService service, LaunchRecord rec, SoundingFlightState f,
             SpaceGameComp sg, SpaceEntityGroup group, double alt, double tick)
         {
             rec.ceilingConfirmed = f.ceilingReached;
-            rec.safeReturn = true;
+            RocketReturn.AcceptTouchdown(rec, group);
             if (f.phase != 3)
             {
                 f.phase = 3;
-                f.note += $"; touched down at alt={alt:0.#} m, maxAlt={f.maxAltitudeMeters / 1000.0:0.0} km";
-                Log.Message($"[NFexp·探空] L{f.launchId} PFL 判定安全落地：alt={alt:0.#} m，接地最大高度 {f.maxAltitudeMeters / 1000.0:0.0} km，出大气层={f.ceilingReached}。");
+                f.note += $"; touched down at alt={alt:0.#} m, speed={group.lastLandingGroundSpeedMps:0.0} m/s, maxAlt={f.maxAltitudeMeters / 1000.0:0.0} km";
+                Log.Message($"[NFexp·探空] L{f.launchId} PFL 判定安全落地：alt={alt:0.#} m，接地速度 {group.lastLandingGroundSpeedMps:0.0} m/s，最高 {f.maxAltitudeMeters / 1000.0:0.0} km，出大气层={f.ceilingReached}。");
             }
             // 1) 载荷回收（唯一归属：InFlight → 地图实物；失败可重试，不结算奖励）。
             GroundOrderRecord? order = service.GetOrder(f.orderId);
@@ -597,14 +573,9 @@ namespace NFexp.Launch
             }
             if (manifest.Status == PayloadManifestStatus.InFlight)
             {
-                IntVec3 cell = pad!.parent!.InteractionCell.IsValid ? pad.parent.InteractionCell : pad.parent.Position;
-                if (!manifest.TryRecoverToMap(map, cell, out string recoverReason))
-                {
-                    f.note = "落地待回收：" + recoverReason;
-                    // 下一 tick 再试；不提前结算 A2，也不把物品复制到地图。
-                    return;
-                }
-                Log.Message($"[NFexp·探空] L{f.launchId} 载荷已回收至地图（唯一归属转移一次）。");
+                RocketReturn.TouchDown(pad!, rec);
+                manifest.BeginRecovery(rec);
+                return;
             }
             else if (manifest.Status != PayloadManifestStatus.Recovered)
             {
@@ -688,7 +659,7 @@ namespace NFexp.Launch
             Log.Warning($"[NFexp·探空] L{f.launchId} 失败：{why}");
             f.phase = 4;
             SpaceGameComp? sg = Current.Game?.GetComponent<SpaceGameComp>();
-            if (sg != null && sg.GetGroupById(f.groupId) != null)
+            if (!rec.missedHome && sg != null && sg.GetGroupById(f.groupId) != null)
             {
                 try { sg.DestroyGroup(f.groupId, "探空失败收束：" + why); }
                 catch (Exception e) { Log.Warning("[NFexp·探空] 失败清理异常：" + e.Message); }
@@ -725,8 +696,6 @@ namespace NFexp.Launch
         {
             base.ExposeData();
             Scribe_Collections.Look(ref flights, "nfSoundingFlights", LookMode.Deep);
-            Scribe_Values.Look(ref speedSaved,"nfSoundingRestoreSpeed",false);
-            Scribe_Values.Look(ref savedSpeed,"nfSoundingSpeed",TimeSpeed.Normal);
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
             {
                 flights ??= new List<SoundingFlightState>();
@@ -738,8 +707,6 @@ namespace NFexp.Launch
         public override void StartedNewGame()
         {
             base.StartedNewGame();
-            speedSaved = false;
-            savedSpeed = TimeSpeed.Normal;
             flights = new List<SoundingFlightState>();
         }
 

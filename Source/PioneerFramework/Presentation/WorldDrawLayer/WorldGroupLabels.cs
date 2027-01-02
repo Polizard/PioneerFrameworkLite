@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using PioneerFramework.Launch;
 using RimWorld;
 using RimWorld.Planet;
@@ -34,6 +35,16 @@ internal static class WorldGroupLabels
         hits.Clear();
         nextRefresh = 0;
     }
+
+    internal static bool Pinned(int id) => pins.Ids.Contains(id);
+    internal static int PickAt(Vector2 point)
+    {
+        EnsureContext();
+        return WorldGroupLabelCore.Pick(point, hits);
+    }
+
+    internal static Observation? Last(int id) =>
+        observations.TryGetValue(id, out var seen) && seen.BodyId == ViewFrame.ViewedBodyId ? seen : null;
 
     internal static void TogglePinned(int id)
     {
@@ -75,10 +86,9 @@ internal static class WorldGroupLabels
         if (refresh) nextRefresh = Time.realtimeSinceStartup + .1f;
         hits.Clear();
         occupied.Clear();
-        occupied.Add(new Rect(8, 105, navigation == null ? 330 : 460, 68));
+        occupied.Add(new Rect(8, 82, 530, 76));
         if (panel is { } panelRect) occupied.Add(panelRect.ExpandedBy(6));
-        if (navigation != null)
-            occupied.Add(new Rect(UI.screenWidth - 330, 145, 322, Math.Min(410, UI.screenHeight - 190)));
+        if (navigation?.VisibleInfo is { } info) occupied.Add(info.ExpandedBy(4));
         var viewport = new Rect(8, 82, UI.screenWidth - 16, UI.screenHeight - 130);
 
         var oldFont = Text.Font;
@@ -97,7 +107,7 @@ internal static class WorldGroupLabels
                     manager.GetReferenceFrameId(group.CelestialBodyId) == frameId &&
                     (sensor == null || SensorManager.DebugShowGroundTruth || sensor.PlayerCanSee(group));
                 bool hasPrevious = observations.TryGetValue(id, out var observation);
-                if (visible && (refresh || !hasPrevious || observation!.BodyId != bodyId))
+                if (visible && (refresh || !hasPrevious || observation!.BodyId != bodyId || observation.Identified != WorldGroupAccess.Identified(group)))
                 {
                     observation = WorldGroupLabelCore.PreserveKnown(observation,
                         Capture(space, manager, sensor, group!, bodyId, frameId, tick));
@@ -116,6 +126,8 @@ internal static class WorldGroupLabels
                 Vector2 icon = GenWorldUI.WorldToUIPosition(point);
                 Color color = Fluorescent;
                 color.a = stale ? .65f : 1;
+                if (SpaceGroupVisualManager.Layout.Toolbar.Contains(icon) || panel?.Contains(icon) == true ||
+                    navigation?.VisibleInfo?.Contains(icon) == true) continue;
                 DrawBrackets(icon, color);
                 int hitIndex = hits.Count;
                 hits.Add(new(id, icon, default));
@@ -149,13 +161,12 @@ internal static class WorldGroupLabels
         SpaceEntityGroup group, int bodyId, int frameId, double tick)
     {
         var player = Faction.OfPlayer;
-        bool identified = SensorManager.DebugShowGroundTruth || player == null ||
-            group.FactionId == player.loadID || !group.IsStealth;
+        bool identified = WorldGroupAccess.Identified(group);
         if (!identified)
         {
             var known = default(Contact);
             bool contact = sensor != null && sensor.TryGetContact(player!.loadID, group.GroupId, out known);
-            return new(bodyId, contact ? known.position : group.CurrentOrbit.positionSystem.v,
+            return new(bodyId, contact ? known.position : DVector3.zero,
                 "G??? · ???", "???", "???",
                 contact && sensor!.ContactPhaseOf(player!.loadID, group.GroupId) != TrackPhase.Live, false);
         }
@@ -169,7 +180,7 @@ internal static class WorldGroupLabels
         string id = "G" + group.GroupId.ToString(CultureInfo.InvariantCulture);
         string relation = Relation(group.FactionId);
         return new(bodyId, position, id + " · " + relation + " " + TypeName(space, group),
-            FormatHeight(metrics.Height), PFViewUiObjectListCore.FormatSpeed(metrics.Speed), false, true);
+            FormatHeight(metrics.Height), PFViewUiObjectListCore.FormatSpeed(metrics.Speed), false, true, tick);
     }
 
     private static string FormatHeight(double height) =>

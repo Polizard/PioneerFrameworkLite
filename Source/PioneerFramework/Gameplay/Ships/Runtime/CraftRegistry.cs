@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using PioneerFramework.GroundAssembly;
 using RimWorld;
 using Verse;
 
@@ -56,6 +57,12 @@ namespace PioneerFramework.Ships
         /// <summary>由主动工程分离产生时的原船籍（&lt;0 = 非分离产物）。</summary>
         public int separatedFromCraftId = -1;
 
+        /// <summary>
+        /// 地面整机装配的真实设计快照（外部件几何/部件/油量口径的唯一来源）。
+        /// 独立成品完工时写入；BindPayload 改写 kind/hullBounds 不得丢失这份真实设计。
+        /// </summary>
+        public RocketDesignSpec? assemblyDesign;
+
         public void ExposeData()
         {
             Scribe_Values.Look(ref craftId, "craftId", -1);
@@ -84,6 +91,7 @@ namespace PioneerFramework.Ships
             if (capabilityTags == null) capabilityTags = new List<string>();
             Scribe_Values.Look(ref mergedIntoCraftId, "mergedIntoCraftId", -1);
             Scribe_Values.Look(ref separatedFromCraftId, "separatedFromCraftId", -1);
+            Scribe_Deep.Look(ref assemblyDesign, "assemblyDesign");
         }
 
         public PartPlacement? FindInstalledPart(string instanceId)
@@ -121,6 +129,7 @@ namespace PioneerFramework.Ships
                 capabilities = capabilities, mergedIntoCraftId = mergedIntoCraftId,
                 separatedFromCraftId = separatedFromCraftId
             };
+            copy.assemblyDesign = assemblyDesign?.Clone();
             copy.hullBounds = hullBounds;
             foreach (CraftPartInterfaceDef iface in dockingInterfaces)
                 if (iface != null) copy.dockingInterfaces.Add(iface);

@@ -19,6 +19,8 @@
     <baseData>60</baseData>
     <grantsRecord>true</grantsRecord>
     <opensResearch>DMSNF_ASP_RocketPropulsion</opensResearch>
+    <facilityDefName>DMSNF_EngineTestStand</facilityDefName>
+    <guidanceKey>NFexp_UI_EngineGuide</guidanceKey>
     <order>1</order>
   </AerospaceActivityDef>
 
@@ -32,19 +34,23 @@
     <baseData>150</baseData>
     <grantsRecord>true</grantsRecord>
     <opensResearch>DMSNF_ASP_SuborbitalSounding</opensResearch>
+    <facilityDefName>DMSNF_SimpleLaunchPad</facilityDefName>
+    <guidanceKey>NFexp_UI_SoundingGuide</guidanceKey>
     <order>2</order>
   </AerospaceActivityDef>
 
   <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
     <defName>DMSNF_Activity_OrbitalInsertionDeployment</defName>
     <label>轨道注入与部署</label>
-    <description>真实入轨，且科学实验载荷在本次飞行有效清单中。首次 +100 数据并生成专项记录；独立部署显示“不适用”，不虚报已释放。</description>
+    <description>携带科学实验载荷入轨。首次完成可获得 100 点航天数据和专项记录。</description>
     <eventId>OrbitInsertion</eventId>
     <missionKind>Orbital</missionKind>
     <requiresSciencePayload>true</requiresSciencePayload>
     <baseData>100</baseData>
     <grantsRecord>true</grantsRecord>
     <opensResearch>DMSNF_ASP_OrbitalLaunch</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
+    <guidanceKey>NFexp_UI_OrbitGuide</guidanceKey>
     <order>3</order>
   </AerospaceActivityDef>
 
@@ -58,19 +64,23 @@
     <baseData>100</baseData>
     <grantsRecord>true</grantsRecord>
     <opensResearch>DMSNF_ASP_OrbitalLaunch</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
+    <guidanceKey>NFexp_UI_OrbitGuide</guidanceKey>
     <order>4</order>
   </AerospaceActivityDef>
 
   <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
     <defName>DMSNF_Activity_ReentryThermalProtectionTest</defName>
     <label>再入热防护试验</label>
-    <description>带科学实验载荷的指定再入试验实际穿过大气并成功回收。首次 +180 数据并生成专项记录；A2 不能顺便刷出 A5。</description>
+    <description>携带科学实验载荷完成再入试验并回收。首次完成可获得 180 点航天数据和专项记录。探空飞行不计入这项试验。</description>
     <eventId>ReentrySuccess</eventId>
     <missionKind>Reentry</missionKind>
     <requiresSciencePayload>true</requiresSciencePayload>
     <baseData>180</baseData>
     <grantsRecord>true</grantsRecord>
     <opensResearch>DMSNF_ASP_OrbitalLaunch</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
+    <guidanceKey>NFexp_UI_ReentryGuide</guidanceKey>
     <order>5</order>
   </AerospaceActivityDef>
 
@@ -83,6 +93,8 @@
     <baseData>120</baseData>
     <grantsRecord>true</grantsRecord>
     <opensResearch>DMSNF_ASP_SatellitePlatform</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
+    <guidanceKey>NFexp_UI_DockGuide</guidanceKey>
     <order>6</order>
   </AerospaceActivityDef>
 
@@ -96,6 +108,8 @@
     <baseData>180</baseData>
     <grantsRecord>true</grantsRecord>
     <opensResearch>DMSNF_ASP_OrbitalCommsNavigation</opensResearch>
+    <facilityDefName>DMSNF_EngineTestStand</facilityDefName>
+    <guidanceKey>NFexp_UI_EngineGuide</guidanceKey>
     <order>7</order>
   </AerospaceActivityDef>
 
@@ -108,6 +122,7 @@
     <baseData>20</baseData>
     <grantsRecord>false</grantsRecord>
     <opensResearch>DMSNF_ASP_OrbitalLaunch</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
     <order>8</order>
   </AerospaceActivityDef>
 
@@ -120,6 +135,22 @@
     <baseData>30</baseData>
     <grantsRecord>false</grantsRecord>
     <opensResearch>DMSNF_ASP_SuborbitalSounding</opensResearch>
+    <facilityDefName>DMSNF_AssemblyCenter</facilityDefName>
     <order>9</order>
+  </AerospaceActivityDef>
+
+  <!-- T9 轨道科研 A：站上基础实验设备完成一次普通工作；不要求科学实验载荷、不生成专项记录；
+       以稳定工作实例 ID 提交，重放由 ActivityLedgerCore 去重，下一次真实工作再次结算（baseData × 0.65^(n−1)）。 -->
+  <AerospaceActivityDef Class="NFexp.Content.AerospaceActivityDef">
+    <defName>DMSNF_Activity_OrbitalExperiment</defName>
+    <label>在轨科学实验</label>
+    <description>在已部署站体上通电的轨道实验设备完成一次普通研究工作。首次 +40 数据，不生成专项记录；在地面、断电或设备所属航天器不在轨时不计入。</description>
+    <eventId>OrbitalExperiment</eventId>
+    <missionKind>OrbitalExperiment</missionKind>
+    <baseData>40</baseData>
+    <grantsRecord>false</grantsRecord>
+    <opensResearch>DMSNF_ASP_OrbitalLogisticsHabitation</opensResearch>
+    <facilityDefName>DMSNF_OrbitalExperiment</facilityDefName>
+    <order>10</order>
   </AerospaceActivityDef>
 </Defs>

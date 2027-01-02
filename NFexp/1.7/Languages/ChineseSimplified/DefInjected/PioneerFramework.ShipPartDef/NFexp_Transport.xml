@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DMSNF_TransportServiceModule.label>运输服务舱</DMSNF_TransportServiceModule.label>
+  <DMSNF_TransportServiceModule.description>运输船的集成服务舱：化学推进器、40000 kg 化学推进剂储罐与控制核心，并提供自主运行、远程控制与通信能力。干重 3.8 t。可机动、可被遥控，也可按子模组程序自主飞行。</DMSNF_TransportServiceModule.description>
+  <DMSNF_TransportCrewCabin.label>运输乘员舱</DMSNF_TransportCrewCabin.label>
+  <DMSNF_TransportCrewCabin.description>为运输船提供 2 个乘员席位（无图阶段由运输舱式容纳持有真实乘员，不复制乘员清单）。干重 900 kg。</DMSNF_TransportCrewCabin.description>
+  <DMSNF_TransportCargoBay.label>运输货舱</DMSNF_TransportCargoBay.label>
+  <DMSNF_TransportCargoBay.description>为运输船提供 30000 kg 货舱容量（按真实未损舱段汇总；损坏或取消的舱段不计入）。干重 700 kg。</DMSNF_TransportCargoBay.description>
+  <DMSNF_TransportReturnModule.label>返场设备舱</DMSNF_TransportReturnModule.label>
+  <DMSNF_TransportReturnModule.description>运输船的再入热防护与回收设备，提供返场/回收能力（Recovery）。干重 1.2 t；实际返场流程在 T9 验收。</DMSNF_TransportReturnModule.description>
+</LanguageData>

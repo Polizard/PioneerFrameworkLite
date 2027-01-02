@@ -22,10 +22,21 @@ namespace NFexp.Ground
         Launched = 4,
         Failed = 5,
         Cancelled = 6
+        ,
+        /// <summary>独立成品已交付到待装位（建造单终结态；实物仍在成品/船籍记录中）。</summary>
+        ProductReady = 7
+    }
+
+    /// <summary>地面订单意图：旧发射任务 / 制造独立成品 / 运送已完成成品。</summary>
+    public enum GroundOrderIntent
+    {
+        Launch = 0,
+        BuildCraft = 1,
+        TransportCraft = 2
     }
 
     /// <summary>一次地面整箭订单：设计副本在工位（PFL assembler）里；这里保存关联身份与可追溯状态。</summary>
-    public sealed class GroundOrderRecord : IExposable
+    public sealed partial class GroundOrderRecord : IExposable
     {
         public int orderId = -1;
         public int mapId = -1;
@@ -47,11 +58,26 @@ namespace NFexp.Ground
         public double createdTick;
         public double launchedTick = -1;
         public string lastReason = "";
+        /// <summary>T1 三种意图；旧存档缺省 = Launch，保持既有科学/试验流程。</summary>
+        public GroundOrderIntent intent = GroundOrderIntent.Launch;
+        /// <summary>BuildCraft 完工并交付后的独立成品 craftId（&lt;0 = 尚未交付）。</summary>
+        public int productCraftId = -1;
+        /// <summary>TransportCraft 绑定/预留的已完成核心舱 craftId（&lt;0 = 未绑定）。</summary>
+        public int payloadCraftId = -1;
+        /// <summary>BuildCraft 的固定模块 DefName。</summary>
+        public string productModuleDefName = "";
+        /// <summary>BuildCraft 的稳定完工键（与 PFL 工位 ProductBuildKey 对齐，用于幂等对账）。</summary>
+        public string productBuildKey = "";
+        /// <summary>T3：分离后自动部署（默认关闭）；地图尺寸/名称由地面任务页预设。</summary>
+        public bool autoDeploy;
+        public int deployMapWidth = 60;
+        public int deployMapHeight = 60;
+        public string deployName = "";
 
         public bool CanTransfer => phase == GroundOrderPhase.Built;
         public bool Reserves(int pawnId, int exceptOrderId) => pawnId >= 0 && orderId != exceptOrderId &&
             phase == GroundOrderPhase.Countdown && operatorPawnId == pawnId;
-        public bool IsTerminal => phase == GroundOrderPhase.Launched || phase == GroundOrderPhase.Failed || phase == GroundOrderPhase.Cancelled;
+        public bool IsTerminal => phase == GroundOrderPhase.Launched || phase == GroundOrderPhase.Failed || phase == GroundOrderPhase.Cancelled || phase == GroundOrderPhase.ProductReady;
 
         public void ExposeData()
         {
@@ -65,6 +91,8 @@ namespace NFexp.Ground
             Scribe_Values.Look(ref designName, "nfOrderDesignName", "");
             Scribe_Values.Look(ref missionKind, "nfOrderMissionKind", FirstFlightPreset.MissionOrbital);
             Scribe_Values.Look(ref phase, "nfOrderPhase", GroundOrderPhase.Ordered);
+            Scribe_Deep.Look(ref service, "nfGroundCrew");
+            service ??= new GroundServicePlan();
             Scribe_Values.Look(ref autoFuel, "nfOrderAutoFuel", true);
             Scribe_Values.Look(ref countdownTicksLeft, "nfOrderCountdownLeft", 0);
             Scribe_Values.Look(ref countdownTicksTotal, "nfOrderCountdownTotal", 0);
@@ -75,12 +103,24 @@ namespace NFexp.Ground
             Scribe_Values.Look(ref createdTick, "nfOrderCreatedTick", 0.0);
             Scribe_Values.Look(ref launchedTick, "nfOrderLaunchedTick", -1.0);
             Scribe_Values.Look(ref lastReason, "nfOrderLastReason", "");
+            Scribe_Values.Look(ref intent, "nfOrderIntent", GroundOrderIntent.Launch);
+            Scribe_Values.Look(ref productCraftId, "nfOrderProductCraftId", -1);
+            Scribe_Values.Look(ref payloadCraftId, "nfOrderPayloadCraftId", -1);
+            Scribe_Values.Look(ref productModuleDefName, "nfOrderProductModuleDef", "");
+            Scribe_Values.Look(ref productBuildKey, "nfOrderProductBuildKey", "");
+            Scribe_Values.Look(ref autoDeploy, "nfOrderAutoDeploy", false);
+            Scribe_Values.Look(ref deployMapWidth, "nfOrderDeployMapWidth", 60);
+            Scribe_Values.Look(ref deployMapHeight, "nfOrderDeployMapHeight", 60);
+            Scribe_Values.Look(ref deployName, "nfOrderDeployName", "");
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
             {
                 designId ??= "";
                 designName ??= "";
                 missionKind ??= FirstFlightPreset.MissionOrbital;
                 lastReason ??= "";
+                productModuleDefName ??= "";
+                productBuildKey ??= "";
+                deployName ??= "";
             }
         }
     }
@@ -91,6 +131,10 @@ namespace NFexp.Ground
         public int launchId = -1;
         public int orderId = -1;
         public int craftId = -1;
+        /// <summary>运送任务绑定的独立成品 craftId（T2；其他任务 -1）。</summary>
+        public int payloadCraftId = -1;
+        /// <summary>运送任务的挂载关系 ID（T2；其他任务 -1）。</summary>
+        public int mountId = -1;
         public int missionId = -1;
         public int groupId = -1;
         public int entityId = -1;
@@ -107,6 +151,17 @@ namespace NFexp.Ground
         public bool payloadTransferOk;
         public List<string> payloadDefNames = new();
         public List<int> payloadThingIds = new();
+        // 只登记地勤实际放回地图的原物。旧档没有这份证据时只展示起飞清单。
+        public List<int> recoveredThingIds = new();
+
+        public void RecordRecovered(int id)
+        {
+            if (HomeConfirmed && OwnsManifest && payloadThingIds.Contains(id) && !recoveredThingIds.Contains(id))
+                recoveredThingIds.Add(id);
+        }
+
+        public bool PayloadRecovered(int index) => HomeConfirmed && OwnsManifest && index >= 0 &&
+            index < payloadThingIds.Count && recoveredThingIds.Contains(payloadThingIds[index]);
         public double launchedTick;
         public double endedTick = -1;
         /// <summary>in-flight / succeeded / failed / blocked-no-source</summary>
@@ -115,6 +170,18 @@ namespace NFexp.Ground
         public bool orbitConfirmed;
         public bool cargoConfirmed;
         public bool safeReturn;
+        public int homeTileId = -1;
+        public int contactTileId = -1;
+        public bool missedHome;
+        public bool HomeConfirmed => safeReturn && !missedHome && homeTileId >= 0 && contactTileId == homeTileId;
+        public double crashSpeedMps = -1;
+        public bool LandedTooFast => crashSpeedMps >= 0 && !PioneerFramework.SpaceConstants.IsSafeLandingSpeed(crashSpeedMps);
+        public bool approachNotified;
+        public bool ReservesReturnPad => !settled && missionKind is
+            FirstFlightPreset.MissionSounding or FirstFlightPreset.MissionReentry or FirstFlightPreset.MissionShuttle;
+        [Unsaved] public ReturningRocket? returnVehicle;
+        [Unsaved] public double homeExtentSquared;
+        [Unsaved] public int nextApproachCheck;
         public bool ceilingConfirmed;
         public double dataGain;
         public double finalCheckStarted = -1;
@@ -137,6 +204,15 @@ namespace NFexp.Ground
             manifest?.Status == PayloadManifestStatus.InFlight &&
             MatchesManifest(manifest.Items.Select(item => item.thingIDNumber));
         public bool orbitSuccess;
+        /// <summary>运送任务：核心舱已按挂载关系成功分离（T2）。</summary>
+        public bool coreSeparated;
+        public int separatedGroupId = -1;
+        public int separatedEntityId = -1;
+        /// <summary>T3：自动部署只尝试一次；结果作为独立分项记录，不覆盖已成功的入轨/分离。</summary>
+        public bool autoDeployAttempted;
+        public int deployMapId = -1;
+        public string deployStatus = "";
+        public string deployReason = "";
         public string settleSummary = "";
         public string failureReason = "";
         public string sourceNote = "";
@@ -148,6 +224,8 @@ namespace NFexp.Ground
             Scribe_Values.Look(ref launchId, "nfLaunchId", -1);
             Scribe_Values.Look(ref orderId, "nfLaunchOrderId", -1);
             Scribe_Values.Look(ref craftId, "nfLaunchCraftId", -1);
+            Scribe_Values.Look(ref payloadCraftId, "nfLaunchPayloadCraftId", -1);
+            Scribe_Values.Look(ref mountId, "nfLaunchMountId", -1);
             Scribe_Values.Look(ref missionId, "nfLaunchMissionId", -1);
             Scribe_Values.Look(ref groupId, "nfLaunchGroupId", -1);
             Scribe_Values.Look(ref entityId, "nfLaunchEntityId", -1);
@@ -164,17 +242,30 @@ namespace NFexp.Ground
             Scribe_Values.Look(ref payloadTransferOk, "nfLaunchPayloadTransferOk", false);
             Scribe_Collections.Look(ref payloadDefNames, "nfLaunchPayloadDefNames", LookMode.Value);
             Scribe_Collections.Look(ref payloadThingIds, "nfLaunchPayloadThingIds", LookMode.Value);
+            Scribe_Collections.Look(ref recoveredThingIds, "nfRecoveredThingIds", LookMode.Value);
             Scribe_Values.Look(ref launchedTick, "nfLaunchStartedTick", 0.0);
             Scribe_Values.Look(ref endedTick, "nfLaunchEndedTick", -1.0);
             Scribe_Values.Look(ref status, "nfLaunchStatus", "in-flight");
             Scribe_Values.Look(ref settled, "nfLaunchSettled", false);
             Scribe_Values.Look(ref orbitConfirmed, "nfOrbitConfirmed", false);
             Scribe_Values.Look(ref cargoConfirmed, "nfCargoConfirmed", false);
+            Scribe_Values.Look(ref homeTileId, "nfReturnHomeTile", -1);
+            Scribe_Values.Look(ref contactTileId, "nfReturnContactTile", -1);
+            Scribe_Values.Look(ref missedHome, "nfMissedHome", false);
             Scribe_Values.Look(ref safeReturn, "nfSafeReturn", false);
+            Scribe_Values.Look(ref crashSpeedMps, "nfLaunchCrashSpeed", -1d);
+            Scribe_Values.Look(ref approachNotified, "nfApproachNotified", false);
             Scribe_Values.Look(ref ceilingConfirmed, "nfCeilingConfirmed", false);
             Scribe_Values.Look(ref dataGain, "nfLaunchDataGain", 0d);
             Scribe_Values.Look(ref finalCheckStarted, "nfFinalCheckStarted", -1d);
             Scribe_Values.Look(ref orbitSuccess, "nfLaunchOrbitSuccess", false);
+            Scribe_Values.Look(ref coreSeparated, "nfLaunchCoreSeparated", false);
+            Scribe_Values.Look(ref separatedGroupId, "nfLaunchSeparatedGroupId", -1);
+            Scribe_Values.Look(ref separatedEntityId, "nfLaunchSeparatedEntityId", -1);
+            Scribe_Values.Look(ref autoDeployAttempted, "nfLaunchAutoDeployAttempted", false);
+            Scribe_Values.Look(ref deployMapId, "nfLaunchDeployMapId", -1);
+            Scribe_Values.Look(ref deployStatus, "nfLaunchDeployStatus", "");
+            Scribe_Values.Look(ref deployReason, "nfLaunchDeployReason", "");
             Scribe_Values.Look(ref settleSummary, "nfLaunchSettleSummary", "");
             Scribe_Values.Look(ref failureReason, "nfLaunchFailureReason", "");
             Scribe_Values.Look(ref sourceNote, "nfLaunchSourceNote", "");
@@ -182,12 +273,15 @@ namespace NFexp.Ground
             {
                 payloadDefNames ??= new List<string>();
                 payloadThingIds ??= new List<int>();
+            recoveredThingIds ??= new List<int>();
                 missionKind ??= FirstFlightPreset.MissionOrbital;
                 designId ??= "";
                 status ??= "in-flight";
                 settleSummary ??= "";
                 failureReason ??= "";
                 sourceNote ??= "";
+                deployStatus ??= "";
+                deployReason ??= "";
             }
         }
     }
@@ -198,11 +292,12 @@ namespace NFexp.Ground
     /// · 加注：范围储罐自动收货与按速率加注（FuelingBridge）；
     /// · 发射与观察：由 LaunchCoordinator 启动、FlightObserver 轮询真实入轨证据并唯一结算。
     /// </summary>
-    public sealed class AerospaceGroundService : GameComponent
+    public sealed partial class AerospaceGroundService : GameComponent
     {
         private const int SlowTickInterval = 30;
         private List<GroundOrderRecord> orders = new();
         private List<LaunchRecord> launches = new();
+        public List<OrbitalServiceJob> orbitalJobs = new();
         private int nextOrderId = 1;
         private int nextLaunchId = 1;
         private int lastSlowTick = -1;
@@ -307,7 +402,9 @@ namespace NFexp.Ground
         public static string RequiredResearch(RocketDesignSpec? design)
         {
             if (design?.parts == null || design.parts.Count == 0) return AerospaceConstants.ResearchOrbitalLaunch;
-            if (design.parts.Any(p => p != null && p.defName == FirstFlightPreset.PartDockingModule))
+            // T1：首站固定核心舱的制造许可放在近地轨道人居基础设施（不额外要求船坞研究）。
+            if (StationPreset.MatchesCore(design)) return AerospaceConstants.ResearchLogisticsHabitation;
+            if (FlightPreset.HasDock(design))
                 return AerospaceConstants.ResearchSatellitePlatform;
             if (FirstFlightPreset.MatchesReentry(design) || FirstFlightPreset.MatchesShuttle(design))
                 return AerospaceConstants.ResearchOrbitalLaunch;
@@ -350,24 +447,24 @@ namespace NFexp.Ground
                 {
                     missionKind = FirstFlightPreset.MissionReentry;
                     designId = FirstFlightPreset.ReentryDesignId;
-                    designName = FirstFlightPreset.ReentryDesignName;
+                    designName = UI.FlightDesk.T("Reentry");
                 }
                 else if (FirstFlightPreset.MatchesDockingTester(design))
                 {
                     designId = FirstFlightPreset.DockingDesignId;
-                    designName = FirstFlightPreset.DockingDesignName;
+                    designName = UI.FlightDesk.T("DockTest");
                 }
                 else if (FirstFlightPreset.MatchesShuttle(design))
                 {
                     missionKind = FirstFlightPreset.MissionShuttle;
                     designId = FirstFlightPreset.ShuttleDesignId;
-                    designName = FirstFlightPreset.ShuttleDesignName;
+                    designName = UI.FlightDesk.T("Shuttle");
                 }
             }
             CompRocketAssembler? assembler = pad.Assembler;
             if (assembler == null) { reason = "发射工位缺少 PFL 组装器组件（CompRocketAssembler）。"; return null; }
             if (FindActiveOrderByPad(map.uniqueID, pad.parent.thingIDNumber) != null) { reason = "本工位已有进行中的订单；一台工位同时只接一单。"; return null; }
-            if (pad.Manifest?.Status == PayloadManifestStatus.InFlight) { reason = NFexp.UI.FlightDesk.T("AwaitFlight"); return null; }
+            if (pad.AwaitingFlight) { reason = NFexp.UI.FlightDesk.T("AwaitFlight"); return null; }
             if (!assembler.CanEditDesign) { reason = "工位当前状态不能开始新订单（施工中/已完工/倒计时）。"; return null; }
             AerospaceProgram? program = AerospaceProgram.Instance;
             if (program == null) { reason = "缺少航天账本组件（AerospaceProgram）。"; return null; }
@@ -417,6 +514,7 @@ namespace NFexp.Ground
         {
             GroundOrderRecord? order = GetOrder(orderId);
             if (order == null) { reason = $"订单 #{orderId} 不存在。"; return false; }
+            if (order.intent != GroundOrderIntent.Launch) return CancelStationOrder(order, out reason);
             if (order.phase == GroundOrderPhase.Countdown)
             {
                 LaunchCoordinator.CancelCountdown(orderId, "取消订单");
@@ -483,6 +581,7 @@ namespace NFexp.Ground
             if (pad == null) { Fail(order, "发射工位不存在或被拆除"); reason = order.lastReason; return false; }
             CompRocketAssembler? assembler = pad.Assembler;
             if (assembler == null) { Fail(order, "工位缺少 PFL 组装器组件"); reason = order.lastReason; return false; }
+            if (order.intent == GroundOrderIntent.BuildCraft) return SyncBuildOrder(order, assembler, pad, out reason);
 
             if (order.phase == GroundOrderPhase.Ordered || order.phase == GroundOrderPhase.Building)
             {
@@ -512,6 +611,7 @@ namespace NFexp.Ground
                     order.phase = GroundOrderPhase.Cancelled;
                     order.lastReason = "工位建造已被取消（原版取消蓝图/框架，材料按原版退回）";
                     if (pad.OrderId == order.orderId) pad.SetOrderId(-1);
+                    ReleaseStationReservation(order);
                     reason = order.lastReason;
                     return false;
                 }
@@ -555,20 +655,22 @@ namespace NFexp.Ground
                     string name = string.IsNullOrEmpty(order.designName) ? "火箭 #" + order.orderId : order.designName + " #" + order.orderId;
                     craft = registry.CreateCraft(null, CraftKind.RocketStack, name, Faction.OfPlayer?.loadID ?? -1);
                     craft.designId = order.designId ?? "";
+                    craft.assemblyDesign = design?.Clone();
                     craft.capabilities = CraftCapabilities.Launch | CraftCapabilities.Autonomous | CraftCapabilities.RemoteControl | CraftCapabilities.Communication;
                     order.craftId = craft.craftId;
                     registry.SetState(order.craftId, CraftState.Ready);
                 }
                 else if (craft.state == CraftState.Designing || craft.state == CraftState.UnderConstruction)
                 {
+                    craft.assemblyDesign ??= design?.Clone();
                     craft.capabilities = CraftCapabilities.Launch | CraftCapabilities.Autonomous | CraftCapabilities.RemoteControl | CraftCapabilities.Communication;
                     registry.SetState(order.craftId, CraftState.Ready);
                 }
                 // 2026-12-28：R5 对接试验载具登记通用对接接口（PFL CraftDockingService.AddDockingInterface；
                 // 无地图 CraftRecord 只需 hullBounds + 接口即可被 DockPlanner 合成机械对接候选）。
-                if (craft != null && design != null && design.parts != null
-                    && design.parts.Any(p => p != null && p.defName == FirstFlightPreset.PartDockingModule))
+                if (craft != null && design != null && FlightPreset.HasDock(design))
                 {
+                    craft.assemblyDesign ??= design.Clone();
                     craft.hullBounds = new System.Numerics.Vector3(8f, 8f, 26f);
                     CraftDockingService.AddDockingInterface(craft, "nf-dock",
                         new System.Numerics.Vector3(0f, 0f, 13f), new System.Numerics.Vector3(0f, 0f, 1f), new System.Numerics.Vector3(0f, 1f, 0f),
@@ -595,10 +697,15 @@ namespace NFexp.Ground
         {
             if (order == null || order.IsTerminal) return;
             if (order.phase == GroundOrderPhase.Countdown) LaunchCoordinator.CancelCountdown(order.orderId, reason, silent: true);
+            order.StopCargo();
+            order.StopFuel();
+            order.service.Disconnect();
             order.phase = GroundOrderPhase.Failed;
             var pad = Instance?.PadOf(order);
             if (pad?.OrderId == order.orderId) pad.SetOrderId(-1);
             if (order.craftId >= 0) CraftRegistry.Instance?.SetState(order.craftId, CraftState.Destroyed);
+            // 运送任务失败只释放成品预留，不销毁原成品；BuildCraft 的 order.craftId 恒为 -1。
+            ReleaseStationReservation(order);
             order.lastReason = reason;
         }
 
@@ -626,15 +733,6 @@ namespace NFexp.Ground
 
         private void SlowTick(float seconds)
         {
-            if (Find.Maps != null)
-            {
-                for (int m = 0; m < Find.Maps.Count; m++)
-                {
-                    Map map = Find.Maps[m];
-                    if (map == null || !map.IsPlayerHome) continue;
-                    FuelingBridge.CollectStores(map, seconds);
-                }
-            }
             for (int i = 0; i < orders.Count; i++)
             {
                 GroundOrderRecord? order = orders[i];
@@ -643,27 +741,20 @@ namespace NFexp.Ground
                 CompLaunchPad? pad = PadOf(order);
                 // 即使建筑已经消失也必须结束旧订单，禁止继续给失效的成品加注。
                 if (!TrySyncOrder(order, out _) || map == null || pad?.parent == null) continue;
-                if (order.CanTransfer && order.autoFuel && order.craftId >= 0)
-                {
-                    float budget = pad.Props.fuelPumpKgPerSecond * Math.Max(0f, seconds);
-                    if (budget > 0f)
-                    {
-                        // Simple 工位：直接搬入附近松散 Chemfuel（R2 不依赖 R3 储罐/控制台）；轨道工位保持储罐链路。
-                        if (NfFuelingCore.RouteForPad(pad.IsSimple) == FuelSourceRoute.NearbyItems)
-                            FuelingBridge.PumpNearbyFuel(map, order, pad.parent.Position, budget, out _);
-                        else
-                            FuelingBridge.PumpFuel(map, order, pad.parent.Position, budget);
-                    }
-                }
+                if (order.CanTransfer && order.craftId >= 0)
+                    order.ServiceTick(pad, seconds);
             }
             FlightObserver.Observe(this);
             if (launches.Count > 256) TrimHistory();
+            for (int i = orbitalJobs.Count - 1; i >= 0; --i)
+                if (!orbitalJobs[i].Continue(CurrentTick)) orbitalJobs.RemoveAt(i);
             FollowUpMissions.ObserveDocking();
         }
 
         /// <summary>立即按当前条件加注/回输/观测一步（调试菜单与测试用；不依赖 tick）。</summary>
         public float PumpNow(int orderId, float maxKg)
         {
+            if (!Prefs.DevMode) return 0f;
             GroundOrderRecord? order = GetOrder(orderId);
             if (order == null || !order.CanTransfer) return 0f;
             Map? map = MapOf(order);
@@ -676,6 +767,7 @@ namespace NFexp.Ground
 
         public float DrainNow(int orderId, float kg)
         {
+            if (!Prefs.DevMode) return 0f;
             GroundOrderRecord? order = GetOrder(orderId);
             if (order == null || !order.CanTransfer) return 0f;
             Map? map = MapOf(order);
@@ -684,7 +776,7 @@ namespace NFexp.Ground
             float drained = NfFuelingCore.RouteForPad(pad.IsSimple) == FuelSourceRoute.NearbyItems
                 ? FuelingBridge.DrainToNearby(map, order, pad.parent.Position, kg, out _)
                 : FuelingBridge.DrainToStores(map, order, pad.parent.Position, kg);
-            if (drained > 0f) order.autoFuel = false;
+            if (drained > 0f) order.StopFuel();
             return drained;
         }
 
@@ -698,6 +790,7 @@ namespace NFexp.Ground
         public SimpleFuelLoadResult LoadNearbyFuelNow(int orderId)
         {
             var result = new SimpleFuelLoadResult();
+            if (!Prefs.DevMode) { result.reason = UI.FlightDesk.T("GroundBusy"); return result; }
             GroundOrderRecord? order = GetOrder(orderId);
             if (order == null) { result.reason = "订单不存在。"; return result; }
             Map? map = MapOf(order);
@@ -724,6 +817,7 @@ namespace NFexp.Ground
         public SimpleFuelReturnResult ReturnNearbyFuelNow(int orderId, float maxKg)
         {
             var result = new SimpleFuelReturnResult();
+            if (!Prefs.DevMode) { result.reason = UI.FlightDesk.T("GroundBusy"); return result; }
             GroundOrderRecord? order = GetOrder(orderId);
             if (order == null) { result.reason = "订单不存在。"; return result; }
             Map? map = MapOf(order);
@@ -740,7 +834,7 @@ namespace NFexp.Ground
                 return result;
             }
             FuelingBridge.DrainToNearby(map, order, pad.parent.Position, maxKg, out result);
-            if (result.kgReturned > 0f) order.autoFuel = false;
+            if (result.kgReturned > 0f) order.StopFuel();
             return result;
         }
 
@@ -770,6 +864,7 @@ namespace NFexp.Ground
         {
             base.ExposeData();
             Scribe_Collections.Look(ref orders, "nfGroundOrders", LookMode.Deep);
+            Scribe_Collections.Look(ref orbitalJobs, "nfOrbitalJobs", LookMode.Deep);
             Scribe_Collections.Look(ref launches, "nfLaunchRecords", LookMode.Deep);
             Scribe_Values.Look(ref nextOrderId, "nfGroundNextOrderId", 1);
             Scribe_Values.Look(ref nextLaunchId, "nfGroundNextLaunchId", 1);
@@ -779,6 +874,8 @@ namespace NFexp.Ground
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
             {
                 orders ??= new List<GroundOrderRecord>();
+                orbitalJobs ??= new();
+                orbitalJobs.RemoveAll(work => work == null);
                 launches ??= new List<LaunchRecord>();
                 orders.RemoveAll(o => o == null);
                 launches.RemoveAll(l => l == null);
@@ -800,6 +897,7 @@ namespace NFexp.Ground
         public override void StartedNewGame()
         {
             base.StartedNewGame();
+            orbitalJobs.Clear();
             orders = new List<GroundOrderRecord>();
             launches = new List<LaunchRecord>();
             nextOrderId = 1;

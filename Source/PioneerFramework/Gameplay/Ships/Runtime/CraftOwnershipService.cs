@@ -270,12 +270,22 @@ namespace PioneerFramework.Ships
         public static void OnTerrainChanged(Map map, IntVec3 cell, TerrainDef? oldTerrain, TerrainDef? newTerrain)
         {
             if (map == null || !CraftMapRules.IsTrackedSpaceMap(map)) return;
-            MapComponent_CraftOwnership? comp = GetOrAdd(map);
-            CraftRegistry? registry = CraftRegistry.Instance;
-            if (comp == null || registry == null) return;
             if (cell.x < 0 || cell.z < 0 || cell.x >= map.Size.x || cell.z >= map.Size.z) return;
             bool oldDeck = ShipDeckRule.IsDeck(oldTerrain);
             bool newDeck = ShipDeckRule.IsDeck(newTerrain);
+            // 纯真空/非甲板互换且尚无归属组件时不得创建组件或扫图（地图生成铺 Space 的高频路径）。
+            MapComponent_CraftOwnership? comp = map.GetComponent<MapComponent_CraftOwnership>();
+            if (comp == null)
+            {
+                if (!oldDeck && !newDeck) return;
+                comp = GetOrAdd(map);
+            }
+            else
+            {
+                comp.EnsureInitialized();
+            }
+            CraftRegistry? registry = CraftRegistry.Instance;
+            if (comp == null || registry == null) return;
             int owner = comp.GetOwnerCraftId(cell);
             PendingDeckOrder? pending = comp.GetPendingAt(cell);
             CraftRecord? ownerRecord = owner > 0 ? registry.Get(owner) : null;
@@ -296,38 +306,48 @@ namespace PioneerFramework.Ships
             OwnershipDecision decision = CraftOwnershipRules.Decide(query);
             if (newDeck)
             {
-                if (owner > 0)
+                comp.ClearPendingConstruction(cell);
+                if (decision.changed)
                 {
-                    // 维修/替换甲板延续原属；若该格是船坞设施占格，规则会要求归站（设施事件已先处理）。
-                    if (decision.target == OwnershipTarget.Station && current != OwnershipTarget.Station)
+                    if (decision.target == OwnershipTarget.Station)
                     {
                         CraftRecord station = registry.EnsureBaseCraft(map);
-                        if (station.craftId != owner) comp.AssignCell(station.craftId, cell);
-                    }
-                    comp.ClearPendingAt(cell);
-                    return;
-                }
-                if (pending != null)
-                {
-                    CraftRecord? target = registry.Get(pending.craftId);
-                    if (target != null)
-                    {
-                        comp.AssignCell(target.craftId, cell);
+                        comp.AssignCell(station.craftId, cell);
                         comp.ClearPendingAt(cell);
-                        target.state = target.state == CraftState.Designing ? CraftState.UnderConstruction : target.state;
-                        return;
                     }
+                    else if (decision.target == OwnershipTarget.Craft && pending != null)
+                    {
+                        CraftRecord? target = registry.Get(pending.craftId);
+                        if (target != null)
+                        {
+                            comp.AssignCell(target.craftId, cell);
+                            comp.ClearPendingAt(cell);
+                            target.state = target.state == CraftState.Designing ? CraftState.UnderConstruction : target.state;
+                        }
+                        else
+                        {
+                            // 目标船籍缺失：不保留指向已删船籍的待完工记录；按规则归站（与旧行为一致）。
+                            comp.ClearPendingAt(cell);
+                            CraftRecord station = registry.EnsureBaseCraft(map);
+                            comp.AssignCell(station.craftId, cell);
+                        }
+                    }
+                }
+                else if (decision.clearPending)
+                {
+                    // 既有甲板延续原属；陈旧待建记录只清记录，不产生幽灵格也不改属。
                     comp.ClearPendingAt(cell);
                 }
-                CraftRecord baseCraft = registry.EnsureBaseCraft(map);
-                comp.AssignCell(baseCraft.craftId, cell);
+                StationDeckExpansionService.OnDeckCompleted(map, cell);
                 return;
             }
-            // 非甲板：只有原先有归属的格才移除；蓝图取消/订单取消不清已归属甲板。
+            // 非甲板：只有原先有归属的格才移除；拆除清格 + 清理待建；取消蓝图/订单不清已归属甲板。
             if (owner > 0)
                 comp.RemoveCell(cell);
             if (pending != null)
                 comp.ClearPendingAt(cell);
+            if (oldDeck || comp.HasPendingConstruction(cell))
+                StationDeckExpansionService.OnDeckRemoved(map, cell);
         }
 
         public static void OnBlueprintPlaced(Blueprint_Build blueprint)
@@ -336,7 +356,10 @@ namespace PioneerFramework.Ships
             Map map = blueprint.Map;
             if (!CraftMapRules.IsTrackedSpaceMap(map)) return;
             BuildableDef buildable = blueprint.def?.entityDefToBuild;
-            if (buildable is not TerrainDef terrain || !ShipDeckRule.IsDeck(terrain)) return;
+            if (buildable is not TerrainDef terrain) return;
+            // T7：站用甲板蓝图先过邻接裁决；被吸收（排队/拒绝）则不再记录归属。
+            if (StationDeckExpansionService.TryHandleBlueprintPlaced(blueprint, terrain)) return;
+            if (!ShipDeckRule.IsDeck(terrain)) return;
             MapComponent_CraftOwnership? comp = GetOrAdd(map);
             CraftRegistry? registry = CraftRegistry.Instance;
             if (comp == null || registry == null) return;
@@ -368,8 +391,11 @@ namespace PioneerFramework.Ships
             if (blueprint == null) return;
             if (convertingBlueprints.TryGetValue(blueprint, out _)) return;
             Map? map = blueprint.Map;
-            MapComponent_CraftOwnership? comp = map?.GetComponent<MapComponent_CraftOwnership>();
+            if (map == null) return;
+            MapComponent_CraftOwnership? comp = map.GetComponent<MapComponent_CraftOwnership>();
             comp?.ClearPendingAt(blueprint.Position);
+            if (!StationDeckExpansionService.IsAbsorbingBlueprint)
+                StationDeckExpansionService.OnDeckBlueprintOrFrameRemoved(map, blueprint.Position, blueprint.def?.entityDefToBuild as TerrainDef);
         }
 
         public static void OnFrameDespawning(Frame frame)
@@ -377,8 +403,44 @@ namespace PioneerFramework.Ships
             if (frame == null) return;
             if (completingFrames.TryGetValue(frame, out _)) return;
             Map? map = frame.Map;
-            MapComponent_CraftOwnership? comp = map?.GetComponent<MapComponent_CraftOwnership>();
+            if (map == null) return;
+            MapComponent_CraftOwnership? comp = map.GetComponent<MapComponent_CraftOwnership>();
             comp?.ClearPendingAt(frame.Position);
+            if (!StationDeckExpansionService.IsAbsorbingBlueprint)
+                StationDeckExpansionService.OnDeckBlueprintOrFrameRemoved(map, frame.Position, frame.def?.entityDefToBuild as TerrainDef);
+        }
+
+        /// <summary>
+        /// T7：按船坞/目标船清除待完工甲板订单与待施工甲板格（船坞订单取消/关闭时由子模组调用；只清待建，不改既有归属）。
+        /// 同时清理排队时带同一 shipyardId/craftId 的待施工格，防止取消订单后仍按站板释放。
+        /// shipyardId/craftId 传 -1 表示不按该维度过滤；返回清除条数。
+        /// </summary>
+        public static int ClearPendingOrders(Map? map, int shipyardId = -1, int craftId = -1)
+        {
+            MapComponent_CraftOwnership? comp = map?.GetComponent<MapComponent_CraftOwnership>();
+            if (comp == null) return 0;
+            var stale = new List<IntVec3>();
+            foreach (PendingDeckOrder pending in comp.PendingOrders)
+            {
+                if (pending == null) continue;
+                if (shipyardId >= 0 && pending.shipyardId != shipyardId) continue;
+                if (craftId >= 0 && pending.craftId != craftId) continue;
+                stale.Add(pending.cell);
+            }
+            int cleared = 0;
+            foreach (IntVec3 cell in stale)
+                if (comp.ClearPendingAt(cell)) cleared++;
+            var staleConstruction = new List<IntVec3>();
+            foreach (PendingDeckConstruction pending in comp.PendingConstructions)
+            {
+                if (pending == null) continue;
+                if (shipyardId >= 0 && pending.shipyardId != shipyardId) continue;
+                if (craftId >= 0 && pending.craftId != craftId) continue;
+                staleConstruction.Add(pending.cell);
+            }
+            foreach (IntVec3 cell in staleConstruction)
+                if (comp.ClearPendingConstruction(cell)) cleared++;
+            return cleared;
         }
 
         public static void MarkBlueprintConverting(Blueprint blueprint)

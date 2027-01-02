@@ -13,6 +13,8 @@ namespace NFexp.HarmonyPatches
         public NFexpMod(ModContentPack content) : base(content)
         {
             NFexpPatchInstaller.EnsurePatched();
+            NFexp.Ground.StationDeploymentRules.EnsureRegistered();
+            NFexp.UI.StationOperationsRules.EnsureRegistered();
         }
     }
 }

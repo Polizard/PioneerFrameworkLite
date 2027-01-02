@@ -28,6 +28,12 @@
       <MaxHitPoints>600</MaxHitPoints>
       <WorkToBuild>3600</WorkToBuild>
     </statBases>
+    <modExtensions>
+      <li Class="PioneerFramework.Launch.RocketDepartureExtension">
+        <skyfallerLeaving>PF_Skyfaller_Leaving_Basic</skyfallerLeaving>
+        <activeTransporterDef>PF_ActivePod_Basic</activeTransporterDef>
+      </li>
+    </modExtensions>
     <placeWorkers>
       <li>PioneerFramework.GroundAssembly.PlaceWorker_AssemblyRocket</li>
     </placeWorkers>

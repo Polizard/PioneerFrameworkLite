@@ -77,11 +77,16 @@ public sealed partial class Window_NFexpLaunch
         int available=map.listerThings.ThingsOfDef(ThingDefOf.Chemfuel)
             .Where(t=>t.Spawned && tank.InRange(t.Position) && !t.IsForbidden(Faction.OfPlayer)).Sum(t=>t.stackCount);
         Line($"{T("Pickup")}   {radius:0} {T("Cells")}   ·   {ThingDefOf.Chemfuel.LabelCap} × {available}");
+        if (tank.intakeEnabled && GroundCrew.Units(tank.FreeKg)>0)
+        {
+            var crew=GroundCrew.Worker(tank.parent);
+            Line(crew!=null ? crew.pawn.LabelShort+" · "+T("HaulingFuel") : T(available>0 ? "WaitHauler" : "WaitFuel"));
+        }
         Section(T("SupplyTo"));
         foreach (var pad in MapCompCache.PadsOnMap(map).Where(p=>!p.IsSimple && tank.InRange(p.parent.Position)))
-            Row(Name(pad.parent),Stage(pad.CurrentOrder)+" · "+T(pad.CurrentOrder is { CanTransfer:true, autoFuel:true } ? "PumpOn" : "PumpOff"),T("Project"),()=>Show(pad.parent));
+            Row(Name(pad.parent),Stage(pad.CurrentOrder)+" · "+T(pad.CurrentOrder is { CanTransfer:true, FuelRequested:true } ? "PumpOn" : "PumpOff"),T("Project"),()=>Show(pad.parent));
         Main(T(tank.intakeEnabled ? "StopIn" : "StartIn"),
-            ()=>tank.intakeEnabled=!tank.intakeEnabled,T("PickupNote"));
+            ()=>tank.SetIntake(!tank.intakeEnabled),F("PickupNote",radius.ToString("0.#"),ThingDefOf.Chemfuel.LabelCap.ToString()));
     }
 
     void DrawPad(CompLaunchPad pad)
@@ -100,6 +105,11 @@ public sealed partial class Window_NFexpLaunch
             return;
         }
         if (order!=null) page.order=order.orderId;
+        if (order!=null && order.intent==GroundOrderIntent.BuildCraft)
+        {
+            DrawBuildOrderPad(service,pad,a,order);
+            return;
+        }
         var console=pad.IsSimple ? null : LaunchCoordinator.FindConsoleForPad(pad);
         var recent=AerospaceGroundService.LastFlight(service.Orders,map.uniqueID,pad.parent.thingIDNumber);
         void History()
@@ -110,9 +120,8 @@ public sealed partial class Window_NFexpLaunch
         if (order==null)
         {
             Row(Summary(pad),"",T("Locate"),()=>Jump(pad.parent));
-            if (pad.Manifest?.Status == PayloadManifestStatus.InFlight)
+            if (pad.AwaitingFlight)
             {
-                Line(T("AwaitFlight"), Warn);
                 History();
                 return;
             }
@@ -125,7 +134,7 @@ public sealed partial class Window_NFexpLaunch
                     return;
                 }
                 Section(T("Sounding"));
-                Line(T("ReturnGoal"));
+                Line(Goal(FlightTask.Sounding));
                 var plan=FirstFlightPreset.BuildSounding();
                 if (FlightDesignCheck.Issue(plan,true) is { } issue)
                 {
@@ -136,12 +145,17 @@ public sealed partial class Window_NFexpLaunch
                 var part=DefDatabase<ShipPartDef>.GetNamedSilentFail(FirstFlightPreset.PartSoundingVehicle);
                 if (part?.assemblyCost!=null)
                     Line(string.Join("    ",part.assemblyCost.Select(c=>$"{c.thingDef.LabelCap} × {c.count}")));
+                if (!ResearchReady(plan))
+                {
+                    History();
+                    return;
+                }
                 FuelChoice();
                 Main(T("Build"),()=>
                 {
                     if (pad.CurrentOrder!=null || !Valid(pad.parent) || !SoundingAvailable) return;
-                    var made=service.PlaceOrder(map,pad,-1,plan,FirstFlightPreset.SoundingDesignId,FirstFlightPreset.SoundingDesignName,FirstFlightPreset.MissionSounding,out var reason);
-                    if (made==null) Reject(reason);
+                    var made=service.PlaceOrder(map,pad,-1,plan,FirstFlightPreset.SoundingDesignId,T("Sounding"),FirstFlightPreset.MissionSounding,out var reason);
+                    if (made==null) RejectReason("BuildBlocked",reason);
                     else { made.autoFuel=!page.manualFuel; page.order=made.orderId; }
                 },T("Sounding"));
             }
@@ -170,7 +184,7 @@ public sealed partial class Window_NFexpLaunch
                 T("RefundBuild"),()=>
                 {
                     if (pad.CurrentOrder!=order || order.phase is not (GroundOrderPhase.Building or GroundOrderPhase.Ordered)) return;
-                    if (!service.CancelOrder(order.orderId,out var why)) Reject(why);
+                    if (!service.CancelOrder(order.orderId,out var why)) RejectReason("Changed",why);
                 },true),Warn);
             History();
             return;
@@ -192,6 +206,7 @@ public sealed partial class Window_NFexpLaunch
         }
         if (!order.CanTransfer) return;
         var check=LaunchCoordinator.Validate(service,order,true,false);
+        string Problem(LaunchCheckIssue? problem) => ProblemText(problem,order);
         if (!pad.IsSimple)
         {
             if (console==null)
@@ -202,10 +217,16 @@ public sealed partial class Window_NFexpLaunch
             }
             else Row(Name(console.parent),Power(console.Powered),T("Open"),()=>Show(console.parent));
         }
+        if (check.issues.Any(i=>i.code=="unsupported-mission"))
+        {
+            Line(T("UnsupportedMission"),Warn);
+            History();
+            return;
+        }
         DrawPayload(pad,order);
         DrawFuel(service,pad,order);
         foreach (string problem in check.issues
-            .Where(i=>i.code is not ("no-payload" or "no-console" or "empty-tank" or "no-operator" or "operator-gone"))
+            .Where(i=>i.code is not ("ground-work" or "no-payload" or "incompatible-pad" or "no-console" or "empty-tank" or "no-operator" or "operator-gone"))
             .Select(Problem).Distinct())
             Line(problem,Warn);
         if (check.stationCell.IsValid)
@@ -242,14 +263,11 @@ public sealed partial class Window_NFexpLaunch
         string fuelNote=partial ? T("Partial") : T("Go");
         Main(T("Launch"),check.ok ? ()=>
         {
-            string cargo=pad.Manifest?.Count>0 ? string.Join(" · ", pad.Manifest.Items.Select(t=>t.LabelCap.ToString())) : T("NoCargo");
-            string goal=T(order.missionKind switch
-            {
-                FirstFlightPreset.MissionSounding => "ReturnGoal",
-                FirstFlightPreset.MissionReentry => "ReentryGoal",
-                FirstFlightPreset.MissionShuttle => "ShuttleGoal",
-                _ => "Goal"
-            });
+            var contents = pad.Manifest!.Items;
+            var snapshot = contents.Select(t => t.thingIDNumber).ToArray();
+            var version = order.service.cargoVersion;
+            string cargo = contents.Count > 0 ? CargoNames(contents) : T("NoCargo");
+            string goal = Goal(FlightTask.For(order.missionKind), FlightPreset.HasDock(a.Design));
             string plan=Name(pad.parent)+"  ·  "+Title(order)+"\n"+goal+"\n"+cargo+"\n"+
                 (op?.LabelShort ?? "")+"   ·   "+Fuel(check.fuelKg)+" / "+Fuel(check.capacityKg)+
                 (partial ? "\n"+T("Partial") : "")+"\n\n"+T("Confirm");
@@ -257,17 +275,33 @@ public sealed partial class Window_NFexpLaunch
             {
                 if (pad.CurrentOrder!=order || !order.CanTransfer) return;
                 var latest=LaunchCoordinator.Validate(service,order,true,false);
-                if (!latest.ok || latest.payloadMassKg!=check.payloadMassKg || op!=latest.operatorPawn || latest.consoleThingId!=check.consoleThingId || latest.fuelKg!=check.fuelKg)
+                if (!latest.ok || version != order.service.cargoVersion || pad.Manifest == null ||
+                    !snapshot.SequenceEqual(pad.Manifest.Items.Select(t=>t.thingIDNumber)) ||
+                    latest.payloadMassKg!=check.payloadMassKg || op!=latest.operatorPawn || latest.consoleThingId!=check.consoleThingId || latest.fuelKg!=check.fuelKg)
                 { Reject(T("Changed")); return; }
-                if (!LaunchCoordinator.TryBeginCountdown(order.orderId,out var why)) Reject(why);
+                if (!LaunchCoordinator.TryBeginCountdown(order.orderId,out _)) Reject(T("Changed"));
                 else page.scroll=Vector2.zero;
             });
         } : null,check.ok ? fuelNote : Problem(check.issues.FirstOrDefault()));
     }
 
-    static string Problem(LaunchCheckIssue? issue) => T(issue?.code switch
+    public static string ProblemText(LaunchCheckIssue? issue, GroundOrderRecord order)
     {
-        "no-payload" or "payload-mismatch" => "NeedCargo",
+        if (issue?.code is "no-payload" or "payload-mismatch" &&
+            FlightTask.For(order.missionKind)?.RequiredPayload is { } required)
+            return F(issue.code == "no-payload" ? "RequiresItem" : "WrongItem",PayloadLabel(required));
+        return T(issue?.code switch
+        {
+        "ground-work" => "GroundBusy",
+        "no-manifest" => "NoManifest",
+        "manifest-invalid" or "incompatible-pad" => "NoCompatibleCargo",
+        "unsupported-mission" => "UnsupportedMission",
+        "site" => "SiteBlocked",
+        "design" or "no-assembler" => "PartMissing",
+        "no-program" => "ProgramUnavailable",
+        "no-pad" or "no-map" or "no-order" => "Gone",
+        "operator-not-at-station" => "Waiting",
+        "order-phase" or "already-countdown" => "Changed",
         "no-console" => "LinkOff",
         "no-station" => "MissingStation",
         "console-changed" => "LinkLost",
@@ -282,6 +316,9 @@ public sealed partial class Window_NFexpLaunch
         "sounding-design" => "SoundingOnly",
         "no-tanks" or "no-fuel" => "NoTanks",
         "no-craft" or "craft-state" or "no-rocket" or "not-complete" => "NeedCraft",
+        "transport-not-mounted" => "TransportNotMounted",
+        "transport-in-flight" => "Changed",
         _ => "Review"
-    });
+        });
+    }
 }

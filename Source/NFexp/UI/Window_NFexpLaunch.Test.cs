@@ -84,9 +84,13 @@ public sealed partial class Window_NFexpLaunch
         if (!stand.HasProject)
         {
             if (stand.LastOutcome != EngineTestOutcome.None)
+            {
+                var resultActivity = EngineStandRules.ActivityDefName(stand.ProjectKind);
+                var related = ResearchGate.AllNodes().OrderBy(n=>n.order).FirstOrDefault(n=>n.requiredRecord==resultActivity);
                 Row(T("Previous")+" · "+EngineStandText.OutcomeLabel(stand.LastOutcome),
                     stand.LastSettlementAccepted && stand.LastOutcome == EngineTestOutcome.Success ? $"+{stand.LastDataGain:0.#} "+T("Data") : T("NoReward"),
-                    T("Research"),()=>ResearchDetailWindow.Focus(kind == chem ? AerospaceConstants.ResearchSuborbitalSounding : AerospaceConstants.ResearchElectricPropulsion));
+                    related == null ? "" : T("Research"), related == null ? null : ()=>ResearchDetailWindow.Focus(related.research));
+            }
             void Pick(EngineTestProjectKind next,double amount) { page.recipe=next; page.multiplier=amount; page.selectedRecipe=true; }
             Choices((T("Chemical"),()=>Pick(chem,multiplier),kind==chem),(T("Electric"),()=>Pick(electric,multiplier),kind==electric));
             Section(T("Charge"));
@@ -118,16 +122,24 @@ public sealed partial class Window_NFexpLaunch
             {
                 if (!Valid(stand.parent) || stand.OrderVersion!=version) return;
                 stand.CancelTest(out _, out string why);
-                if (why.Length>0) Reject(why);
+                if (why.Length>0) RejectReason("Changed",why);
             },true),T(stand.Core.oneShot ? "Once" : "Repeat"));
+            return;
+        }
+        if (stand.HasStock)
+        {
+            var crew=GroundCrew.Worker(stand.parent);
+            Main(T("Unpack"),null,crew?.pawn.LabelShort ?? T("WaitHauler"));
             return;
         }
         Choices((T("Once"),()=>page.repeat=false,!page.repeat),(T("Repeat"),()=>page.repeat=true,page.repeat));
         bool can=preview.activityOpen && preview.allowedMultiplier && console?.PowerOn == true;
         if (!preview.activityOpen)
         {
-            var research = kind == chem ? AerospaceConstants.ResearchRocketPropulsion : AerospaceConstants.ResearchCommsNavigation;
-            Row(DefDatabase<ResearchProjectDef>.GetNamedSilentFail(research)?.LabelCap.ToString() ?? T("Research"),"",T("Research"),()=>ResearchDetailWindow.Focus(research),Warn);
+            var research = AerospaceProgram.RuleFor(preview.activityDefName)?.opensResearch;
+            var project = string.IsNullOrEmpty(research) ? null : DefDatabase<ResearchProjectDef>.GetNamedSilentFail(research);
+            if (project != null) Row(project.LabelCap,"",T("Research"),()=>ResearchDetailWindow.FocusProject(project),Warn);
+            else Line(T("MissingActivity"),Warn);
         }
         void Start()
         {
@@ -135,7 +147,7 @@ public sealed partial class Window_NFexpLaunch
                 || (console.BoundStandThingId >= 0 && console.ResolveBoundStand() != stand)
                 || AerospaceProgram.Instance?.IsActivityOpen(preview.activityDefName) != true) { Reject(T("Changed")); return; }
             if (!stand.SetMultiplier(multiplier,out var issue) || !stand.SelectProject(kind,out issue))
-            { Reject(CompEngineTestConsole.DescribeStandBlocker(stand,issue)); return; }
+            { Reject(T(issue == EngineStandBlocker.ResearchLocked ? "ResearchLocked" : "Changed")); return; }
             stand.Core.oneShot=!page.repeat;
             page.repeat=false;
         }

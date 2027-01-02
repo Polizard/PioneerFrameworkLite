@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using RimWorld;
 using Verse;
 using Verse.AI;
+using UnityEngine;
 
 namespace NFexp.Testing
 {
@@ -13,7 +14,19 @@ namespace NFexp.Testing
         private const TargetIndex Source = TargetIndex.B;
 
         private CompEngineStand? StandComp => job.targetA.Thing?.TryGetComp<CompEngineStand>();
-        internal bool IsDelivering => CurToilIndex == 3;
+        public const int UnpackTicks = 75;
+        internal bool IsDelivering => OnLastToil && pawn.CanReachImmediate(job.targetA, EngineStandJobUtility.StandReachMode);
+
+        public override bool ModifyCarriedThingDrawPos(ref Vector3 drawPos, ref bool flip)
+        {
+            if (CurToilIndex != 3 || job.targetA.Thing is not { Spawned:true } stand) return false;
+            float t = Mathf.SmoothStep(0, 1, 1f - ticksLeftThisToil / (float)UnpackTicks);
+            drawPos = Vector3.Lerp(pawn.DrawPos, stand.DrawPos, t);
+            drawPos.y = AltitudeLayer.MoteOverhead.AltitudeFor();
+            drawPos.z += 0.4f * Mathf.Sin(Mathf.PI * t);
+            flip = false;
+            return true;
+        }
 
         public override bool? IsSameJobAs(Job other) => job.count != other.count ? false : null;
 
@@ -46,6 +59,9 @@ namespace NFexp.Testing
             yield return Toils_Goto.GotoThing(Source, PathEndMode.ClosestTouch).FailOnDespawnedNullOrForbidden(Source);
             yield return Toils_General.Do(PickUpMaterials);
             yield return Toils_Goto.GotoThing(Stand, EngineStandJobUtility.StandReachMode);
+            yield return Toils_General.Wait(UnpackTicks,Stand).WithProgressBarToilDelay(Stand)
+                .FailOn(() => pawn.carryTracker.CarriedThing != job.targetB.Thing ||
+                    !pawn.CanReachImmediate(job.targetA,EngineStandJobUtility.StandReachMode));
             yield return Toils_General.Do(() =>
             {
                 CompEngineStand? comp = StandComp;

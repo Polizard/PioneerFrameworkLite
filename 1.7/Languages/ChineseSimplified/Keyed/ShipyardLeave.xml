@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <!-- T8 船坞离坞与首次加注（独立新文件，不动 Shipyard.xml / NFexp_UI*.xml）。 -->
+  <PF_Shipyard_LeaveSection>离坞与首次加注</PF_Shipyard_LeaveSection>
+  <PF_Shipyard_LeaveCheck>检查离坞</PF_Shipyard_LeaveCheck>
+  <PF_Shipyard_LeaveAction>离坞</PF_Shipyard_LeaveAction>
+  <PF_Shipyard_LeaveConfirm>确认离坞？\n站体 #{0} → 在建船 #{1}（{2} 格甲板）\n将生成独立空域图 {3}×{4}，新船获得独立实体/编队并继承站体运动；本站原图、订单与工位释放，失败自动回滚。</PF_Shipyard_LeaveConfirm>
+  <PF_Shipyard_LeaveOk>离坞完成：{0}</PF_Shipyard_LeaveOk>
+  <PF_Shipyard_LeaveFailed>离坞失败：{0}</PF_Shipyard_LeaveFailed>
+  <PF_Shipyard_LeavePreview>检查离坞：{0}</PF_Shipyard_LeavePreview>
+  <PF_Shipyard_LeavePreviewOk>可离坞 · {0} 格甲板 → 独立空域图 {1}×{2}（锚点站 #{3}）</PF_Shipyard_LeavePreviewOk>
+  <PF_Shipyard_LeavePreviewBlocked>暂不能离坞：{0}</PF_Shipyard_LeavePreviewBlocked>
+  <PF_Shipyard_LeaveTankPick>目标罐：{0}</PF_Shipyard_LeaveTankPick>
+  <PF_Shipyard_LeaveTankOption>{0} · {1} · {2}/{3} kg（空余 {4}）</PF_Shipyard_LeaveTankOption>
+  <PF_Shipyard_RefuelLabel>由本站加注</PF_Shipyard_RefuelLabel>
+  <PF_Shipyard_RefuelPreview>本站可用 {0} kg（实存 {1}/{2}，保留 {3}）· 目标罐空余 {4} kg · 本次 {5} kg</PF_Shipyard_RefuelPreview>
+  <PF_Shipyard_RefuelPreviewBlocked>加注预检：{0}</PF_Shipyard_RefuelPreviewBlocked>
+  <PF_Shipyard_RefuelKg>加注量</PF_Shipyard_RefuelKg>
+  <PF_Shipyard_RefuelAction>加注</PF_Shipyard_RefuelAction>
+  <PF_Shipyard_RefuelOk>{0}</PF_Shipyard_RefuelOk>
+  <PF_Shipyard_RefuelFailed>加注失败：{0}</PF_Shipyard_RefuelFailed>
+  <PF_Shipyard_RefuelInvalidKg>请输入有效的加注量（kg）。</PF_Shipyard_RefuelInvalidKg>
+  <PF_Shipyard_RefuelNoTank>无兼容罐</PF_Shipyard_RefuelNoTank>
+</LanguageData>
