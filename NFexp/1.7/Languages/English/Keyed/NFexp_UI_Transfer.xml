@@ -27,7 +27,7 @@
   <NFexp_UI_Selected>Selected</NFexp_UI_Selected>
   <NFexp_UI_Count>Count</NFexp_UI_Count>
   <NFexp_UI_TransferSelected>Transfer selected</NFexp_UI_TransferSelected>
-  <NFexp_UI_Transfer>Transfer</NFexp_UI_Transfer>
+  <NFexp_UI_TransferAction>Transfer</NFexp_UI_TransferAction>
   <NFexp_UI_TransferAll>Transfer all</NFexp_UI_TransferAll>
   <NFexp_UI_UnloadAll>Unload all (ship → station)</NFexp_UI_UnloadAll>
   <NFexp_UI_LoadAll>Load all (station → ship)</NFexp_UI_LoadAll>

@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Verse;
 
 namespace PioneerFramework
@@ -323,10 +324,23 @@ namespace PioneerFramework
         }
 
         private List<int> epochGameTicks = new();
-        private List<double> epochPhysicsTicks = new();
+        // Waylith 的旧存档可把 double 写成 15 位有效数字。沿用原 XML 键，显式保存 17 位往返精度。
+        private List<string> epochPhysicsTicks = new();
         private List<TimeScaleLevel> epochLevels = new();
         private int savedCommittedGameTick;
-        private double savedCommittedPhysicsTick;
+        private string savedCommittedPhysicsTick = "";
+        private int physicsClockFormat;
+
+        private static double ReadSavedTick(string value)
+            => double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture);
+
+        // 只恢复旧格式精确匹配的十进制投影，其他不一致仍交由 PhysicsTimeLine 严格拒绝。
+        private static double RestoreLegacyTick(double saved, PhysicsTimeEpoch epoch, int tick)
+        {
+            double expected = epoch.PhysicsTick + (tick - (double)epoch.GameTick) * PhysicsTimeLine.Scale(epoch.Level);
+            if (saved == expected) return saved;
+            return saved == ReadSavedTick(expected.ToString("G15", CultureInfo.InvariantCulture)) ? expected : saved;
+        }
 
         public override void ExposeData()
         {
@@ -334,15 +348,16 @@ namespace PioneerFramework
             if (Scribe.mode == LoadSaveMode.Saving)
             {
                 EnsureTimeline();
+                physicsClockFormat = 1;
                 epochGameTicks.Clear(); epochPhysicsTicks.Clear(); epochLevels.Clear();
                 foreach (var epoch in timeline!.Epochs)
                 {
                     epochGameTicks.Add(epoch.GameTick);
-                    epochPhysicsTicks.Add(epoch.PhysicsTick);
+                    epochPhysicsTicks.Add(epoch.PhysicsTick.ToString("G17", CultureInfo.InvariantCulture));
                     epochLevels.Add(epoch.Level);
                 }
                 savedCommittedGameTick = timeline.CommittedGameTick;
-                savedCommittedPhysicsTick = timeline.CommittedPhysicsTick;
+                savedCommittedPhysicsTick = timeline.CommittedPhysicsTick.ToString("G17", CultureInfo.InvariantCulture);
             }
             Scribe_Values.Look(ref currentLevel, "timeScaleLevel", TimeScaleLevel.Normal);
             Scribe_Values.Look(ref requestedLevel, "requestedTimeScale", TimeScaleLevel.Normal);
@@ -355,7 +370,8 @@ namespace PioneerFramework
             Scribe_Collections.Look(ref epochPhysicsTicks, "physicsEpochTicks", LookMode.Value);
             Scribe_Collections.Look(ref epochLevels, "physicsEpochLevels", LookMode.Value);
             Scribe_Values.Look(ref savedCommittedGameTick, "physicsCommittedGameTick", 0);
-            Scribe_Values.Look(ref savedCommittedPhysicsTick, "physicsCommittedTick", 0.0);
+            Scribe_Values.Look(ref physicsClockFormat, "physicsClockFormat", 0);
+            Scribe_Values.Look(ref savedCommittedPhysicsTick, "physicsCommittedTick", "0");
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
             {
                 timeline = null;
@@ -365,9 +381,19 @@ namespace PioneerFramework
                         || epochGameTicks.Count != epochLevels.Count)
                         throw new InvalidOperationException("Incomplete saved physical clock history.");
                     var history = new List<PhysicsTimeEpoch>(epochGameTicks.Count);
+                    int committedEpoch = 0;
                     for (int i = 0; i < epochGameTicks.Count; i++)
-                        history.Add(new PhysicsTimeEpoch(epochGameTicks[i], epochPhysicsTicks[i], epochLevels[i]));
-                    timeline = new PhysicsTimeLine(history, savedCommittedGameTick, savedCommittedPhysicsTick);
+                    {
+                        double seconds = ReadSavedTick(epochPhysicsTicks[i]);
+                        if (physicsClockFormat == 0 && i > 0)
+                            seconds = RestoreLegacyTick(seconds, history[i - 1], epochGameTicks[i]);
+                        history.Add(new PhysicsTimeEpoch(epochGameTicks[i], seconds, epochLevels[i]));
+                        if (epochGameTicks[i] <= savedCommittedGameTick) committedEpoch = i;
+                    }
+                    double committed = ReadSavedTick(savedCommittedPhysicsTick);
+                    if (physicsClockFormat == 0)
+                        committed = RestoreLegacyTick(committed, history[committedEpoch], savedCommittedGameTick);
+                    timeline = new PhysicsTimeLine(history, savedCommittedGameTick, committed);
                 }
                 epochGameTicks ??= new(); epochPhysicsTicks ??= new(); epochLevels ??= new();
                 combatCacheDirty = currentLevel == TimeScaleLevel.Combat;

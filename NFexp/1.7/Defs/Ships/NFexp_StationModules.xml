@@ -27,7 +27,7 @@
     <altitudeLayer>Building</altitudeLayer>
     <passability>Impassable</passability>
     <blockWind>true</blockWind>
-    <fillPercent>0.5</fillPercent>
+    <fillPercent>1</fillPercent>
     <statBases>
       <MaxHitPoints>200</MaxHitPoints>
       <WorkToBuild>1200</WorkToBuild>
@@ -84,7 +84,7 @@
     </graphicData>
     <altitudeLayer>Building</altitudeLayer>
     <passability>Impassable</passability>
-    <fillPercent>0.5</fillPercent>
+    <fillPercent>1</fillPercent>
     <size>(1,1)</size>
     <rotatable>false</rotatable>
     <designationCategory>DMSNF_Spaceflight</designationCategory>
@@ -111,7 +111,7 @@
     </graphicData>
     <altitudeLayer>Building</altitudeLayer>
     <passability>Impassable</passability>
-    <fillPercent>0.5</fillPercent>
+    <fillPercent>1</fillPercent>
     <size>(1,1)</size>
     <rotatable>false</rotatable>
     <designationCategory>DMSNF_Spaceflight</designationCategory>

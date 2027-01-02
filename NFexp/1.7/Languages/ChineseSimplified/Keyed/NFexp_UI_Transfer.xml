@@ -27,7 +27,7 @@
   <NFexp_UI_Selected>已选中</NFexp_UI_Selected>
   <NFexp_UI_Count>数量</NFexp_UI_Count>
   <NFexp_UI_TransferSelected>转移选中项</NFexp_UI_TransferSelected>
-  <NFexp_UI_Transfer>转移</NFexp_UI_Transfer>
+  <NFexp_UI_TransferAction>转移</NFexp_UI_TransferAction>
   <NFexp_UI_TransferAll>全部转移</NFexp_UI_TransferAll>
   <NFexp_UI_UnloadAll>全部卸载（船 → 站）</NFexp_UI_UnloadAll>
   <NFexp_UI_LoadAll>全部回装（站 → 船）</NFexp_UI_LoadAll>

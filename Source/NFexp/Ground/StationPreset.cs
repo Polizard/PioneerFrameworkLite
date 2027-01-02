@@ -23,6 +23,26 @@ public static class StationPreset
     public const string MissionBuildCore = "BuildStationCore";
     public const string MissionTransportCore = "TransportCore";
     public const string TransportDesignName = "首站运载器";
+    public const string CarrierDesignId = "DMSNF_ShuttleHeavy";
+    public const string HeavyTank = "PF_ShipPart_Tank_Kerolox_Heavy";
+    public const string HeavyEngine = "PF_ShipPart_Engine_Lifter_Heavy";
+
+    // 运送成品专用。与单件往返试验共用穿梭段，增加的罐和双发均实际制造、加注并参与飞行。
+    public static RocketDesignSpec BuildCarrier()
+    {
+        RocketDesignSpec design = FirstFlightPreset.BuildShuttle();
+        design.parts.Insert(0, new DesignPartSpec
+        {
+            defName = HeavyTank, category = "tank", quantity = 1, parallelCount = 1, stageId = 0, installPosition = ""
+        });
+        design.parts.Add(new DesignPartSpec
+        {
+            defName = HeavyEngine, category = "thruster", quantity = 1, parallelCount = 2, stageId = 0, installPosition = ""
+        });
+        return design;
+    }
+
+    public static bool MatchesCarrier(RocketDesignSpec? design) => FirstFlightPreset.MatchesLayout(design, BuildCarrier());
 
     /// <summary>首站核心舱外部件设计：单件集成核心（推进/控制/储罐），内部布局由模块 Def 锁定。</summary>
     public static RocketDesignSpec BuildCore() => new()

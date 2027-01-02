@@ -186,7 +186,7 @@ public sealed partial class Window_NFexpLaunch
                     TextAt(new Rect(12, r.y, 90, 34), T("Count"), Color.white);
                     page.transferCount = Widgets.TextField(new Rect(102, r.y + 3, 120, 28), page.transferCount ?? "");
                 });
-                Row(T("TransferSelected"), DockTransferPlanner.DescribeThing(th), T("Transfer"),
+                Row(T("TransferSelected"), DockTransferPlanner.DescribeThing(th), T("TransferAction"),
                     countValid ? () => ExecuteTransferSingle(capturedRel, capturedSource, capturedTarget, request!, capturedThing, page.transferCount) : null);
             }
         }

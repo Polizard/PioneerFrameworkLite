@@ -155,6 +155,7 @@ public sealed partial class Window_NFexpLaunch
         {
             Step(rec.orbitConfirmed || rec.orbitSuccess, "Orbit");
             Step(rec.coreSeparated, "TransportSeparated");
+            if (rec.deployStatus is "failed" or "separation-failed") Line(rec.deployReason, Warn);
             if (rec.settled && !rec.orbitSuccess) Line(T("FlightFailed"), Warn);
             else if (rec.settled) Line(T("TransportSucceeded"), Accent);
         }
@@ -185,7 +186,7 @@ public sealed partial class Window_NFexpLaunch
         if (rec.missionKind == StationPreset.MissionTransportCore && !rec.coreSeparated)
         {
             CraftMountRecord? mount = rec.mountId >= 0 ? CraftMountService.Instance?.Get(rec.mountId) : null;
-            if (mount != null && mount.state == CraftMountState.InFlight)
+            if (mount != null && mount.state == CraftMountState.InFlight && rec.orbitConfirmed && !rec.settled)
             {
                 Row(T("SeparateCore"), T(rec.orbitConfirmed ? "TransportOrbit" : "TransportInFlight"), T("SeparateCore"), () =>
                 {
@@ -201,7 +202,8 @@ public sealed partial class Window_NFexpLaunch
             {
                 Row(T("DeployStation"), rec.deployStatus == "failed" ? rec.deployReason : T("TransportSeparated"), T("DeployStation"), () =>
                 {
-                    ModuleDeploymentResult deployed = StationDeploymentService.DeployForRecord(service, rec, 60, 60, order?.deployName ?? "", false);
+                    ModuleDeploymentResult deployed = StationDeploymentService.DeployForRecord(service, rec,
+                        order?.deployMapWidth ?? 60, order?.deployMapHeight ?? 60, order?.deployName ?? "", false);
                     if (!deployed.success) Reject(T("DeployFailed"));
                     else page.scroll = Vector2.zero;
                 });

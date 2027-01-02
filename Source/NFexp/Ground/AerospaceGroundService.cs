@@ -210,6 +210,7 @@ namespace NFexp.Ground
         public int separatedEntityId = -1;
         /// <summary>T3：自动部署只尝试一次；结果作为独立分项记录，不覆盖已成功的入轨/分离。</summary>
         public bool autoDeployAttempted;
+        public bool autoSeparationAttempted;
         public int deployMapId = -1;
         public string deployStatus = "";
         public string deployReason = "";
@@ -263,6 +264,7 @@ namespace NFexp.Ground
             Scribe_Values.Look(ref separatedGroupId, "nfLaunchSeparatedGroupId", -1);
             Scribe_Values.Look(ref separatedEntityId, "nfLaunchSeparatedEntityId", -1);
             Scribe_Values.Look(ref autoDeployAttempted, "nfLaunchAutoDeployAttempted", false);
+            Scribe_Values.Look(ref autoSeparationAttempted, "nfLaunchAutoSeparationAttempted", false);
             Scribe_Values.Look(ref deployMapId, "nfLaunchDeployMapId", -1);
             Scribe_Values.Look(ref deployStatus, "nfLaunchDeployStatus", "");
             Scribe_Values.Look(ref deployReason, "nfLaunchDeployReason", "");

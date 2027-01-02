@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -269,6 +270,57 @@ namespace NFexp.Tests
             Assert.Contains("DMSNF_ASP_SuborbitalSounding", research[AerospaceConstantsString.ResearchOrbitalLaunch].Prereqs);
         }
 
+        [Fact]
+        public void KeyedFiles_HaveNoDuplicateKeys_WithinOrAcrossNfexpFiles()
+        {
+            // 2027-01-02 实机日志："Translation data for language Simplified Chinese has 1 errors" —— 根因是 NFexp_UI_Transfer.xml
+            // 把同一键 NFexp_UI_Transfer 定义了两次（页面标题 + 转移按钮）；RimWorld 对 Keyed 重复键记 loadError。
+            // 既检查同文件重复，也检查 NFexp_*.xml 跨文件重复（中英各自独立）。
+            foreach (string lang in new[] { "ChineseSimplified", "English" })
+            {
+                string keyed = Path.Combine(LangDir, lang, "Keyed");
+                var seen = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (string f in XmlFiles(keyed).Where(f => Path.GetFileName(f).StartsWith("NFexp_", StringComparison.Ordinal)))
+                {
+                    var inFile = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (XElement e in XDocument.Load(f).Root!.Elements())
+                    {
+                        string key = e.Name.LocalName;
+                        string file = Path.GetFileName(f);
+                        Assert.True(inFile.Add(key), $"Keyed 同文件重复键（{lang}）：{key} @ {file}");
+                        Assert.False(seen.TryGetValue(key, out string? previous),
+                            $"Keyed 跨文件重复键（{lang}）：{key}（{previous} 与 {file}）");
+                        seen[key] = file;
+                    }
+                }
+                Assert.NotEmpty(seen);
+            }
+        }
+
+        [Fact]
+        public void BuildableImpassableNfexpThingDefs_DoNotTriggerShotOverConfigError()
+        {
+            // 2027-01-02 实机日志：DMSNF_UniversalDockingPort / DMSNF_StationReactor / DMSNF_StationHabitat 报
+            // "impassable, player-buildable building that can be shot/seen over."（RimWorld ThingDef.ConfigErrors）。
+            // 判据（反编译 RimWorld Assembly-CSharp）：Fillage != FillCategory.Full && passability == Impassable && !IsDoor
+            // && BuildableByPlayer && !disableImpassableShotOverConfigError。可建不可通行建筑必须 fillPercent=1 或显式豁免。
+            foreach (var def in AllDefElements().Where(d => d.Name.LocalName == "ThingDef"))
+            {
+                string? defName = (string?)def.Element("defName");
+                if (string.IsNullOrEmpty(defName)) continue;
+                string? design = ((string?)def.Element("designationCategory"))?.Trim();
+                if (string.IsNullOrEmpty(design)) continue; // 不可建
+                if (((string?)def.Element("passability"))?.Trim() != "Impassable") continue;
+                if (((string?)def.Element("disableImpassableShotOverConfigError"))?.Trim() == "true") continue;
+                string? thingClass = ((string?)def.Element("thingClass"))?.Trim() ?? "";
+                if (thingClass.Contains("Door", StringComparison.Ordinal)) continue; // 门豁免
+                float fill = 1f;
+                string? raw = ((string?)def.Element("fillPercent"))?.Trim();
+                if (!string.IsNullOrEmpty(raw) && float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)) fill = parsed;
+                Assert.True(fill >= 1f,
+                    $"{defName}: passability=Impassable + designationCategory={design} + fillPercent={fill:0.##} < 1 会触发 RimWorld 配置错误「impassable, player-buildable building that can be shot/seen over」；请设 fillPercent=1（或显式 disableImpassableShotOverConfigError=true 并说明理由）。");
+            }
+        }
         [Fact]
         public void Languages_ChineseAndEnglish_AreSynchronizedForNfexpDefs()
         {

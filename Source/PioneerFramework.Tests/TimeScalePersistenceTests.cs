@@ -12,6 +12,49 @@ public class TimeScalePersistenceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void InFlightSaveResumesAtExactCommittedTime(bool oldFormat)
+    {
+        TimeScaleProtocolTests.WithClock((host, clock) =>
+        {
+            clock.SetCombatModeImmediate();
+            TimeScaleProtocolTests.SetTick(65266);
+            clock.BeginPhysicsBatch();
+            while (clock.TryBeginPhysicsStep(65266)) clock.CompletePhysicsStep();
+            clock.EndPhysicsBatch();
+            Assert.Equal(24264.933333333334, clock.CommittedPhysicsTick);
+            var restored = RoundTrip(clock, false, xml => oldFormat
+                ? Regex.Replace(xml, @"<physicsClockFormat>.*?</physicsClockFormat>", "")
+                    .Replace("24264.933333333334", "24264.9333333333")
+                : xml);
+            Assert.Equal(clock.CommittedPhysicsTick, restored.CommittedPhysicsTick);
+            Assert.Equal(65266, restored.CommittedGameTick);
+        }, 23570);
+    }
+
+    [Fact]
+    public void FractionalEpochSurvivesSaveAndCorruptionIsNotRoundedAway()
+    {
+        TimeScaleProtocolTests.WithClock((host, clock) =>
+        {
+            clock.SetCombatModeImmediate();
+            TimeScaleProtocolTests.SetTick(101);
+            clock.SetFastMode();
+            clock.BeginPhysicsBatch();
+            while (clock.TryBeginPhysicsStep(101)) clock.CompletePhysicsStep();
+            clock.EndPhysicsBatch();
+            var restored = RoundTrip(clock, false);
+            Assert.Equal(clock.CommittedPhysicsTick, restored.CommittedPhysicsTick);
+            TimeScaleProtocolTests.SetTick(102);
+            Assert.Equal(clock.GetPhysicsTick(), restored.GetPhysicsTick());
+            Assert.Throws<InvalidOperationException>(() => RoundTrip(clock, false, xml =>
+                Regex.Replace(xml, @"<physicsCommittedTick>.*?</physicsCommittedTick>",
+                    "<physicsCommittedTick>100.0166666666667</physicsCommittedTick>")));
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ScribePreservesPendingIntervalsAndMigratesLegacyClockWithoutHistoricalCatchup(bool legacy)
     {
         TimeScaleProtocolTests.WithClock((host, clock) =>
@@ -36,7 +79,7 @@ public class TimeScalePersistenceTests
         });
     }
 
-    private static TimeScaleManager RoundTrip(TimeScaleManager original, bool legacy)
+    private static TimeScaleManager RoundTrip(TimeScaleManager original, bool legacy, Func<string, string> transform = null)
     {
         string path = Path.Combine(Path.GetTempPath(), "pfl-clock-" + Guid.NewGuid() + ".xml");
         var prefs = AccessTools.Field(typeof(Prefs), "data");
@@ -52,6 +95,7 @@ public class TimeScalePersistenceTests
             Scribe.saver.InitSaving(path, "clock-test");
             Scribe_Deep.Look(ref original, "clock", Current.Game);
             Scribe.saver.FinalizeSaving();
+            if (transform != null) File.WriteAllText(path, transform(File.ReadAllText(path)));
             if (legacy)
             {
                 string xml = File.ReadAllText(path);

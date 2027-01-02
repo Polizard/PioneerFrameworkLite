@@ -327,7 +327,17 @@
   <NFexp_UI_TransportSeparated>Core separated</NFexp_UI_TransportSeparated>
   <NFexp_UI_TransportSucceeded>Delivery succeeded (no science data)</NFexp_UI_TransportSucceeded>
   <NFexp_UI_AutoDeployOff>Do not auto-deploy after separation</NFexp_UI_AutoDeployOff>
-  <NFexp_UI_AutoDeployOn>Auto-deploy after separation</NFexp_UI_AutoDeployOn>
+  <NFexp_UI_AutoDeployOn>Separate and deploy on reaching orbit</NFexp_UI_AutoDeployOn>
+  <NFexp_UI_HeavyShuttle>Heavy shuttle for station cores</NFexp_UI_HeavyShuttle>
+  <NFexp_UI_HeavyShuttleHint>Fill both carrier tanks for 500 t of propellant. Refill the ground stores in batches if needed.</NFexp_UI_HeavyShuttleHint>
+  <NFexp_UI_CarrierTooLight>With the core, full tanks provide {0} m/s of Δv. Orbit requires at least {1} m/s. Choose the heavy shuttle or revise the design.</NFexp_UI_CarrierTooLight>
+  <NFexp_UI_CarrierFuelShort>With the core, Δv is {0} m/s. Orbit requires at least {1} m/s. Add fuel and allow for ascent losses.</NFexp_UI_CarrierFuelShort>
+  <NFexp_UI_ReviewCarrier>Change the carrier or revise its design</NFexp_UI_ReviewCarrier>
+  <NFexp_UI_ReleaseCore>Release core reservation</NFexp_UI_ReleaseCore>
+  <NFexp_UI_ReleaseCoreConfirm>Switch to a regular shuttle trial and keep the built rocket and fuel? The core will stay parked for a heavy carrier.</NFexp_UI_ReleaseCoreConfirm>
+  <NFexp_UI_CoreReleased>Switched to a shuttle trial. The core is available for another carrier.</NFexp_UI_CoreReleased>
+  <NFexp_UI_AwaitCarrierOrbit>Confirm that this flight reached orbit and the core is still attached.</NFexp_UI_AwaitCarrierOrbit>
+  <NFexp_UI_AutoSeparateFailed>Automatic separation failed. Retry manually in flight details. {0}</NFexp_UI_AutoSeparateFailed>
   <NFexp_UI_DeployStation>Deploy station</NFexp_UI_DeployStation>
   <NFexp_UI_EnterStation>Enter station</NFexp_UI_EnterStation>
   <NFexp_UI_Deployed>Deployed</NFexp_UI_Deployed>

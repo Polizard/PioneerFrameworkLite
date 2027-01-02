@@ -202,6 +202,12 @@ namespace NFexp.Launch
             }
         }
 
+        public static bool ShouldAutoSeparate(GroundOrderRecord? order, LaunchRecord rec, bool orbitVerifiedNow)
+            => order is { intent: GroundOrderIntent.TransportCraft, autoDeploy: true }
+                && order.orderId == rec.orderId && order.launchId == rec.launchId
+                && rec.missionKind == StationPreset.MissionTransportCore && rec.orbitConfirmed && orbitVerifiedNow
+                && !rec.settled && !rec.coreSeparated && !rec.autoSeparationAttempted;
+
         /// <summary>
         /// T2 运送任务独立观察：只认真实入轨证据 + 挂载关系 + 分离后的 C 新编队/实体；
         /// 不按点火发奖、不提交科学账本、不清空乘员/货物；入轨与分离分项记录。
@@ -232,6 +238,7 @@ namespace NFexp.Launch
             bool orbitRecorded = orbitStatus == FlightOutcomeStatus.Succeeded;
             bool orbitFailed = orbitStatus == FlightOutcomeStatus.Failed;
             bool groupInOrbit = group != null && group.IsActive && group.IsCircularOrbit;
+            bool orbitVerifiedNow = false;
             if (orbitRecorded && groupInOrbit)
             {
                 var missing = new List<string>();
@@ -242,7 +249,7 @@ namespace NFexp.Launch
                 string entityIssue = GetEntityList(group, rec.entityId);
                 if (entityIssue.Length > 0) missing.Add(entityIssue);
                 if (entity == null) missing.Add("本次组合体实体不存在（E" + rec.entityId + "）");
-                if (missing.Count == 0) rec.orbitConfirmed = true;
+                if (missing.Count == 0) rec.orbitConfirmed = orbitVerifiedNow = true;
                 else if (!rec.sourceNote.Contains("证据暂缺", StringComparison.Ordinal))
                     rec.sourceNote += " 证据暂缺：" + string.Join("；", missing);
             }
@@ -253,6 +260,21 @@ namespace NFexp.Launch
             {
                 MarkTransportFailed(service, rec, "找不到运送任务的挂载关系（mount 缺失）。", tick);
                 return;
+            }
+            GroundOrderRecord? deployOrder = service.GetOrder(rec.orderId);
+            if (mount.state == CraftMountState.InFlight && ShouldAutoSeparate(deployOrder, rec, orbitVerifiedNow))
+            {
+                // 先记录尝试，再调用与玩家相同的分离入口。失败不丢失已确认的轨道，保留手动重试。
+                rec.autoSeparationAttempted = true;
+                if (!LaunchCoordinator.TrySeparateTransportCore(rec.orderId, out string why))
+                {
+                    rec.deployStatus = "separation-failed";
+                    rec.deployReason = UI.FlightDesk.F("AutoSeparateFailed", why);
+                    deployOrder!.lastReason = rec.deployReason;
+                    Log.Warning($"[NFexp·分离] L{rec.launchId} {rec.deployReason}");
+                    Messages.Message(rec.deployReason, MessageTypeDefOf.RejectInput, false);
+                    return;
+                }
             }
             if (mount.state == CraftMountState.Separated)
             {
@@ -271,16 +293,16 @@ namespace NFexp.Launch
                     MarkTransportFailed(service, rec, "分离后的核心舱编队/实体/船籍指向不一致，不能确认运送成功。", tick);
                     return;
                 }
-               rec.coreSeparated = true;
-               rec.separatedGroupId = childGroup.GroupId;
-               rec.separatedEntityId = childEntity.EntityId;
-                GroundOrderRecord? deployOrder = service.GetOrder(rec.orderId);
+                rec.coreSeparated = true;
+                rec.separatedGroupId = childGroup.GroupId;
+                rec.separatedEntityId = childEntity.EntityId;
                 if (deployOrder != null && deployOrder.autoDeploy && !rec.autoDeployAttempted)
                 {
-                    StationDeploymentService.DeployForRecord(service, rec, deployOrder.deployMapWidth, deployOrder.deployMapHeight,
-                        deployOrder.deployName, true);
+                    var deployment = StationDeploymentService.DeployForRecord(service, rec, deployOrder.deployMapWidth,
+                        deployOrder.deployMapHeight, deployOrder.deployName, true);
+                    if (!deployment.success) Messages.Message(rec.deployReason, MessageTypeDefOf.RejectInput, false);
                 }
-               rec.orbitSuccess = true;
+                rec.orbitSuccess = true;
                 rec.cargoConfirmed = true;
                 rec.settled = true;
                 rec.endedTick = tick;

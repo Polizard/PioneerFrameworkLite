@@ -251,7 +251,8 @@ public sealed partial class Window_NFexpLaunch
         }
         Details(()=>
         {
-            Line($"TWR  {check.twr:0.00}     ·     {T("Mass")}  {check.dryMassKg/1000:0.##} t     ·     {T("Cargo")}  {check.payloadMassKg:0.#} kg");
+            double cargoKg = check.payloadMassKg + check.childDryMassKg + check.childFuelKg;
+            Line($"TWR  {check.twr:0.00}     ·     {T("Mass")}  {check.dryMassKg/1000:0.##} t     ·     {T("Cargo")}  {cargoKg:0.#} kg");
             var fuel=FuelingBridge.FuelSummaryOf(order);
             if (fuel!=null) foreach (var tank in fuel.tanks) Line($"{Fuel(tank.actualKg)} / {Fuel(tank.capacityKg)}");
             if (check.idealDeltaV>0) Line($"Δv   {check.idealDeltaV:0} m/s");
@@ -287,6 +288,7 @@ public sealed partial class Window_NFexpLaunch
 
     public static string ProblemText(LaunchCheckIssue? issue, GroundOrderRecord order)
     {
+        if (issue?.code == "carrier-dv") return issue.message;
         if (issue?.code is "no-payload" or "payload-mismatch" &&
             FlightTask.For(order.missionKind)?.RequiredPayload is { } required)
             return F(issue.code == "no-payload" ? "RequiresItem" : "WrongItem",PayloadLabel(required));
