@@ -162,6 +162,7 @@ public sealed partial class AerospaceGroundService
         if (payloadCraft == null) { reason = $"找不到待运送的成品 #{payloadCraftId}；请先在工位完成核心舱制造。"; return null; }
         if (payloadCraft.state != CraftState.Ready) { reason = $"待运送成品 #{payloadCraftId} 当前状态不可用（{payloadCraft.state}）。"; return null; }
         if (!StationPreset.IsCoreProduct(payloadCraft)) { reason = "所选成品不是可运送的首站核心舱（需已完工、未部署、绑定核心模块）。"; return null; }
+        if (!StationCarrier.CheckDesign(map, launchVehicleDesign, payloadCraft, out reason)) return null;
         GroundCraftProductRecord? product = products.FindByCraftId(payloadCraftId);
         if (product == null) { reason = $"成品 #{payloadCraftId} 缺少成品记录，无法预留/绑定。"; return null; }
         if (product.state != GroundCraftProductState.Parked) { reason = "待运送成品尚未放到合法待装位；请先腾空工位附近空地并等待摆位。"; return null; }

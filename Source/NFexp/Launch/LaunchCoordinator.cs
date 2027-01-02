@@ -340,6 +340,17 @@ namespace NFexp.Launch
                     result.totalMassKg = mass.totalMassKg;
                     result.twr = mass.twr;
                     result.idealDeltaV = mass.idealDeltaV;
+                    if (transportMount != null && mass.twr > 1 && fuel.totalActualKg > 0)
+                    {
+                        double minimum = StationCarrier.SiteMinimum(map, bodyId, g, targetRadius, targetAltitude);
+                        if (!double.IsFinite(minimum)) result.Add("site", NFexp.UI.FlightDesk.T("SiteBlocked"));
+                        else if (!StationCarrier.HasBudget(mass, minimum))
+                        {
+                            double fullDeltaV = NfFuelingCore.IdealDeltaV(ve,
+                                mass.totalMassKg - mass.fuelMassKg + fuel.totalCapacityKg, mass.dryMassKg + mass.payloadMassKg);
+                            result.Add("carrier-dv", StationCarrier.Shortfall(mass.idealDeltaV, minimum, fullDeltaV >= minimum));
+                        }
+                    }
                         if (thrust <= 0.0) result.Add("no-thrust", "设计没有可用推力（推进器缺失/参数为 0）。");
                         else if (mass.twr <= 1.0)
                             result.Add("low-twr", $"推力不足：TWR={mass.twr:F2} ≤ 1（干重 {dry / 1000.0:F2} t + 随船干重 {attachedDry / 1000.0:F2} t + 载荷 {result.payloadMassKg:0.#} kg + 可用燃料 {fuel.totalActualKg / 1000.0:F2} t + 随船不可用燃料 {attachedFuel / 1000.0:F2} t，推力 {thrust / 1000.0:F0} kN，地表 g={g:F2} m/s²）。");
@@ -857,15 +868,20 @@ namespace NFexp.Launch
             CraftMountRecord? mount = CraftMountService.Instance?.FindActiveForHost(order.craftId);
             if (mount == null) { reason = "找不到挂载关系。"; return false; }
             if (mount.state != CraftMountState.InFlight) { reason = "只有已发射、在飞的挂载关系才能分离。"; return false; }
+            LaunchRecord? rec = service.GetLaunch(order.launchId);
+            if (rec == null || rec.orderId != orderId || rec.settled || !rec.orbitConfirmed ||
+                rec.mountId != mount.mountId || mount.launchId != rec.launchId ||
+                rec.payloadCraftId != mount.childCraftId || rec.groupId != mount.parentGroupId ||
+                rec.entityId != mount.parentEntityId)
+            {
+                reason = NFexp.UI.FlightDesk.T("AwaitCarrierOrbit");
+                return false;
+            }
             CraftMountSeparationResult result = CraftMountService.Instance!.TrySeparate(mount.mountId);
             if (!result.success) { reason = result.message; return false; }
-            LaunchRecord? rec = service.GetLaunch(order.launchId);
-            if (rec != null)
-            {
-                rec.coreSeparated = true;
-                rec.separatedGroupId = result.childGroupId;
-                rec.separatedEntityId = result.childEntityId;
-            }
+            rec.coreSeparated = true;
+            rec.separatedGroupId = result.childGroupId;
+            rec.separatedEntityId = result.childEntityId;
             order.lastReason = result.message;
             reason = result.message;
             return true;

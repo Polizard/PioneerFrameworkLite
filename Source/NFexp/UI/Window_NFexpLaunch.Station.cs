@@ -153,17 +153,16 @@ public sealed partial class Window_NFexpLaunch
         if (service == null) return;
         RocketDesignSpec design = a.Design;
         bool empty = design.parts.Count == 0;
-        var model = empty ? T("Custom") : FlightPreset.Find(design)?.Label ?? T("Custom");
+        var model = empty ? T("Custom") : FlightPreset.FindCarrier(design)?.Label ?? T("Custom");
 
         void ApplyPreset(FlightPreset next)
         {
             if (!Valid(center.parent) || !a.CanEditDesign || !next.Available()) return;
             FirstFlightPreset.ApplyInto(a.Design, next.Build());
-            page.productCraftId = -1;
         }
         void SelectPreset()
         {
-            var options = FlightPreset.Entries.Where(p => p.Available())
+            var options = FlightPreset.Entries.Prepend(FlightPreset.HeavyShuttle).Where(p => p.Available())
                 .Select(p => new FloatMenuOption(p.Label, () => ApplyPreset(p))).ToList();
             Find.WindowStack.Add(new FloatMenu(options));
         }
@@ -183,6 +182,7 @@ public sealed partial class Window_NFexpLaunch
             Line($"干重 {schematic.dryMassKg / 1000.0:0.##} t · 推进剂容量 {schematic.capacityKg / 1000.0:0.##} t · {schematic.stageCount} 级");
         }
         bool unlocked = !empty && ResearchReady(design);
+        if (StationPreset.MatchesCarrier(design)) Line(T("HeavyShuttleHint"));
 
         Section(T("Products"));
         DrawProductList(service, selectable: true);
@@ -194,6 +194,11 @@ public sealed partial class Window_NFexpLaunch
         if (chosenProduct != null) Line(F("CoreSelectedForTransport", chosenProduct.name + " #" + chosenProduct.craftId), Accent);
         else if (service.GetAvailableProducts().All(p => !StationPreset.IsCoreProduct(CraftRegistry.Instance?.Get(p.craftId))))
             Line(T("NoCoreProduct"), Warn);
+
+        string carrierIssue = "";
+        if (productOk && issue == null && CraftRegistry.Instance?.Get(page.productCraftId) is { } core
+            && !StationCarrier.CheckDesign(center.parent.Map, design, core, out carrierIssue))
+            Line(carrierIssue, Warn);
 
         Section(T("PickPad"));
         var pads = center.CandidatePads(out _);
@@ -236,7 +241,7 @@ public sealed partial class Window_NFexpLaunch
             ("60×60",()=>page.deploySize=60,page.deploySize==60),
             ("80×80",()=>page.deploySize=80,page.deploySize==80));
 
-        bool ready = unlocked && productOk && issue == null && quoted && chosenPad != null && PadBuildable(chosenPad);
+        bool ready = unlocked && productOk && issue == null && carrierIssue.Length == 0 && quoted && chosenPad != null && PadBuildable(chosenPad);
         Main(T("BindCarrier"), ready ? () =>
         {
             if (!Valid(chosenPad!.parent) || !center.CandidatePads(out _).Contains(chosenPad) || !PadBuildable(chosenPad)
@@ -245,14 +250,14 @@ public sealed partial class Window_NFexpLaunch
                 Reject(T("Changed"));
                 return;
             }
-            var preset = FlightPreset.Find(a.Design);
+            var preset = FlightPreset.FindCarrier(a.Design);
             var order = service.PlaceTransportOrder(map, chosenPad, center.parent.thingIDNumber, a.Design,
                 preset?.Id ?? "NF_Custom_" + center.parent.thingIDNumber + "_" + AerospaceGroundService.CurrentTick,
                 preset?.Label ?? T("Custom"), page.productCraftId, out string why,
                 page.autoDeploy, page.deploySize, page.deploySize, "");
             if (order == null) RejectReason("BuildBlocked", why);
             else { page.productCraftId = -1; page.selected = null; Show(chosenPad.parent); }
-        } : null, ready ? Name(chosenPad!.parent)
+        } : null, ready ? Name(chosenPad!.parent) : carrierIssue.Length > 0 ? T("ReviewCarrier")
             : T(issue ?? (!productOk ? "NoCoreProduct" : !quoted ? "QuoteFailed" : !unlocked ? "ResearchLocked" : pads.Count == 0 ? "NoPads" : "PickPad")));
     }
 
@@ -304,6 +309,15 @@ public sealed partial class Window_NFexpLaunch
         CraftMountRecord? mount = mounts?.FindActiveForHost(order.craftId);
         if (mount == null)
         {
+            if (StationCarrier.CanReleaseShuttle(order, pad.Assembler?.Design, product))
+            {
+                Row(T("ReleaseCore"), T("Shuttle"), T("ReleaseCore"), () =>
+                    Confirm(T("ReleaseCoreConfirm"), () =>
+                    {
+                        if (!StationCarrier.TryReleaseShuttle(pad, order, out string why)) RejectReason("Changed", why);
+                        else page.scroll = Vector2.zero;
+                    }));
+            }
             if (order.phase == GroundOrderPhase.Built)
             {
                 Row(T("MountCore"), T("TransportNotMounted"), T("MountCore"), () =>
@@ -331,7 +345,7 @@ public sealed partial class Window_NFexpLaunch
         if (mount.state == CraftMountState.InFlight)
         {
             Line(T("TransportInFlight") + $" #{mount.mountId}", Accent);
-            if (order.phase == GroundOrderPhase.Launched)
+            if (order.phase == GroundOrderPhase.Launched && AerospaceGroundService.Instance?.GetLaunch(order.launchId)?.orbitConfirmed == true)
             {
                 Row(T("SeparateCore"), T("TransportOrbit"), T("SeparateCore"), () =>
                 {

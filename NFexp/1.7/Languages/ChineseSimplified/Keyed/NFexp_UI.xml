@@ -327,7 +327,17 @@
   <NFexp_UI_TransportSeparated>核心舱已分离</NFexp_UI_TransportSeparated>
   <NFexp_UI_TransportSucceeded>运送成功（不计科学数据）</NFexp_UI_TransportSucceeded>
   <NFexp_UI_AutoDeployOff>分离后不自动部署</NFexp_UI_AutoDeployOff>
-  <NFexp_UI_AutoDeployOn>分离后自动部署</NFexp_UI_AutoDeployOn>
+  <NFexp_UI_AutoDeployOn>入轨后自动分离并部署</NFexp_UI_AutoDeployOn>
+  <NFexp_UI_HeavyShuttle>穿梭试验箭 · 核心舱重载型</NFexp_UI_HeavyShuttle>
+  <NFexp_UI_HeavyShuttleHint>建议加满运载器的两个储罐，共 500 吨推进剂。可分批补充地面储罐。</NFexp_UI_HeavyShuttleHint>
+  <NFexp_UI_CarrierTooLight>挂载后满油 Δv 仅 {0} m/s，入轨至少需 {1} m/s。请换用核心舱重载型或调整设计。</NFexp_UI_CarrierTooLight>
+  <NFexp_UI_CarrierFuelShort>挂载后 Δv 仅 {0} m/s，入轨至少需 {1} m/s。请继续加注，并预留爬升损耗。</NFexp_UI_CarrierFuelShort>
+  <NFexp_UI_ReviewCarrier>请更换运载器或调整设计</NFexp_UI_ReviewCarrier>
+  <NFexp_UI_ReleaseCore>释放核心舱预留</NFexp_UI_ReleaseCore>
+  <NFexp_UI_ReleaseCoreConfirm>将本单改为普通穿梭试验并保留已造好的火箭和燃料？核心舱将留在待装位，可另选重载型运送。</NFexp_UI_ReleaseCoreConfirm>
+  <NFexp_UI_CoreReleased>已改为普通穿梭试验，核心舱可重新选择。</NFexp_UI_CoreReleased>
+  <NFexp_UI_AwaitCarrierOrbit>请先确认本次运送任务已入轨且挂载关系有效。</NFexp_UI_AwaitCarrierOrbit>
+  <NFexp_UI_AutoSeparateFailed>核心舱自动分离失败。可在飞行详情中手动重试。{0}</NFexp_UI_AutoSeparateFailed>
   <NFexp_UI_DeployStation>部署空间站</NFexp_UI_DeployStation>
   <NFexp_UI_EnterStation>进入空间站</NFexp_UI_EnterStation>
   <NFexp_UI_Deployed>已部署</NFexp_UI_Deployed>

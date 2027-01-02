@@ -261,6 +261,11 @@ namespace NFexp.Ground
 
         /// <summary>按设计 Def 计算干重/推力/有效排气速度（不依赖地图）。</summary>
         public static bool TryGetDesignStats(RocketDesignSpec? design, out double dryMassKg, out double thrustN, out double exhaustVelocity, out string reason)
+            => TryGetDesignStats(design, out dryMassKg, out thrustN, out exhaustVelocity, out reason,
+                name => DefDatabase<ShipPartDef>.GetNamedSilentFail(name));
+
+        public static bool TryGetDesignStats(RocketDesignSpec? design, out double dryMassKg, out double thrustN,
+            out double exhaustVelocity, out string reason, Func<string, ShipPartDef?> lookup)
         {
             dryMassKg = 0.0;
             thrustN = 0.0;
@@ -271,7 +276,7 @@ namespace NFexp.Ground
             foreach (DesignPartSpec entry in design.parts)
             {
                 if (entry == null) continue;
-                ShipPartDef? def = DefDatabase<ShipPartDef>.GetNamedSilentFail(entry.defName);
+                ShipPartDef? def = lookup(entry.defName);
                 if (def == null) { reason = "缺少部件定义：" + entry.defName; return false; }
                 int count = RocketDesignRules.PartCountOf(entry);
                 dryMassKg += (double)def.massKg * count;

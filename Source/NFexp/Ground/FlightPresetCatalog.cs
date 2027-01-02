@@ -16,6 +16,10 @@ public sealed record FlightPreset(string Id, string LabelKey, Func<RocketDesignS
 
     public static readonly FlightPreset Starter = new(FirstFlightPreset.DesignId, "NFexp_UI_Twin",
         FirstFlightPreset.BuildFirstFlight,FirstFlightPreset.MatchesFirstFlight,()=>true);
+    public static readonly FlightPreset HeavyShuttle = new(StationPreset.CarrierDesignId, "NFexp_UI_HeavyShuttle",
+        StationPreset.BuildCarrier, StationPreset.MatchesCarrier,
+        () => HasTransportParts(FirstFlightPreset.PartShuttleVehicle, StationPreset.HeavyTank, StationPreset.HeavyEngine));
+    public static FlightPreset? FindCarrier(RocketDesignSpec design) => HeavyShuttle.Matches(design) ? HeavyShuttle : Find(design);
     public static bool DockingOpen() => AerospaceProgram.Instance?.IsActivityOpen(AerospaceConstants.ActivityRendezvousDocking)==true;
     public static bool HasPart(string name) => DefDatabase<ShipPartDef>.GetNamedSilentFail(name) != null;
 
